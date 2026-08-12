@@ -1005,8 +1005,12 @@ final class ClipboardHistoryRepository {
         return try hydrateTags(for: [item(from: statement)]).first
     }
 
-    private func hydrateTags(for items: [ClipboardHistoryItem]) throws -> [ClipboardHistoryItem] {
+    private func hydrateTags(
+        for items: [ClipboardHistoryItem],
+        retryCount: Int = 0
+    ) throws -> [ClipboardHistoryItem] {
         guard items.isEmpty == false else { return [] }
+        let revisionBeforeRead = currentTagRevision
 
         let placeholders = Array(repeating: "?", count: items.count).joined(separator: ", ")
         let statement = try database.prepare(
@@ -1045,9 +1049,15 @@ final class ClipboardHistoryRepository {
             ))
         }
 
-        let revision = currentTagRevision
+        let revisionAfterRead = currentTagRevision
+        if revisionAfterRead != revisionBeforeRead, retryCount < 3 {
+            return try hydrateTags(for: items, retryCount: retryCount + 1)
+        }
         return items.map { item in
-            item.withTagSnapshot(tags: tagsByHistoryID[item.id, default: []], revision: revision)
+            item.withTagSnapshot(
+                tags: tagsByHistoryID[item.id, default: []],
+                revision: revisionBeforeRead
+            )
         }
     }
 
