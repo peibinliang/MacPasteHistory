@@ -186,6 +186,7 @@
 		BBB21CE9D5205457B2405E96 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 29573C23DA2EA58B87F07E67 /* InfoPlist.strings */; };
 		BBD08611BB9AF58D5EFD0D7F /* SensitiveContentDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E562038800F71E12EF3CD0 /* SensitiveContentDetector.swift */; };
 		BC29F7659A9072FADFDA2F1A /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 878741C709B061CAE3C0406B /* Security.framework */; };
+		C01C073BEEF0200A4E4C9D9D /* HistoryTagManagementViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2705FA5985B00164654B30 /* HistoryTagManagementViewModel.swift */; };
 		C07F3158EEB246A6FC354C49 /* SearchTokenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E241452CAB074AB325621760 /* SearchTokenView.swift */; };
 		C080C6A2730317233D371C30 /* SourceApplicationProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACF56951A225AE0EBD92EB9 /* SourceApplicationProviderTests.swift */; };
 		C29802C4D990EC9813250534 /* HistoryRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22307D0DB5918FC41F01DAFB /* HistoryRowView.swift */; };
@@ -431,6 +432,7 @@
 		A6E8DB12BF5412B5DB84ADAE /* SearchRanker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchRanker.swift; sourceTree = "<group>"; };
 		A84851A17AD0CB150B4AA9DB /* ClipboardCaptureEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardCaptureEvent.swift; sourceTree = "<group>"; };
 		A8C923F9CF7454DC666E5A4F /* ClipboardDataClearServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardDataClearServiceTests.swift; sourceTree = "<group>"; };
+		AA2705FA5985B00164654B30 /* HistoryTagManagementViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTagManagementViewModel.swift; sourceTree = "<group>"; };
 		AA9F7E4E1BC07B3F3A799331 /* DatabaseInitializationError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseInitializationError.swift; sourceTree = "<group>"; };
 		AB746F4D2D876939184C0400 /* PasteCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteCoordinator.swift; sourceTree = "<group>"; };
 		ACD0D49435D87B2C05E20E3E /* MigrationManagerV5Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MigrationManagerV5Tests.swift; sourceTree = "<group>"; };
@@ -548,6 +550,7 @@
 			children = (
 				D5D7232AB046B2CD2E4D7FBF /* ClipboardHistoryViewModel.swift */,
 				5CA36ABA40D2A2E315FDBF30 /* ContentActionPanelViewModel.swift */,
+				AA2705FA5985B00164654B30 /* HistoryTagManagementViewModel.swift */,
 				A5E7F8647D34552B860F0C92 /* HistoryViewModelCollaborators.swift */,
 				DA3CD722B8BEC02835CAE2EF /* OCRViewModel.swift */,
 				0C33D8142E5396F183D8DD6B /* PinnedSlotsViewModel.swift */,
@@ -1289,6 +1292,7 @@
 				AC35936FD8D5F32A5AB8DE4A /* HistoryRowInteraction.swift in Sources */,
 				C29802C4D990EC9813250534 /* HistoryRowView.swift in Sources */,
 				D95A252A702AB45A1CD02DBB /* HistoryTag.swift in Sources */,
+				C01C073BEEF0200A4E4C9D9D /* HistoryTagManagementViewModel.swift in Sources */,
 				FB19877BABF9B821494D2345 /* HistoryTagRepository.swift in Sources */,
 				DE7BC605393C0E36DE719C5E /* HistoryTimelineView.swift in Sources */,
 				98523DFA1FB3538C74B7CC25 /* HistoryViewModelCollaborators.swift in Sources */,
