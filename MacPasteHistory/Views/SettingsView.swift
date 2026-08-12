@@ -396,18 +396,16 @@ struct SettingsView: View {
                                         preference.configuration ?? .pinnedSlotDefault(preference.number)
                                     },
                                     set: { shortcut in
-                                        viewModel.updatePinnedSlotShortcut(
+                                        viewModel.updatePinnedSlotShortcutConfiguration(
                                             number: preference.number,
-                                            configuration: shortcut,
-                                            isEnabled: true
+                                            configuration: shortcut
                                         )
                                     }
                                 )
                             ) { shortcut in
-                                viewModel.updatePinnedSlotShortcut(
+                                viewModel.updatePinnedSlotShortcutConfiguration(
                                     number: preference.number,
-                                    configuration: shortcut,
-                                    isEnabled: true
+                                    configuration: shortcut
                                 )
                             }
                         }

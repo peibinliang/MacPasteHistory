@@ -543,6 +543,29 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testChangePinnedSlotShortcutConfiguration_whenDisabled_shouldRemainDisabledAndNotRegister() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let slot = try PinnedSlotNumber(validating: 4)
+        let shortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_4),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcutConfiguration(number: slot, configuration: shortcut)
+
+        let persisted = try XCTUnwrap(
+            UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences.first { $0.number == slot }
+        )
+        XCTAssertEqual(persisted.configuration, shortcut)
+        XCTAssertFalse(persisted.isEnabled)
+        XCTAssertFalse(registrar.registeredActions.contains(.pinnedSlot(slot)))
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[slot], .unregistered)
+    }
+
+    @MainActor
     private func makeViewModel(
         shortcutService: ShortcutService? = nil,
         pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,

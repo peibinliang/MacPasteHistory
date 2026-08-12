@@ -446,6 +446,18 @@ final class SettingsViewModel: ObservableObject {
         }
     }
 
+    func updatePinnedSlotShortcutConfiguration(
+        number: PinnedSlotNumber,
+        configuration: ShortcutConfiguration
+    ) {
+        let isEnabled = pinnedSlotShortcutPreferences.first { $0.number == number }?.isEnabled ?? false
+        updatePinnedSlotShortcut(
+            number: number,
+            configuration: configuration,
+            isEnabled: isEnabled
+        )
+    }
+
     private func addBlockedApp(bundleID: String, displayName: String) {
         guard BlockedAppEntry.isValidBundleID(bundleID) else {
             blockedAppErrorMessage = L10n.string("Enter a valid bundle identifier, for example com.apple.Safari.")
