@@ -1,15 +1,15 @@
 ## 1. Baseline And TDD Guardrails
 
-- [ ] 1.1 Run the current full unit-test suite, Debug build, Xcode file-reference validation, `git diff --check`, and privacy-log scan; record any pre-existing failure before changing production behavior
-- [ ] 1.2 Inventory the current V1–V4 migration chain, History text/image persistence, cleanup and Clear All Data boundaries, `PasteCoordinator` request/accounting model, main-panel keyboard policy, shortcut registration, and dependency assembly so the implementation reuses existing seams
+- [x] 1.1 Run the current full unit-test suite, Debug build, Xcode file-reference validation, `git diff --check`, and privacy-log scan; record any pre-existing failure before changing production behavior
+- [x] 1.2 Inventory the current V1–V4 migration chain, History text/image persistence, cleanup and Clear All Data boundaries, `PasteCoordinator` request/accounting model, main-panel keyboard policy, shortcut registration, and dependency assembly so the implementation reuses existing seams
 - [ ] 1.3 Add failing model and repository tests for exactly nine logical slots, 1–9 validation, empty-slot projection, text/custom-text/image snapshots, persistence across reopen, and one populated row per slot; run the focused suite to prove RED
 - [ ] 1.4 Add failing replacement and asset-lifecycle tests for unapproved occupied-slot writes, stale expected state, cancelled replacement, transactional rollback, slot-owned image copies, superseded asset cleanup after commit, and ordinary History cleanup independence; run the focused suite to prove RED
 - [ ] 1.5 Add failing integration tests for copy/automatic-paste outcomes, exact-once slot usage attribution, missing Accessibility fallback, keyboard conflict isolation, explicit slot clearing, and confirmed Clear All Data; commit the complete failing-test RED checkpoint before modifying production code
 
 ## 2. V5 Schema, Models, And Repository
 
-- [ ] 2.1 Add append-only migration V5 for `pinned_slots` with `slot_number` as the 1–9 primary key, snapshot kind/content, provenance-only source fields, slot-owned image metadata and paths, usage timestamps, and created/updated timestamps; leave V1–V4 immutable
-- [ ] 2.2 Add migration tests for a fresh database, V4-to-V5 upgrade, the shipped V1.0.2 build-4 fixture, failed-migration rollback/version recording, schema constraints, and reopen persistence
+- [x] 2.1 Add append-only migration V5 for `pinned_slots` with `slot_number` as the 1–9 primary key, snapshot kind/content, provenance-only source fields, slot-owned image metadata and paths, usage timestamps, and created/updated timestamps; leave V1–V4 immutable
+- [x] 2.2 Add migration tests for a fresh database, V4-to-V5 upgrade, the shipped V1.0.2 build-4 fixture, failed-migration rollback/version recording, schema constraints, and reopen persistence
 - [ ] 2.3 Add typed slot number, snapshot-kind, snapshot payload, provenance, expected-state/replacement-authorization, and repository error models with bounded non-blank custom-text validation and no forced unwraps
 - [ ] 2.4 Implement the slot repository behind parameter-bound SQL so it projects nine ordered logical slots, rejects invalid numbers, supports read/assign/clear/clear-all operations, and never allows an occupied row to change without a matching explicit replacement precondition
 - [ ] 2.5 Make assign/replace compare-and-swap operations transactional, preserve the old row on validation or database failure, expose actionable errors without logging content, and run the V5/model/repository focused suite to GREEN

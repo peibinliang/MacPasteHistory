@@ -22,6 +22,7 @@ final class MigrationManager {
         try applyMigration(version: 2, name: "add_image_format_to_clipboard_history", sql: Self.addImageFormatSQL)
         try applyMigration(version: 3, name: "enhanced_search_content_actions", sql: Self.enhancedHistorySQL)
         try applyMigration(version: 4, name: "create_ai_token_usage", sql: Self.createAITokenUsageSQL)
+        try applyMigration(version: 5, name: "create_pinned_slots", sql: Self.createPinnedSlotsSQL)
     }
 
     private func applyMigration(version: Int, name: String, sql: String) throws {
@@ -197,6 +198,29 @@ final class MigrationManager {
 
     CREATE INDEX idx_ai_token_usage_created_at
     ON ai_token_usage(created_at DESC);
+    """
+
+    private static let createPinnedSlotsSQL = """
+    CREATE TABLE pinned_slots (
+        slot_number INTEGER PRIMARY KEY CHECK(slot_number BETWEEN 1 AND 9),
+        snapshot_kind TEXT NOT NULL CHECK(snapshot_kind IN ('text', 'customText', 'image')),
+        text_content TEXT,
+        source_kind TEXT,
+        source_history_id INTEGER,
+        file_path TEXT,
+        thumbnail_path TEXT,
+        image_format TEXT,
+        file_size INTEGER CHECK(file_size IS NULL OR file_size >= 0),
+        image_width INTEGER CHECK(image_width IS NULL OR image_width > 0),
+        image_height INTEGER CHECK(image_height IS NULL OR image_height > 0),
+        revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+        reuse_copy_count INTEGER NOT NULL DEFAULT 0 CHECK(reuse_copy_count >= 0),
+        paste_count INTEGER NOT NULL DEFAULT 0 CHECK(paste_count >= 0),
+        last_reuse_copied_at DATETIME,
+        last_pasted_at DATETIME,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     """
 }
 

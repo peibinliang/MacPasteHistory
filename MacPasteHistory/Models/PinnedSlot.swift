@@ -1,0 +1,50 @@
+import Foundation
+
+enum PinnedSlotError: Error, Equatable {
+    case invalidNumber
+    case invalidText
+}
+
+struct PinnedSlotNumber: RawRepresentable, Hashable, Comparable, Sendable {
+    let rawValue: Int
+
+    init(validating rawValue: Int) throws {
+        guard (1...9).contains(rawValue) else { throw PinnedSlotError.invalidNumber }
+        self.rawValue = rawValue
+    }
+
+    init?(rawValue: Int) {
+        guard let value = try? Self(validating: rawValue) else { return nil }
+        self = value
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+enum PinnedSlotSnapshot: Equatable, Sendable {
+    static let maximumCustomTextCharacterCount = 100_000
+
+    case text(String, sourceHistoryID: Int64?)
+    case customText(String)
+}
+
+struct PinnedSlot: Equatable, Sendable {
+    let number: PinnedSlotNumber
+    let snapshot: PinnedSlotSnapshot?
+    let revision: Int
+    let createdAt: Date?
+    let updatedAt: Date?
+}
+
+enum PinnedSlotExpectedState: Equatable, Sendable {
+    case empty
+    case occupied(revision: Int)
+}
+
+enum PinnedSlotRepositoryError: Error, Equatable {
+    case invalidSnapshot
+    case replacementRequired(PinnedSlotNumber)
+    case staleExpectedState(PinnedSlotNumber)
+}

@@ -65,6 +65,23 @@ final class PinnedSlotRepositoryTests: XCTestCase {
         XCTAssertNil(try repository.fetchSlot(try PinnedSlotNumber(validating: 2)))
     }
 
+    func testAssignCustomText_whenValueExceedsBound_shouldRejectWithoutMutation() throws {
+        let number = try PinnedSlotNumber(validating: 2)
+        let oversized = String(
+            repeating: "a",
+            count: PinnedSlotSnapshot.maximumCustomTextCharacterCount + 1
+        )
+
+        XCTAssertThrowsError(try repository.assign(
+            .customText(oversized),
+            to: number,
+            expecting: .empty
+        )) { error in
+            XCTAssertEqual(error as? PinnedSlotRepositoryError, .invalidSnapshot)
+        }
+        XCTAssertNil(try repository.fetchSlot(number))
+    }
+
     func testAssign_whenSlotIsOccupiedAndExpectedEmpty_shouldRequireExplicitReplacement() throws {
         let number = try PinnedSlotNumber(validating: 5)
         let original = try repository.assign(
