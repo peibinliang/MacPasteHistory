@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 
@@ -174,6 +175,143 @@ final class PinnedSlotPasteIntegrationTests: XCTestCase {
         XCTAssertEqual(try repository.fetchSlot(number)?.usage, .zero)
     }
 
+    func testRequestFactory_shouldRejectImagesOutsideManagedDirectChildOwnership() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let repository = PinnedSlotRepository(database: temporary.connection)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = root.appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        let factory = PinnedSlotPasteRequestFactory(
+            repository: repository,
+            managedAssetsDirectory: assets
+        )
+        let data = try makeValidPNGData()
+
+        let outsideDirectory = root.appendingPathComponent("outside", isDirectory: true)
+        let outside = try makeImageFiles(in: outsideDirectory, data: data)
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 1,
+            original: outside.original,
+            thumbnail: outside.thumbnail,
+            declaredSize: data.count
+        )
+
+        let nestedDirectory = assets
+            .appendingPathComponent("nested", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let nested = try makeImageFiles(in: nestedDirectory, data: data)
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 2,
+            original: nested.original,
+            thumbnail: nested.thumbnail,
+            declaredSize: data.count
+        )
+    }
+
+    func testRequestFactory_shouldRejectFileAndDirectorySymlinksWithoutReadingExternalData() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let repository = PinnedSlotRepository(database: temporary.connection)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = root.appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        let factory = PinnedSlotPasteRequestFactory(
+            repository: repository,
+            managedAssetsDirectory: assets
+        )
+        let data = try makeValidPNGData()
+        let outside = try makeImageFiles(
+            in: root.appendingPathComponent("external", isDirectory: true),
+            data: data
+        )
+
+        let fileLinkDirectory = assets.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: fileLinkDirectory, withIntermediateDirectories: true)
+        let linkedOriginal = fileLinkDirectory.appendingPathComponent("original.png")
+        try FileManager.default.createSymbolicLink(at: linkedOriginal, withDestinationURL: outside.original)
+        let localThumbnail = fileLinkDirectory.appendingPathComponent("thumbnail.png")
+        try data.write(to: localThumbnail)
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 3,
+            original: linkedOriginal,
+            thumbnail: localThumbnail,
+            declaredSize: data.count
+        )
+
+        let directoryLink = assets.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createSymbolicLink(
+            at: directoryLink,
+            withDestinationURL: outside.original.deletingLastPathComponent()
+        )
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 4,
+            original: directoryLink.appendingPathComponent("original.png"),
+            thumbnail: directoryLink.appendingPathComponent("thumbnail.png"),
+            declaredSize: data.count
+        )
+        XCTAssertEqual(try Data(contentsOf: outside.original), data)
+    }
+
+    func testRequestFactory_shouldRejectNonRegularFileAndDeclaredSizeMismatchBeforeUsage() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let repository = PinnedSlotRepository(database: temporary.connection)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = root.appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        let factory = PinnedSlotPasteRequestFactory(
+            repository: repository,
+            managedAssetsDirectory: assets
+        )
+        let data = try makeValidPNGData()
+
+        let nonRegularDirectory = assets.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: nonRegularDirectory, withIntermediateDirectories: true)
+        let originalDirectory = nonRegularDirectory.appendingPathComponent("original.png", isDirectory: true)
+        try FileManager.default.createDirectory(at: originalDirectory, withIntermediateDirectories: true)
+        let thumbnail = nonRegularDirectory.appendingPathComponent("thumbnail.png")
+        try data.write(to: thumbnail)
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 5,
+            original: originalDirectory,
+            thumbnail: thumbnail,
+            declaredSize: data.count
+        )
+
+        let mismatched = try makeImageFiles(
+            in: assets.appendingPathComponent(UUID().uuidString, isDirectory: true),
+            data: data
+        )
+        try assertFactoryRejects(
+            factory,
+            repository: repository,
+            number: 6,
+            original: mismatched.original,
+            thumbnail: mismatched.thumbnail,
+            declaredSize: data.count + 1
+        )
+    }
+
     private func makeFixture(
         readiness: AutomaticPasteReadiness,
         target: SlotPasteTarget? = SlotPasteTarget(didActivate: true),
@@ -198,6 +336,52 @@ final class PinnedSlotPasteIntegrationTests: XCTestCase {
             usage: usage,
             dispatcher: dispatcher
         )
+    }
+
+    private func assertFactoryRejects(
+        _ factory: PinnedSlotPasteRequestFactory,
+        repository: PinnedSlotRepository,
+        number rawNumber: Int,
+        original: URL,
+        thumbnail: URL,
+        declaredSize: Int
+    ) throws {
+        let number = try PinnedSlotNumber(validating: rawNumber)
+        _ = try repository.assign(.image(PinnedSlotImageSnapshot(
+            fileURL: original,
+            thumbnailURL: thumbnail,
+            fileSize: declaredSize,
+            width: 16,
+            height: 10,
+            format: .png,
+            sourceHistoryID: nil
+        )), to: number, expecting: .empty)
+
+        XCTAssertThrowsError(try factory.request(for: number))
+        XCTAssertEqual(try repository.fetchSlot(number)?.usage, .zero)
+    }
+
+    private func makeImageFiles(in directory: URL, data: Data) throws -> (original: URL, thumbnail: URL) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let original = directory.appendingPathComponent("original.png")
+        let thumbnail = directory.appendingPathComponent("thumbnail.png")
+        try data.write(to: original)
+        try data.write(to: thumbnail)
+        return (original, thumbnail)
+    }
+
+    private func makeValidPNGData() throws -> Data {
+        let image = NSImage(size: NSSize(width: 16, height: 10))
+        image.lockFocus()
+        NSColor.systemPurple.setFill()
+        NSRect(x: 0, y: 0, width: 16, height: 10).fill()
+        image.unlockFocus()
+        guard let tiffData = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData),
+              let pngData = bitmap.representation(using: .png, properties: [:]) else {
+            throw SlotPasteTestError.imageEncodingFailed
+        }
+        return pngData
     }
 }
 
@@ -305,4 +489,5 @@ private actor ControlledSlotPasteDelay: PasteDispatchDelaying {
 
 private enum SlotPasteTestError: Error {
     case preparationFailed
+    case imageEncodingFailed
 }
