@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: NSWindowController?
     private var settingsWindowController: NSWindowController?
     private var clipboardHistoryRepository: ClipboardHistoryRepository?
+    private var pinnedSlotRepository: PinnedSlotRepository?
     private var clipboardWriter: ClipboardWriter?
     private var imageStorageService: ImageStorageService?
     private var clipboardMonitor: ClipboardMonitor?
@@ -226,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 maxImageSizeInBytesProvider: { UserDefaultsConfig().maxImageSizeInBytes }
             )
             clipboardHistoryRepository = repository
+            pinnedSlotRepository = PinnedSlotRepository(database: database)
             aiTokenUsageRepository = AITokenUsageRepository(database: database)
             clipboardWriter = writer
             self.imageStorageService = imageStorageService
@@ -465,14 +467,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel: ClipboardHistoryViewModel,
         targetApplication: NSRunningApplication?
     ) -> PasteCoordinator {
-        PasteCoordinator(
+        let usageRecorder: any PasteUsageRecording
+        if let clipboardHistoryRepository, let pinnedSlotRepository {
+            usageRecorder = PasteUsageRouter(
+                historyRepository: clipboardHistoryRepository,
+                pinnedSlotRepository: pinnedSlotRepository
+            )
+        } else {
+            usageRecorder = HistoryPasteUsageRecorder(viewModel: viewModel)
+        }
+        return PasteCoordinator(
             writer: viewModel,
             readinessProvider: AutomaticPastePolicy(
                 accessibilityPermissionService: accessibilityPermissionService
             ),
             target: targetApplication.map(RunningApplicationPasteTarget.init(application:)),
             commandDispatcher: PasteCommandService(),
-            usageRecorder: viewModel
+            usageRecorder: usageRecorder
         )
     }
 

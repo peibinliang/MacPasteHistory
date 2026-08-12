@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 @MainActor
-final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting, PasteUsageRecording {
+final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting {
     @Published private(set) var items: [ClipboardHistoryItem] = []
     @Published var searchText = ""
     @Published private(set) var parsedSearchQuery = SearchQueryParser().parse("")

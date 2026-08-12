@@ -15,7 +15,8 @@ final class PinnedSlotRepository {
             """
             SELECT slot_number, snapshot_kind, text_content, source_history_id,
                    file_path, thumbnail_path, image_format, file_size,
-                   image_width, image_height, revision, created_at, updated_at
+                   image_width, image_height, revision, reuse_copy_count, paste_count,
+                   last_reuse_copied_at, last_pasted_at, created_at, updated_at
             FROM pinned_slots ORDER BY slot_number ASC;
             """
         )
@@ -32,6 +33,7 @@ final class PinnedSlotRepository {
                         number: number,
                         snapshot: nil,
                         revision: 0,
+                        usage: .zero,
                         createdAt: nil,
                         updatedAt: nil
                     )
@@ -47,7 +49,8 @@ final class PinnedSlotRepository {
             """
             SELECT slot_number, snapshot_kind, text_content, source_history_id,
                    file_path, thumbnail_path, image_format, file_size,
-                   image_width, image_height, revision, created_at, updated_at
+                   image_width, image_height, revision, reuse_copy_count, paste_count,
+                   last_reuse_copied_at, last_pasted_at, created_at, updated_at
             FROM pinned_slots WHERE slot_number = ? LIMIT 1;
             """
         )
@@ -112,6 +115,44 @@ final class PinnedSlotRepository {
 
     func clearAll() throws {
         try database.execute("DELETE FROM pinned_slots;")
+    }
+
+    func recordReuseCopy(slotNumber: PinnedSlotNumber, at date: Date) throws {
+        try recordUsage(
+            slotNumber: slotNumber,
+            countColumn: "reuse_copy_count",
+            dateColumn: "last_reuse_copied_at",
+            at: date
+        )
+    }
+
+    func recordPaste(slotNumber: PinnedSlotNumber, at date: Date) throws {
+        try recordUsage(
+            slotNumber: slotNumber,
+            countColumn: "paste_count",
+            dateColumn: "last_pasted_at",
+            at: date
+        )
+    }
+
+    private func recordUsage(
+        slotNumber: PinnedSlotNumber,
+        countColumn: String,
+        dateColumn: String,
+        at date: Date
+    ) throws {
+        let statement = try database.prepare(
+            "UPDATE pinned_slots SET \(countColumn) = \(countColumn) + 1, \(dateColumn) = ? WHERE slot_number = ?;"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindText(dateCodec.string(from: date), to: statement, index: 1)
+        try bindInt(slotNumber.rawValue, to: statement, index: 2)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+        guard sqlite3_changes(database.handle) == 1 else {
+            throw PinnedSlotRepositoryError.slotNotFound(slotNumber)
+        }
     }
 
     private func normalizedSnapshot(_ snapshot: PinnedSlotSnapshot) throws -> PinnedSlotSnapshot {
@@ -255,8 +296,14 @@ final class PinnedSlotRepository {
             number: number,
             snapshot: snapshot,
             revision: Int(sqlite3_column_int64(statement, 10)),
-            createdAt: decodeDate(statement, column: 11),
-            updatedAt: decodeDate(statement, column: 12)
+            usage: PinnedSlotUsage(
+                reuseCopyCount: Int(sqlite3_column_int64(statement, 11)),
+                pasteCount: Int(sqlite3_column_int64(statement, 12)),
+                lastReuseCopiedAt: decodeDate(statement, column: 13),
+                lastPastedAt: decodeDate(statement, column: 14)
+            ),
+            createdAt: decodeDate(statement, column: 15),
+            updatedAt: decodeDate(statement, column: 16)
         )
     }
 

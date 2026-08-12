@@ -5,9 +5,23 @@ enum PastePayload: Equatable, Sendable {
     case image(Data)
 }
 
+enum PasteUsageSource: Equatable, Sendable {
+    case history(Int64)
+    case pinnedSlot(PinnedSlotNumber)
+}
+
 struct PasteRequest: Equatable, Sendable {
     let payload: PastePayload
-    let historyID: Int64
+    let source: PasteUsageSource
+
+    init(payload: PastePayload, source: PasteUsageSource) {
+        self.payload = payload
+        self.source = source
+    }
+
+    init(payload: PastePayload, historyID: Int64) {
+        self.init(payload: payload, source: .history(historyID))
+    }
 }
 
 enum PasteClipboardOnlyReason: Equatable, Sendable {

@@ -148,7 +148,13 @@ final class PinnedSlotPasteIntegrationTests: XCTestCase {
             sourceHistoryID: nil
         )), to: number, expecting: .empty)
         let usage = TypedSlotPasteUsageRecorder()
-        let factory = PinnedSlotPasteRequestFactory(repository: repository)
+        let managedAssetsDirectory = temporary.url.deletingLastPathComponent()
+            .appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: managedAssetsDirectory, withIntermediateDirectories: true)
+        let factory = PinnedSlotPasteRequestFactory(
+            repository: repository,
+            managedAssetsDirectory: managedAssetsDirectory
+        )
 
         XCTAssertThrowsError(try factory.request(for: number))
         let invalidFile = temporary.url.deletingLastPathComponent()

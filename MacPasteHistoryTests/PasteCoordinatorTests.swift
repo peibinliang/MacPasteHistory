@@ -272,13 +272,15 @@ private final class StubPasteUsageRecorder: PasteUsageRecording {
         self.shouldFail = shouldFail
     }
 
-    func recordReuseCopy(historyID: Int64, at date: Date) throws {
+    func recordReuseCopy(source: PasteUsageSource, at date: Date) throws {
+        guard case .history(let historyID) = source else { return }
         reuseAttempts.append(historyID)
         guard shouldFail == false else { throw PasteCoordinatorTestError.accountingFailure }
         reuseIDs.append(historyID)
     }
 
-    func recordPaste(historyID: Int64, at date: Date) throws {
+    func recordPaste(source: PasteUsageSource, at date: Date) throws {
+        guard case .history(let historyID) = source else { return }
         pasteAttempts.append(historyID)
         guard shouldFail == false else { throw PasteCoordinatorTestError.accountingFailure }
         pasteIDs.append(historyID)

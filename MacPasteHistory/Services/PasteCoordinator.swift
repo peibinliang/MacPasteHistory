@@ -24,8 +24,8 @@ protocol PasteCommandDispatching: AnyObject {
 
 @MainActor
 protocol PasteUsageRecording: AnyObject {
-    func recordReuseCopy(historyID: Int64, at date: Date) throws
-    func recordPaste(historyID: Int64, at date: Date) throws
+    func recordReuseCopy(source: PasteUsageSource, at date: Date) throws
+    func recordPaste(source: PasteUsageSource, at date: Date) throws
 }
 
 protocol PasteDispatchDelaying: Sendable {
@@ -79,9 +79,9 @@ final class PasteCoordinator {
 
         switch readinessProvider.readiness {
         case .clipboardOnly:
-            return recordClipboardOnly(request.historyID, outcome: .clipboardOnly(.automaticPasteDisabled))
+            return recordClipboardOnly(request.source, outcome: .clipboardOnly(.automaticPasteDisabled))
         case .permissionRequired:
-            return recordClipboardOnly(request.historyID, outcome: .permissionRequired)
+            return recordClipboardOnly(request.source, outcome: .permissionRequired)
         case .ready:
             return await dispatchPaste(request, beforeDispatch: beforeDispatch)
         }
@@ -90,40 +90,40 @@ final class PasteCoordinator {
     private func dispatchPaste(_ request: PasteRequest, beforeDispatch: (() -> Void)?) async -> PasteOutcome {
         guard Task.isCancelled == false else {
             return recordClipboardOnly(
-                request.historyID,
+                request.source,
                 outcome: .cancelled(clipboardAvailable: true)
             )
         }
         guard let target else {
-            return recordClipboardOnly(request.historyID, outcome: .clipboardOnly(.targetUnavailable))
+            return recordClipboardOnly(request.source, outcome: .clipboardOnly(.targetUnavailable))
         }
         beforeDispatch?()
         guard target.activateForPaste() else {
-            return recordClipboardOnly(request.historyID, outcome: .clipboardOnly(.targetUnavailable))
+            return recordClipboardOnly(request.source, outcome: .clipboardOnly(.targetUnavailable))
         }
 
         do {
             try await dispatchDelay.wait()
         } catch is CancellationError {
             return recordClipboardOnly(
-                request.historyID,
+                request.source,
                 outcome: .cancelled(clipboardAvailable: true)
             )
         } catch {
-            return recordClipboardOnly(request.historyID, outcome: .failed(.dispatchPreparation))
+            return recordClipboardOnly(request.source, outcome: .failed(.dispatchPreparation))
         }
         guard Task.isCancelled == false else {
             return recordClipboardOnly(
-                request.historyID,
+                request.source,
                 outcome: .cancelled(clipboardAvailable: true)
             )
         }
         guard commandDispatcher.sendPasteCommand() else {
-            return recordClipboardOnly(request.historyID, outcome: .clipboardOnly(.commandFailed))
+            return recordClipboardOnly(request.source, outcome: .clipboardOnly(.commandFailed))
         }
 
         do {
-            try usageRecorder.recordPaste(historyID: request.historyID, at: now())
+            try usageRecorder.recordPaste(source: request.source, at: now())
             return .pasted
         } catch {
             return .failed(.usageAccounting)
@@ -139,9 +139,9 @@ final class PasteCoordinator {
         }
     }
 
-    private func recordClipboardOnly(_ historyID: Int64, outcome: PasteOutcome) -> PasteOutcome {
+    private func recordClipboardOnly(_ source: PasteUsageSource, outcome: PasteOutcome) -> PasteOutcome {
         do {
-            try usageRecorder.recordReuseCopy(historyID: historyID, at: now())
+            try usageRecorder.recordReuseCopy(source: source, at: now())
             return outcome
         } catch {
             return .failed(.usageAccounting)
@@ -152,8 +152,6 @@ final class PasteCoordinator {
 extension ClipboardWriter: ClipboardContentWriting {}
 extension AutomaticPastePolicy: AutomaticPasteReadinessProviding {}
 extension PasteCommandService: PasteCommandDispatching {}
-extension ClipboardHistoryRepository: PasteUsageRecording {}
-
 @MainActor
 final class RunningApplicationPasteTarget: PasteTargetActivating {
     private let application: NSRunningApplication

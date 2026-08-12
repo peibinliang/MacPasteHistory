@@ -20,16 +20,16 @@
 - [x] 3.1 Add a dedicated `PinnedSlots` Application Support storage boundary with canonical-root checks, restrictive directory creation, deterministic unique asset naming, configured per-image limits, and separate original/thumbnail handling; do not store image blobs in SQLite
 - [x] 3.2 Implement validated staging and atomic promotion for image assignment so a slot owns copies independent of History paths, failed validation/transactions remove staged files, and old assets are deleted only after the new row commits
 - [x] 3.3 Implement clear, replace, clear-all, and conservative orphan-reconciliation cleanup that deletes only proven canonical children of the slot root, preserves uncertain paths, reports per-item failures without sensitive values, and remains idempotent
-- [ ] 3.4 Verify text snapshots create no files, image snapshots survive source History deletion and ordinary retention/count/storage cleanup, missing/corrupt assets fail safely, and slot storage is reported separately from History storage
-- [ ] 3.5 Run image-store, repository rollback, History cleanup, and reconciliation focused tests to GREEN and commit the slot-image-storage checkpoint
+- [x] 3.4 Verify text snapshots create no files, image snapshots survive source History deletion and ordinary retention/count/storage cleanup, missing/corrupt assets fail safely, and slot storage is reported separately from History storage
+- [x] 3.5 Run image-store, repository rollback, History cleanup, and reconciliation focused tests to GREEN and commit the slot-image-storage checkpoint
 
 ## 4. Shared Copy And Automatic-Paste Coordination
 
-- [ ] 4.1 Generalize paste attribution from mandatory History identity to a typed reusable source that supports History and Pinned Slot while preserving all existing History restore/action-output behavior and accounting
-- [ ] 4.2 Route slot text and image copy through the existing clipboard writer/restoration suppression path so copy requires no Accessibility permission and cannot be captured as a new History item
-- [ ] 4.3 Route slot automatic paste through the existing `PasteCoordinator` permission gate, target activation, cancellation, clipboard-only fallback, feedback, and outcome semantics; do not add a second synthetic-paste or Accessibility implementation
-- [ ] 4.4 Update slot usage exactly once for successful copy or accepted paste coordination according to the established outcome contract, and never increment for validation failure, cancellation before clipboard write, or rejected replacement
-- [ ] 4.5 Run focused characterization/regression tests for History sources plus slot text/image copy, disabled Automatic Paste, missing Accessibility, missing target, dispatch failure, cancellation, and success; commit the shared-paste GREEN checkpoint
+- [x] 4.1 Generalize paste attribution from mandatory History identity to a typed reusable source that supports History and Pinned Slot while preserving all existing History restore/action-output behavior and accounting
+- [x] 4.2 Route slot text and image copy through the existing clipboard writer/restoration suppression path so copy requires no Accessibility permission and cannot be captured as a new History item
+- [x] 4.3 Route slot automatic paste through the existing `PasteCoordinator` permission gate, target activation, cancellation, clipboard-only fallback, feedback, and outcome semantics; do not add a second synthetic-paste or Accessibility implementation
+- [x] 4.4 Update slot usage exactly once for successful copy or accepted paste coordination according to the established outcome contract, and never increment for validation failure, cancellation before clipboard write, or rejected replacement
+- [x] 4.5 Run focused characterization/regression tests for History sources plus slot text/image copy, disabled Automatic Paste, missing Accessibility, missing target, dispatch failure, cancellation, and success; commit the shared-paste GREEN checkpoint
 
 ## 5. Main-Panel Pinned Experience
 

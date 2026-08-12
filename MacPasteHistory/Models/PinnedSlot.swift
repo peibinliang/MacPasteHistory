@@ -45,8 +45,23 @@ struct PinnedSlot: Equatable, Sendable {
     let number: PinnedSlotNumber
     let snapshot: PinnedSlotSnapshot?
     let revision: Int
+    let usage: PinnedSlotUsage
     let createdAt: Date?
     let updatedAt: Date?
+}
+
+struct PinnedSlotUsage: Equatable, Sendable {
+    let reuseCopyCount: Int
+    let pasteCount: Int
+    let lastReuseCopiedAt: Date?
+    let lastPastedAt: Date?
+
+    static let zero = PinnedSlotUsage(
+        reuseCopyCount: 0,
+        pasteCount: 0,
+        lastReuseCopiedAt: nil,
+        lastPastedAt: nil
+    )
 }
 
 enum PinnedSlotExpectedState: Equatable, Sendable {
@@ -56,6 +71,7 @@ enum PinnedSlotExpectedState: Equatable, Sendable {
 
 enum PinnedSlotRepositoryError: Error, Equatable {
     case invalidSnapshot
+    case slotNotFound(PinnedSlotNumber)
     case replacementRequired(PinnedSlotNumber)
     case staleExpectedState(PinnedSlotNumber)
 }
