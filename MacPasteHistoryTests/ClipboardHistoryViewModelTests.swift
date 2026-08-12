@@ -4,6 +4,25 @@ import XCTest
 
 @MainActor
 final class ClipboardHistoryViewModelTests: XCTestCase {
+
+    @MainActor
+    func testUpdateSearchText_shouldOfferPersistedTagSuggestions() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let repository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        _ = try tagRepository.createOrReuseTag(named: "Team Alpha")
+        let viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: ClipboardWriter(restorationState: ClipboardRestorationState()),
+            tagRepository: tagRepository
+        )
+
+        viewModel.updateSearchText("tag:team")
+
+        XCTAssertEqual(viewModel.searchSuggestions.map(\.replacement), ["tag:\"Team Alpha\""])
+    }
     private var databaseURL: URL!
     private var database: DatabaseConnection!
     private var repository: ClipboardHistoryRepository!
