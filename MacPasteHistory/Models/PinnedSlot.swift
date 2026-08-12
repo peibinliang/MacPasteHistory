@@ -5,12 +5,16 @@ enum PinnedSlotError: Error, Equatable {
     case invalidText
 }
 
-struct PinnedSlotNumber: RawRepresentable, Hashable, Comparable, Sendable {
+struct PinnedSlotNumber: RawRepresentable, Hashable, Comparable, Sendable, Codable {
     let rawValue: Int
 
     init(validating rawValue: Int) throws {
         guard (1...9).contains(rawValue) else { throw PinnedSlotError.invalidNumber }
         self.rawValue = rawValue
+    }
+
+    init(_ rawValue: Int) throws {
+        try self.init(validating: rawValue)
     }
 
     init?(rawValue: Int) {
@@ -21,6 +25,10 @@ struct PinnedSlotNumber: RawRepresentable, Hashable, Comparable, Sendable {
     static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
+}
+
+extension PinnedSlotNumber: Identifiable {
+    var id: Int { rawValue }
 }
 
 enum PinnedSlotSnapshot: Equatable, Sendable {

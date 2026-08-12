@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-final class PinnedSlotRepository {
+final class PinnedSlotRepository: @unchecked Sendable {
     private let database: DatabaseConnection
     private let dateCodec = SQLiteDateCodec()
 

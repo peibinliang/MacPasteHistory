@@ -39,7 +39,7 @@ enum PinnedSlotImageStorageError: Error, Equatable {
     case rollbackFailed
 }
 
-final class PinnedSlotImageStorage {
+final class PinnedSlotImageStorage: @unchecked Sendable {
     private let rootDirectory: URL
     private let sourcePolicy: PinnedSlotImageSourcePolicy
     private let maxImageSizeInBytesProvider: () -> Int
@@ -214,6 +214,39 @@ final class PinnedSlotImageStorage {
         )
     }
 
+    /// Removes only proven direct children of the three managed roots. Unknown
+    /// ownership (including symbolic links) is preserved and reported.
+    func deleteAllManagedFiles() throws {
+        try validateRootBoundaryIfPresent()
+        var firstError: (any Error)?
+        for directory in [assetsDirectory, stagingDirectory, trashDirectory] {
+            guard fileManager.fileExists(atPath: directory.path) else { continue }
+            do {
+                try validateConcreteManagedDirectory(directory, directChildOf: rootDirectory)
+                let children = try fileManager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.isSymbolicLinkKey],
+                    options: [.skipsHiddenFiles]
+                )
+                for child in children {
+                    let isSymbolicLink = try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink
+                    guard isSymbolicLink != true else {
+                        firstError = firstError ?? PinnedSlotImageStorageError.invalidManagedPath
+                        continue
+                    }
+                    do {
+                        try fileManager.removeItem(at: child)
+                    } catch {
+                        firstError = firstError ?? error
+                    }
+                }
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if let firstError { throw firstError }
+    }
+
     private var stagingDirectory: URL {
         rootDirectory.appendingPathComponent("staging", isDirectory: true)
     }
@@ -323,7 +356,7 @@ final class PinnedSlotImageStorage {
     }
 }
 
-final class PinnedSlotImageAssignmentService {
+final class PinnedSlotImageAssignmentService: @unchecked Sendable {
     private let repository: PinnedSlotRepository
     private let imageStorage: PinnedSlotImageStorage
 

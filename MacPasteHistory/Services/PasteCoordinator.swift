@@ -87,6 +87,11 @@ final class PasteCoordinator {
         }
     }
 
+    func copy(_ request: PasteRequest) -> PasteOutcome {
+        guard write(request.payload) else { return .failed(.clipboardWrite) }
+        return recordClipboardOnly(request.source, outcome: .clipboardOnly(.automaticPasteDisabled))
+    }
+
     private func dispatchPaste(_ request: PasteRequest, beforeDispatch: (() -> Void)?) async -> PasteOutcome {
         guard Task.isCancelled == false else {
             return recordClipboardOnly(

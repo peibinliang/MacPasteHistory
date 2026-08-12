@@ -49,6 +49,7 @@ struct UserDefaultsConfig {
         case applicationRules = "config.applicationRules"
         case shortcutKeyCode = "config.shortcutKeyCode"
         case shortcutModifiers = "config.shortcutModifiers"
+        case pinnedSlotShortcuts = "config.pinnedSlotShortcuts"
         case automaticPasteEnabled = "config.automaticPasteEnabled"
         case aiModelIdentifier = "config.aiModelIdentifier"
         case hasAcknowledgedAIRemoteProcessing = "config.hasAcknowledgedAIRemoteProcessing"
@@ -228,6 +229,39 @@ struct UserDefaultsConfig {
             setInteger(Int(newValue.keyCode), forKey: .shortcutKeyCode)
             setInteger(Int(newValue.modifiers), forKey: .shortcutModifiers)
         }
+    }
+
+    var pinnedSlotShortcutPreferences: [PinnedSlotShortcutPreference] {
+        get {
+            let saved: [PinnedSlotShortcutPreference]
+            if let data = string(forKey: .pinnedSlotShortcuts)?.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode([PinnedSlotShortcutPreference].self, from: data) {
+                saved = decoded
+            } else {
+                saved = []
+            }
+            let byNumber = Dictionary(saved.map { ($0.number.rawValue, $0) }, uniquingKeysWith: { first, _ in first })
+            return (1...9).compactMap { rawValue in
+                guard let number = PinnedSlotNumber(rawValue: rawValue) else { return nil }
+                return byNumber[rawValue] ?? PinnedSlotShortcutPreference(
+                    number: number,
+                    configuration: nil,
+                    isEnabled: false
+                )
+            }
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue),
+                  let encoded = String(data: data, encoding: .utf8) else { return }
+            setString(encoded, forKey: .pinnedSlotShortcuts)
+        }
+    }
+
+    var enabledPinnedSlotShortcutConfigurations: [PinnedSlotNumber: ShortcutConfiguration] {
+        Dictionary(uniqueKeysWithValues: pinnedSlotShortcutPreferences.compactMap { preference in
+            guard preference.isEnabled, let configuration = preference.configuration else { return nil }
+            return (preference.number, configuration)
+        })
     }
 
     var automaticPasteEnabled: Bool {

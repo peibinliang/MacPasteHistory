@@ -33,7 +33,13 @@ final class LocalizationCoverageTests: XCTestCase {
             "ai.settings.key-stored", "ai.settings.key-saved", "ai.settings.key-save-failed", "ai.settings.key-removed",
             "ai.settings.key-remove-failed", "ai.settings.key-status-failed", "ai.settings.remove-key-title",
             "ai.settings.remove-key-message", "ai.settings.token-usage", "ai.settings.provider-reported",
-            "ai.settings.current-model", "ai.settings.all-models", "ai.settings.token-summary"
+            "ai.settings.current-model", "ai.settings.all-models", "ai.settings.token-summary",
+            "Pinned", "Press 1–9 to reuse", "Pin to Slot", "Slot %lld", "Empty", "Copy or Paste",
+            "Edit Custom Text", "Clear Slot", "Edit Slot %lld", "Replace Pinned Slot?", "Replace",
+            "The existing slot content will be replaced.", "Pinned slot is unavailable.",
+            "Copy Slot", "Paste Slot", "Pinned slot saved.", "Pinned slot cleared.",
+            "Enter non-empty text within the allowed limit.", "The pinned slot changed. Try again.",
+            "Pinned slot operation failed."
         ]
         let localizations = ["en", "zh-Hans", "zh-Hant"]
 

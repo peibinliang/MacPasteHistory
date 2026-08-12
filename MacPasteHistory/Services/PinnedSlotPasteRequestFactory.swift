@@ -6,7 +6,7 @@ enum PinnedSlotPasteRequestFactoryError: Error, Equatable {
     case invalidImage
 }
 
-struct PinnedSlotPasteRequestFactory {
+struct PinnedSlotPasteRequestFactory: @unchecked Sendable {
     private let repository: PinnedSlotRepository
     private let managedAssetsDirectory: URL
 

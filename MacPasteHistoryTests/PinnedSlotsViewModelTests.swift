@@ -56,19 +56,19 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         slotAssetsURL = nil
     }
 
-    func testLoad_shouldPublishNineOrderedSlotsIncludingEmptyStates() {
-        viewModel.load()
+    func testLoad_shouldPublishNineOrderedSlotsIncludingEmptyStates() async {
+        await viewModel.load()
 
         XCTAssertEqual(viewModel.slots.map(\.number.rawValue), Array(1...9))
         XCTAssertTrue(viewModel.slots.allSatisfy { $0.snapshot == nil })
         XCTAssertNil(viewModel.feedback)
     }
 
-    func testAssignHistoryText_shouldStoreIndependentSnapshotAndPublishTypedFeedback() throws {
+    func testAssignHistoryText_shouldStoreIndependentSnapshotAndPublishTypedFeedback() async throws {
         let item = historyTextItem(id: 41, text: "history text")
         let number = try PinnedSlotNumber(validating: 2)
 
-        viewModel.assign(historyItem: item, to: number)
+        await viewModel.assign(historyItem: item, to: number)
 
         XCTAssertEqual(
             try repository.fetchSlot(number)?.snapshot,
@@ -78,12 +78,12 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.pendingReplacement)
     }
 
-    func testAssignHistoryImage_shouldUseSlotOwnedImageAssignmentService() throws {
+    func testAssignHistoryImage_shouldUseSlotOwnedImageAssignmentService() async throws {
         let stored = try makeStoredHistoryImage()
         let item = historyImageItem(id: 51, image: stored)
         let number = try PinnedSlotNumber(validating: 3)
 
-        viewModel.assign(historyItem: item, to: number)
+        await viewModel.assign(historyItem: item, to: number)
 
         let slot = try XCTUnwrap(repository.fetchSlot(number))
         guard case let .image(snapshot)? = slot.snapshot else {
@@ -96,30 +96,30 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.feedback, .assigned(number))
     }
 
-    func testAssignCustomText_whenBlank_shouldRejectWithoutPendingReplacementOrSensitiveFeedback() throws {
+    func testAssignCustomText_whenBlank_shouldRejectWithoutPendingReplacementOrSensitiveFeedback() async throws {
         let number = try PinnedSlotNumber(validating: 4)
 
-        viewModel.assignCustomText(" \n\t ", to: number)
+        await viewModel.assignCustomText(" \n\t ", to: number)
 
         XCTAssertNil(try repository.fetchSlot(number))
         XCTAssertNil(viewModel.pendingReplacement)
         XCTAssertEqual(viewModel.feedback, .failed(.invalidCustomText))
     }
 
-    func testAssignCustomText_whenValid_shouldNormalizeAndStoreSnapshot() throws {
+    func testAssignCustomText_whenValid_shouldNormalizeAndStoreSnapshot() async throws {
         let number = try PinnedSlotNumber(validating: 5)
 
-        viewModel.assignCustomText("  reusable text \n", to: number)
+        await viewModel.assignCustomText("  reusable text \n", to: number)
 
         XCTAssertEqual(try repository.fetchSlot(number)?.snapshot, .customText("reusable text"))
         XCTAssertEqual(viewModel.feedback, .assigned(number))
     }
 
-    func testAssignOccupiedSlot_shouldPublishPendingConfirmationWithoutChangingExistingSnapshot() throws {
+    func testAssignOccupiedSlot_shouldPublishPendingConfirmationWithoutChangingExistingSnapshot() async throws {
         let number = try PinnedSlotNumber(validating: 6)
         let original = try repository.assign(.customText("original"), to: number, expecting: .empty)
 
-        viewModel.assignCustomText("replacement", to: number)
+        await viewModel.assignCustomText("replacement", to: number)
 
         XCTAssertEqual(try repository.fetchSlot(number), original)
         XCTAssertEqual(viewModel.pendingReplacement?.number, number)
@@ -127,10 +127,10 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.feedback)
     }
 
-    func testCancelReplacement_shouldPreserveOriginalAndClearPendingState() throws {
+    func testCancelReplacement_shouldPreserveOriginalAndClearPendingState() async throws {
         let number = try PinnedSlotNumber(validating: 7)
         let original = try repository.assign(.customText("original"), to: number, expecting: .empty)
-        viewModel.assignCustomText("replacement", to: number)
+        await viewModel.assignCustomText("replacement", to: number)
 
         viewModel.cancelPendingReplacement()
 
@@ -139,12 +139,12 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.feedback, .replacementCancelled(number))
     }
 
-    func testConfirmReplacement_shouldUseCapturedRevisionCASAndRefreshPublishedSlot() throws {
+    func testConfirmReplacement_shouldUseCapturedRevisionCASAndRefreshPublishedSlot() async throws {
         let number = try PinnedSlotNumber(validating: 8)
         let original = try repository.assign(.customText("original"), to: number, expecting: .empty)
-        viewModel.assignCustomText("replacement", to: number)
+        await viewModel.assignCustomText("replacement", to: number)
 
-        viewModel.confirmPendingReplacement()
+        await viewModel.confirmPendingReplacement()
 
         let replaced = try XCTUnwrap(repository.fetchSlot(number))
         XCTAssertEqual(replaced.snapshot, .customText("replacement"))
@@ -154,49 +154,50 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.feedback, .assigned(number))
     }
 
-    func testConfirmReplacement_whenRevisionBecameStale_shouldPreserveCurrentAndExposeTypedFailure() throws {
+    func testConfirmReplacement_whenRevisionBecameStale_shouldPreserveCurrentAndExposeTypedFailure() async throws {
         let number = try PinnedSlotNumber(validating: 9)
         let original = try repository.assign(.customText("original"), to: number, expecting: .empty)
-        viewModel.assignCustomText("pending", to: number)
+        await viewModel.assignCustomText("pending", to: number)
         let current = try repository.assign(
             .customText("newer"),
             to: number,
             expecting: .occupied(revision: original.revision)
         )
 
-        viewModel.confirmPendingReplacement()
+        await viewModel.confirmPendingReplacement()
 
         XCTAssertEqual(try repository.fetchSlot(number), current)
         XCTAssertNil(viewModel.pendingReplacement)
         XCTAssertEqual(viewModel.feedback, .failed(.staleReplacement(number)))
     }
 
-    func testClear_shouldRemoveOnlySelectedSlotAndPublishTypedFeedback() throws {
+    func testClear_shouldRemoveOnlySelectedSlotAndPublishTypedFeedback() async throws {
         let first = try PinnedSlotNumber(validating: 1)
         let second = try PinnedSlotNumber(validating: 2)
         _ = try repository.assign(.customText("first"), to: first, expecting: .empty)
         _ = try repository.assign(.customText("second"), to: second, expecting: .empty)
-        viewModel.load()
+        await viewModel.load()
 
-        viewModel.clear(first)
+        await viewModel.clear(first)
 
         XCTAssertNil(try repository.fetchSlot(first))
         XCTAssertNotNil(try repository.fetchSlot(second))
         XCTAssertEqual(viewModel.feedback, .cleared(first))
     }
 
-    func testPasteRequest_shouldRouteTextAndImageThroughFactoryWithoutRecordingUsage() throws {
+    func testPasteRequest_shouldRouteTextAndImageThroughFactoryWithoutRecordingUsage() async throws {
         let textNumber = try PinnedSlotNumber(validating: 1)
-        viewModel.assignCustomText("copy me", to: textNumber)
+        await viewModel.assignCustomText("copy me", to: textNumber)
+        let textRequest = try await viewModel.pasteRequest(for: textNumber)
         XCTAssertEqual(
-            try viewModel.pasteRequest(for: textNumber),
+            textRequest,
             PasteRequest(payload: .text("copy me"), source: .pinnedSlot(textNumber))
         )
 
         let stored = try makeStoredHistoryImage()
         let imageNumber = try PinnedSlotNumber(validating: 2)
-        viewModel.assign(historyItem: historyImageItem(id: 61, image: stored), to: imageNumber)
-        let imageRequest = try viewModel.pasteRequest(for: imageNumber)
+        await viewModel.assign(historyItem: historyImageItem(id: 61, image: stored), to: imageNumber)
+        let imageRequest = try await viewModel.pasteRequest(for: imageNumber)
         guard case .image(let imageData) = imageRequest.payload else {
             XCTFail("Expected image payload")
             return

@@ -45,6 +45,7 @@ struct HistoryRowView: View {
     let contentAction: (ContentActionID) -> Void
     let allActionsAction: () -> Void
     let recommendedActionsAction: () -> Void
+    let pinAction: (PinnedSlotNumber) -> Void
 
     private var presentation: HistoryRowPresentation { HistoryRowPresentation(item: item, isSelected: isSelected) }
 
@@ -71,6 +72,14 @@ struct HistoryRowView: View {
             Menu {
                 Button(action: detailAction) { Label(L10n.string("Details"), systemImage: "info.circle") }
                 Button(action: restoreAction) { Label(L10n.string("Restore"), systemImage: "doc.on.clipboard") }
+                Menu(L10n.string("Pin to Slot")) {
+                    ForEach(1...9, id: \.self) { rawValue in
+                        Button(String(format: L10n.string("Slot %lld"), rawValue)) {
+                            guard let number = PinnedSlotNumber(rawValue: rawValue) else { return }
+                            pinAction(number)
+                        }
+                    }
+                }
                 if recommendedActions.isEmpty == false {
                     Divider()
                     ForEach(recommendedActions, id: \.id) { action in

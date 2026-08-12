@@ -4,6 +4,7 @@ import SwiftUI
 struct MainPanelView: View {
     @StateObject private var viewModel: ClipboardHistoryViewModel
     @StateObject private var actionViewModel: ContentActionPanelViewModel
+    @StateObject private var pinnedViewModel: PinnedSlotsViewModel
     private let pasteCoordinator: PasteCoordinator
     private let accessibilityPermissionService: AccessibilityPermissionService
     private let dismissAction: (() -> Void)?
@@ -14,6 +15,8 @@ struct MainPanelView: View {
     @State private var showToast = false
     @State private var toastMessage = ""
     @State private var showAccessibilityPermissionReminder = false
+    @State private var editingPinnedSlot: PinnedSlotNumber?
+    @State private var customPinnedText = ""
     @FocusState private var isListFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openSettings) private var openSettings
@@ -24,20 +27,42 @@ struct MainPanelView: View {
         viewModel: ClipboardHistoryViewModel,
         accessibilityPermissionService: AccessibilityPermissionService = AccessibilityPermissionService(),
         actionViewModel: ContentActionPanelViewModel? = nil,
+        pinnedViewModel: PinnedSlotsViewModel,
         pasteCoordinator: PasteCoordinator,
         dismissAction: (() -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _actionViewModel = StateObject(wrappedValue: actionViewModel ?? ContentActionPanelViewModel())
+        _pinnedViewModel = StateObject(wrappedValue: pinnedViewModel)
         self.pasteCoordinator = pasteCoordinator
         self.accessibilityPermissionService = accessibilityPermissionService
         self.dismissAction = dismissAction
     }
 
     var body: some View {
+        AnyView(panelChrome)
+        .onAppear(perform: preparePanel)
+        .onChange(of: viewModel.items) { synchronizeKeyboardSelection() }
+        .onChange(of: pinnedViewModel.feedback) { _, feedback in presentPinnedFeedback(feedback) }
+        .modifier(StandardPanelAlerts(
+            actionViewModel: actionViewModel,
+            showAccessibilityPermissionReminder: $showAccessibilityPermissionReminder,
+            accessibilityPermissionService: accessibilityPermissionService
+        ))
+        .overlay(alignment: .bottom) { toastOverlay }
+        .sheet(item: $selectedItem, content: historyDetailSheet)
+        .modifier(PinnedPanelPresentation(
+            editingPinnedSlot: $editingPinnedSlot,
+            customPinnedText: $customPinnedText,
+            pinnedViewModel: pinnedViewModel
+        ))
+    }
+
+    private var panelChrome: some View {
         VStack(spacing: 0) {
             header
             searchField
+            pinnedSlotsBar
             sourceRibbon
             Divider().opacity(0.55)
             actionArea
@@ -58,70 +83,87 @@ struct MainPanelView: View {
             )
             .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         }
-        .onAppear {
-            viewModel.loadHistory()
-            selectedKeyboardItem = viewModel.items.first?.id
-            isListFocused = true
+    }
+
+    private static let numberKeys = Set((1...9).map { KeyEquivalent(Character(String($0))) })
+
+    @ViewBuilder private var toastOverlay: some View {
+        if showToast {
+            Text(toastMessage)
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(.regularMaterial)
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+                .padding(.bottom, 42)
         }
-        .onChange(of: viewModel.items) {
-            guard let selectedKeyboardItem,
-                  viewModel.items.contains(where: { $0.id == selectedKeyboardItem }) else {
-                self.selectedKeyboardItem = viewModel.items.first?.id
-                return
-            }
+    }
+
+    private func preparePanel() {
+        viewModel.loadHistory()
+        Task { await pinnedViewModel.load() }
+        selectedKeyboardItem = viewModel.items.first?.id
+        isListFocused = true
+    }
+
+    private func synchronizeKeyboardSelection() {
+        guard let selectedKeyboardItem,
+              viewModel.items.contains(where: { $0.id == selectedKeyboardItem }) else {
+            self.selectedKeyboardItem = viewModel.items.first?.id
+            return
         }
-        .alert(
-            L10n.string("Accessibility Permission Required"),
-            isPresented: $showAccessibilityPermissionReminder
-        ) {
-            Button(L10n.string("Open System Settings")) {
-                accessibilityPermissionService.openSystemSettings()
-            }
-            Button(L10n.string("Later"), role: .cancel) {}
-        } message: {
-            Text(
-                L10n.string(
-                    "Allow 粘易 in System Settings → Privacy & Security → Accessibility, then try pasting again."
-                )
-            )
-        }
-        .alert(
-            L10n.string("ai.consent.title"),
-            isPresented: Binding(
-                get: { actionViewModel.isAIRemoteProcessingConsentRequired },
-                set: { if $0 == false { actionViewModel.declineAIRemoteProcessing() } }
-            )
-        ) {
-            Button(L10n.string("ai.consent.continue")) {
-                actionViewModel.acceptAIRemoteProcessing()
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {
-                actionViewModel.declineAIRemoteProcessing()
-            }
-        } message: {
-            Text(L10n.string("ai.consent.message"))
-        }
-        .overlay(alignment: .bottom) {
-            if showToast {
-                Text(toastMessage)
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(.regularMaterial)
-                    .clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
-                    .padding(.bottom, 42)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .sheet(item: $selectedItem, content: historyDetailSheet)
-        .onKeyPress(keys: [KeyEquivalent("k")]) { keyPress in
-            if keyPress.modifiers.contains(.command), let item = selectedItemFromKeyboard {
-                openAllActions(for: item)
-                return .handled
-            }
+    }
+
+    private func handleCommandKey(_ keyPress: KeyPress) -> KeyPress.Result {
+        guard isListFocused,
+              keyPress.modifiers == [.command],
+              let item = selectedItemFromKeyboard else {
             return .ignored
         }
+        openAllActions(for: item)
+        return .handled
+    }
+
+    private func handleNumberKey(_ keyPress: KeyPress) -> KeyPress.Result {
+        guard isListFocused,
+              keyPress.modifiers.isEmpty,
+              let rawValue = Int(String(keyPress.characters)),
+              let number = PinnedSlotNumber(rawValue: rawValue) else {
+            return .ignored
+        }
+        reusePinnedSlot(number)
+        return .handled
+    }
+
+    private var pinnedSlotsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L10n.string("Pinned"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(L10n.string("Press 1–9 to reuse"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            HStack(spacing: 7) {
+                ForEach(pinnedViewModel.slots, id: \.number) { slot in
+                    PinnedSlotButton(
+                        slot: slot,
+                        copy: { copyPinnedSlot(slot.number) },
+                        paste: { reusePinnedSlot(slot.number) },
+                        edit: {
+                            customPinnedText = ""
+                            editingPinnedSlot = slot.number
+                        },
+                        clear: { Task { await pinnedViewModel.clear(slot.number) } }
+                    )
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
     }
 
     private var header: some View {
@@ -317,6 +359,10 @@ struct MainPanelView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.items.isEmpty {
             emptyState
+                .onKeyPress(keys: Self.numberKeys) { handleNumberKey($0) }
+                .focusable()
+                .focusEffectDisabled(HistoryPanelWindow.keyboardFocusEffectDisabled)
+                .focused($isListFocused)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -338,7 +384,10 @@ struct MainPanelView: View {
                         },
                         allActionsAction: { openAllActions(for: $0) },
                         recommendedActionsAction: { openRecommendedActions(for: $0) },
-                        loadMoreAction: { viewModel.loadMoreIfNeeded(currentItem: $0) }
+                        loadMoreAction: { viewModel.loadMoreIfNeeded(currentItem: $0) },
+                        pinAction: { item, number in
+                            Task { await pinnedViewModel.assign(historyItem: item, to: number) }
+                        }
                     )
                 }
                 .padding(.horizontal, 18)
@@ -358,6 +407,8 @@ struct MainPanelView: View {
                 }
                 return .handled
             }
+            .onKeyPress(keys: [KeyEquivalent("k")]) { handleCommandKey($0) }
+            .onKeyPress(keys: Self.numberKeys) { handleNumberKey($0) }
             .onKeyPress(.escape) {
                 if actionViewModel.state == .closed { closePanel() }
                 else { handleActionEscape() }
@@ -496,6 +547,51 @@ struct MainPanelView: View {
         }
     }
 
+    private func reusePinnedSlot(_ number: PinnedSlotNumber) {
+        Task {
+            do {
+                let request = try await pinnedViewModel.pasteRequest(for: number)
+                let outcome = await pasteCoordinator.paste(request) { closePanel() }
+                handlePasteOutcome(outcome)
+            } catch {
+                toastMessage = L10n.string("Pinned slot is unavailable.")
+                showToast = true
+            }
+        }
+    }
+
+    private func copyPinnedSlot(_ number: PinnedSlotNumber) {
+        Task {
+            do {
+                let request = try await pinnedViewModel.pasteRequest(for: number)
+                _ = pasteCoordinator.copy(request)
+                showCopyToast()
+            } catch {
+                toastMessage = L10n.string("Pinned slot is unavailable.")
+                showToast = true
+            }
+        }
+    }
+
+    private func presentPinnedFeedback(_ feedback: PinnedSlotsFeedback?) {
+        guard let feedback else { return }
+        switch feedback {
+        case .assigned:
+            toastMessage = L10n.string("Pinned slot saved.")
+        case .cleared:
+            toastMessage = L10n.string("Pinned slot cleared.")
+        case .replacementCancelled:
+            return
+        case .failed(.invalidCustomText):
+            toastMessage = L10n.string("Enter non-empty text within the allowed limit.")
+        case .failed(.staleReplacement):
+            toastMessage = L10n.string("The pinned slot changed. Try again.")
+        case .failed:
+            toastMessage = L10n.string("Pinned slot operation failed.")
+        }
+        showToast = true
+    }
+
     private func pasteActionOutput(_ output: String, source: ClipboardHistoryItem) {
         let request = viewModel.actionOutputPasteRequest(output, sourceItem: source)
         Task {
@@ -549,6 +645,89 @@ struct MainPanelView: View {
         case .closePanel:
             closePanel()
         }
+    }
+}
+
+private struct StandardPanelAlerts: ViewModifier {
+    @ObservedObject var actionViewModel: ContentActionPanelViewModel
+    @Binding var showAccessibilityPermissionReminder: Bool
+    let accessibilityPermissionService: AccessibilityPermissionService
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                L10n.string("Accessibility Permission Required"),
+                isPresented: $showAccessibilityPermissionReminder
+            ) {
+                Button(L10n.string("Open System Settings")) {
+                    accessibilityPermissionService.openSystemSettings()
+                }
+                Button(L10n.string("Later"), role: .cancel) {}
+            } message: {
+                Text(L10n.string(
+                    "Allow 粘易 in System Settings → Privacy & Security → Accessibility, then try pasting again."
+                ))
+            }
+            .alert(
+                L10n.string("ai.consent.title"),
+                isPresented: Binding(
+                    get: { actionViewModel.isAIRemoteProcessingConsentRequired },
+                    set: { if $0 == false { actionViewModel.declineAIRemoteProcessing() } }
+                )
+            ) {
+                Button(L10n.string("ai.consent.continue")) {
+                    actionViewModel.acceptAIRemoteProcessing()
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    actionViewModel.declineAIRemoteProcessing()
+                }
+            } message: {
+                Text(L10n.string("ai.consent.message"))
+            }
+    }
+}
+
+private struct PinnedPanelPresentation: ViewModifier {
+    @Binding var editingPinnedSlot: PinnedSlotNumber?
+    @Binding var customPinnedText: String
+    @ObservedObject var pinnedViewModel: PinnedSlotsViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editingPinnedSlot) { number in
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(String(format: L10n.string("Edit Slot %lld"), number.rawValue))
+                        .font(.headline)
+                    TextEditor(text: $customPinnedText)
+                        .frame(minWidth: 360, minHeight: 120)
+                    HStack {
+                        Spacer()
+                        Button(L10n.string("Cancel")) { editingPinnedSlot = nil }
+                        Button(L10n.string("Save")) {
+                            Task { await pinnedViewModel.assignCustomText(customPinnedText, to: number) }
+                            editingPinnedSlot = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(20)
+            }
+            .alert(
+                L10n.string("Replace Pinned Slot?"),
+                isPresented: Binding(
+                    get: { pinnedViewModel.pendingReplacement != nil },
+                    set: { if $0 == false { pinnedViewModel.cancelPendingReplacement() } }
+                )
+            ) {
+                Button(L10n.string("Replace"), role: .destructive) {
+                    Task { await pinnedViewModel.confirmPendingReplacement() }
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    pinnedViewModel.cancelPendingReplacement()
+                }
+            } message: {
+                Text(L10n.string("The existing slot content will be replaced."))
+            }
     }
 }
 

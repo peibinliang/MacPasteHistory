@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: NSWindowController?
     private var clipboardHistoryRepository: ClipboardHistoryRepository?
     private var pinnedSlotRepository: PinnedSlotRepository?
+    private var pinnedSlotImageStorage: PinnedSlotImageStorage?
     private var clipboardWriter: ClipboardWriter?
     private var imageStorageService: ImageStorageService?
     private var clipboardMonitor: ClipboardMonitor?
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clearDataCancellable: AnyCancellable?
     private let shortcutService: ShortcutService
     private var shortcutCancellable: AnyCancellable?
+    private var pinnedSlotShortcutRuntime: PinnedSlotShortcutRuntime?
     private var workspaceActivationCancellable: AnyCancellable?
     private var lastExternalApplication: NSRunningApplication?
     private let sourceApplicationProvider = SourceApplicationProvider()
@@ -138,6 +140,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in
                 self?.openMainPanel()
             }
+
+        let pinnedShortcutService = PinnedSlotShortcutService(
+            registrationManager: CarbonMultiShortcutRegistrationManager()
+        )
+        let runtime = PinnedSlotShortcutRuntime(
+            shortcutService: pinnedShortcutService,
+            reuseSlot: { [weak self] number in self?.reusePinnedSlotFromGlobalShortcut(number) }
+        )
+        runtime.start(preferences: UserDefaultsConfig().pinnedSlotShortcutPreferences)
+        pinnedSlotShortcutRuntime = runtime
+    }
+
+    private func reusePinnedSlotFromGlobalShortcut(_ number: PinnedSlotNumber) {
+        guard let repository = clipboardHistoryRepository,
+              let writer = clipboardWriter,
+              let pinnedViewModel = makePinnedSlotsViewModel() else {
+            logger.error("Cannot reuse Pinned Slot before local storage is initialized")
+            return
+        }
+        let viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: writer,
+            imageStorageService: imageStorageService,
+            searchCoordinator: searchCoordinator
+        )
+        let coordinator = makePasteCoordinator(
+            viewModel: viewModel,
+            targetApplication: currentPasteTargetApplication()
+        )
+        Task {
+            do {
+                let request = try await pinnedViewModel.pasteRequest(for: number)
+                _ = await coordinator.paste(request)
+            } catch {
+                logger.error("Configured Pinned Slot is unavailable")
+            }
+        }
     }
 
     private func setupPasteTargetTracking() {
@@ -171,7 +210,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try ClipboardDataClearService(
                 repository: repository,
                 imageStorageService: imageStorageService,
-                aiTokenUsageRepository: aiTokenUsageRepository
+                aiTokenUsageRepository: aiTokenUsageRepository,
+                pinnedSlotDataDeleter: pinnedSlotRepository.flatMap { pinnedRepository in
+                    pinnedSlotImageStorage.map { imageStorage in
+                        PinnedSlotDataClearService(
+                            repository: pinnedRepository,
+                            imageStorage: imageStorage
+                        )
+                    }
+                }
             ).clearAllData()
             logger.info("All clipboard data cleared")
         } catch {
@@ -227,7 +274,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 maxImageSizeInBytesProvider: { UserDefaultsConfig().maxImageSizeInBytes }
             )
             clipboardHistoryRepository = repository
-            pinnedSlotRepository = PinnedSlotRepository(database: database)
+            let pinnedRepository = PinnedSlotRepository(database: database)
+            let pinnedImageStorage = PinnedSlotImageStorage(
+                rootDirectory: try applicationSupportService.pinnedSlotsURL,
+                sourcePolicy: PinnedSlotImageSourcePolicy(
+                    historyImagesDirectory: try applicationSupportService.imagesURL,
+                    historyThumbnailsDirectory: try applicationSupportService.thumbnailsURL
+                ),
+                maxImageSizeInBytesProvider: { UserDefaultsConfig().maxImageSizeInBytes }
+            )
+            try pinnedImageStorage.prepareDirectories()
+            pinnedSlotRepository = pinnedRepository
+            pinnedSlotImageStorage = pinnedImageStorage
             aiTokenUsageRepository = AITokenUsageRepository(database: database)
             clipboardWriter = writer
             self.imageStorageService = imageStorageService
@@ -296,6 +354,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let pasteTargetApplication = currentPasteTargetApplication()
+        guard let pinnedViewModel = makePinnedSlotsViewModel() else {
+            logger.error("Cannot open history before Pinned Slots storage is initialized")
+            return
+        }
         let viewModel = ClipboardHistoryViewModel(
             repository: clipboardHistoryRepository,
             writer: clipboardWriter,
@@ -304,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let controller = mainWindowController ?? createHistoryPanelController(
             viewModel: viewModel,
+            pinnedViewModel: pinnedViewModel,
             pasteCoordinator: makePasteCoordinator(
                 viewModel: viewModel,
                 targetApplication: pasteTargetApplication
@@ -314,6 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 viewModel: viewModel,
                 accessibilityPermissionService: accessibilityPermissionService,
                 actionViewModel: makeContentActionViewModel(),
+                pinnedViewModel: pinnedViewModel,
                 pasteCoordinator: makePasteCoordinator(
                     viewModel: viewModel,
                     targetApplication: pasteTargetApplication
@@ -444,6 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func createHistoryPanelController(
         viewModel: ClipboardHistoryViewModel,
+        pinnedViewModel: PinnedSlotsViewModel,
         pasteCoordinator: PasteCoordinator
     ) -> NSWindowController {
         let panel = HistoryPanelWindow(
@@ -454,6 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 viewModel: viewModel,
                 accessibilityPermissionService: accessibilityPermissionService,
                 actionViewModel: makeContentActionViewModel(),
+                pinnedViewModel: pinnedViewModel,
                 pasteCoordinator: pasteCoordinator,
                 dismissAction: { [weak panel] in
                     panel?.orderOut(nil)
@@ -484,6 +550,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             target: targetApplication.map(RunningApplicationPasteTarget.init(application:)),
             commandDispatcher: PasteCommandService(),
             usageRecorder: usageRecorder
+        )
+    }
+
+    private func makePinnedSlotsViewModel() -> PinnedSlotsViewModel? {
+        guard let repository = pinnedSlotRepository,
+              let imageStorage = pinnedSlotImageStorage,
+              let pinnedSlotsURL = try? applicationSupportService.pinnedSlotsURL else {
+            return nil
+        }
+        return PinnedSlotsViewModel(
+            repository: repository,
+            imageAssignmentService: PinnedSlotImageAssignmentService(
+                repository: repository,
+                imageStorage: imageStorage
+            ),
+            requestFactory: PinnedSlotPasteRequestFactory(
+                repository: repository,
+                managedAssetsDirectory: pinnedSlotsURL.appendingPathComponent("assets", isDirectory: true)
+            )
         )
     }
 
