@@ -28,6 +28,38 @@ Use **Use Last External App** to propose the most recently observed valid foregr
 
 On the first V1.1 read after an upgrade, every valid legacy Blocked Apps entry is migrated to a matching **Don't Record** rule, including its enabled or disabled state. Migration is idempotent and later edits to the new rule win. V1.1 retains the legacy preference unchanged for downgrade compatibility and as a deny fail-safe if the new rule envelope is malformed; it is not a second editable rule list.
 
+## Pinned Slots
+
+The Pinned bar at the top of the History panel contains exactly nine slots,
+numbered 1–9. A slot can hold an independent snapshot of History text, a copied
+History image, or custom text entered from **Edit Custom Text**. Use a History
+item's **Pin to Slot** menu to select a destination. An occupied destination
+always presents **Replace Pinned Slot?**; cancelling leaves the old text or image
+and its files unchanged.
+
+Open a slot's menu to **Copy Slot**, **Paste Slot**, edit custom text, or clear the
+slot. Copy writes the snapshot to the clipboard and does not require Accessibility
+permission. Paste uses the same Automatic Paste policy as History: when Automatic
+Paste is disabled, the previous app is unavailable, or Accessibility permission
+is missing, the snapshot remains on the clipboard for manual `Command-V`. A
+successful dispatched paste and a clipboard-only reuse are accounted exactly
+once through the shared paste coordinator.
+
+When the History list owns keyboard focus, press an unmodified number key `1`–`9`
+to reuse that slot. These panel-local actions are disabled while the search field
+or custom-text editor owns focus, and modified number keys remain available to
+other commands. The internal global-shortcut service also supports an independent
+configuration for each slot, but every slot global shortcut is disabled by
+default. Conflicts are detected and isolated internally but are not currently
+shown to the user, and this version does not expose a Settings shortcut editor.
+
+Slot snapshots are independent from ordinary History ownership. Deleting their
+source History item—or running retention, count, image-storage, or reconciliation
+cleanup—does not clear the slot or its owned image copy. **Clear Slot** removes
+only the chosen slot. Confirmed **Settings → Clear All Data** removes all slot
+rows and proven app-owned `PinnedSlots` files along with the other managed data;
+unsafe or external paths are never followed.
+
 ## Browse, Search, And Filter
 
 The history overlay groups records into **Just Now**, **Today**, and **Earlier** sections. Use the recent-source ribbon to focus on an application, the search field to filter text history, and the filter menu to choose all/text/image records, a time range, or favorites. Long text opens in the detail view; image records show thumbnails and an image detail preview.
@@ -62,7 +94,7 @@ macOS does not provide a public, permission-free API that inserts pasteboard con
 
 ## Manage Data
 
-Use row actions to favorite, restore, or delete individual records. **Clear Text** removes text history from the main window. **Settings → Clear All Data** asks for confirmation and then removes local history records and stored image files.
+Use row actions to favorite, restore, or delete individual records. **Clear Text** removes text history from the main window without clearing Pinned Slots. **Settings → Clear All Data** asks for confirmation and then removes local history records, stored History images, token usage, all Pinned Slots, and proven slot-owned files.
 
 ## Settings
 

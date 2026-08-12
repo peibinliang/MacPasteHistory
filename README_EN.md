@@ -43,6 +43,15 @@
 - Ranks results using text relevance, fuzzy matching, recency, usage, favorites, and source application signals
 - Includes long-text details, image previews, pagination, favorites, and per-item deletion
 
+### Pinned Slots
+
+- Provides exactly nine numbered slots, 1–9, for independent History text/image snapshots or directly edited custom text
+- Assigns a History item to a chosen slot and requires confirmation before replacing occupied content; cancellation or stale state preserves the prior snapshot
+- Reuses slots with local number keys `1`–`9` while the History list owns keyboard focus; number entry in search and custom-text editors remains ordinary text input
+- **Copy Slot** writes only to the clipboard and needs no Accessibility permission; **Paste Slot** follows Automatic Paste and keeps a manual `Command-V` fallback when disabled or unauthorized
+- Keeps slots and their owned image copies independent from ordinary History deletion, retention, count, and storage cleanup; **Clear All Data** also removes all slots and proven app-owned slot assets
+- Includes internal per-slot global-shortcut persistence, conflict detection, and isolation, with all nine disabled by default; conflict state is not currently presented and a Settings shortcut editor is not yet available
+
 ### Local content actions and OCR
 
 - Classifies plain text, images, JSON, URLs, Base64, JWTs, timestamps, SQL, shell content, and OCR text, then presents actions suited to the current type
@@ -92,7 +101,7 @@
 - Configures retention days, text/image count limits, per-image size limits, and a total storage cap
 - Cleans up expired or excess records on startup and removes their local image files
 - Reconciles database/image storage asynchronously after startup, rebuilding only provably safe thumbnails and removing app-owned temporary files older than 24 hours
-- Clears text history separately or deletes all local history and image files at once
+- Clears text history separately or deletes all local history, images, token usage, Pinned Slots, and slot-owned images at once
 - Supports launch at login and showing or hiding the Dock icon
 - Supports Follow System, Light, and Dark appearances with immediate updates
 - Provides Simplified Chinese, Traditional Chinese, and English interfaces

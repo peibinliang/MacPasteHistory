@@ -54,10 +54,10 @@ Application Rules use a versioned Codable envelope under `config.applicationRule
 
 The pasteboard provides no producer identity, so the foreground snapshot can race with focus changes and must not be represented as guaranteed origin. Rules, migration, and policy diagnostics are payload-free and remain local. This feature adds no network path, entitlement, system permission, or SQLite migration. Retention, preferred content type, temporary, encrypted, and other future rule actions remain outside V1.1.
 
-## Pinned Slots P0 persistence boundary
+## Pinned Slots architecture
 
-Migration V5 and `PinnedSlotRepository` establish nine logical slots without yet
-claiming end-user presentation. `pinned_slots` contains rows only for occupied
+Migration V5 and `PinnedSlotRepository` establish nine logical slots.
+`pinned_slots` contains rows only for occupied
 slots; `slot_number` is a 1–9 checked primary key and missing rows project to
 empty slots. Text and custom text are copied into the row. Image paths refer to
 slot-owned copies, while `source_history_id` remains provenance only, so History
@@ -75,9 +75,27 @@ the quarantine if deletion fails.
 Source reads require regular, decodable files inside the canonical History image
 and thumbnail roots with matching byte counts. Managed deletes require canonical
 direct children of the slot asset root and reject symlink/path escapes. This P0
-boundary is local and adds no network access or macOS permission. The Pinned Slots
-UI, commands, shortcuts, and app-lifecycle reconciliation wiring remain outside
-the completed slice; the internal storage/reconciliation services are complete.
+boundary is local and adds no network access or macOS permission. Conservative
+startup reconciliation, owner-only directories, configured image limits, and
+separate original/thumbnail storage accounting are wired through app lifecycle.
+
+`PinnedSlotsViewModel` is the MainActor presentation boundary. It loads nine
+ordered slots, moves repository/image work off the main actor, assigns History
+text/images or validated custom text, captures the current revision for explicit
+replacement confirmation, clears one slot, and creates typed paste requests.
+`MainPanelView` renders bounded numbered previews and layers unmodified `1`–`9`
+reuse only over History-list focus, leaving search/text editing and existing
+commands unchanged.
+
+Pinned requests carry `.pinnedSlot(number)` through the shared clipboard writer,
+restoration suppression, `PasteCoordinator`, Accessibility policy, fallback, and
+usage router. Copy never needs Accessibility; automatic paste keeps the existing
+permission. `PinnedSlotShortcutRuntime` registers only enabled, configured slots
+with independent Carbon identities and internally retained conflict states;
+`AppDelegate` does not currently present those states. Persisted defaults project
+nine disabled entries, and no Settings editor exists yet. Confirmed Clear All
+uses `PinnedSlotDataClearService`; ordinary History deletion and cleanup never
+enumerate slot rows or `PinnedSlots` assets.
 
 ## Search, action and OCR lifecycle
 

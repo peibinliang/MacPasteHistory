@@ -52,7 +52,7 @@ Users can disable text recording, disable image recording, delete individual rec
 
 ## Pinned Slot Storage Boundary
 
-The V1.1 Pinned Slots P0 persistence layer stores occupied slot metadata and text
+The V1.1 Pinned Slots feature stores occupied slot metadata and text
 snapshots in local SQLite migration V5. Image snapshots are copied into the
 app-managed `PinnedSlots/assets` directory; transient assignment and deletion
 state uses `PinnedSlots/staging` and `PinnedSlots/trash`. The current database and
@@ -65,10 +65,12 @@ mismatched, or root-escaping sources are rejected, and quarantine is restored if
 the corresponding database delete rolls back. This storage layer adds no network
 transmission, analytics, entitlement, or system permission.
 
-This statement covers the verified internal persistence and storage boundary.
-Conservative reconciliation and independent promoted-asset accounting are
-implemented. Pinned Slots UI, copy/paste, shortcuts, and app-lifecycle wiring are
-not yet represented as completed behavior.
+Pinned Slot copy writes only to the local pasteboard and requests no new
+permission. Pinned Slot automatic paste uses the existing opt-in Accessibility
+policy and clipboard-only fallback; it does not introduce another permission or
+dispatch mechanism. Per-slot global shortcut preferences are local, independent,
+and disabled by default. Confirmed Clear All Data includes all slot rows and
+proven managed slot files, while ordinary History cleanup remains isolated.
 
 ## System Permissions
 

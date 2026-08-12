@@ -5,12 +5,15 @@
 ### Added
 
 - Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
+- Added exactly nine Pinned Slots for independent History text/image snapshots and custom text, with main-panel previews, History assignment, replacement confirmation, clear controls, and panel-local `1`–`9` reuse.
+- Added typed Pinned Slot copy/paste routing, exact-once usage attribution, internal per-slot global-shortcut configuration and conflict isolation, and disabled-by-default shortcut preferences. Conflict presentation and a Settings shortcut editor are deferred.
 
 ### Changed
 
 - Replaced the Blocked Apps settings UI with an ordered capture policy: **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. A Record rule does not bypass sensitive or normal content gates.
 - Migrated valid legacy blocked-app entries idempotently into versioned UserDefaults rules while retaining the legacy key through V1.1 for downgrade compatibility and malformed-new-data deny fallback.
 - Reused one foreground-application snapshot for each clipboard change's rule lookup and stored metadata; attribution remains best-effort because the pasteboard does not identify its producer.
+- Kept Pinned Slots independent from ordinary History deletion and cleanup, while confirmed Clear All Data removes slot rows and proven slot-owned assets. Copy needs no Accessibility permission; Automatic Paste continues to use the existing permission gate and manual fallback.
 
 ### Security
 

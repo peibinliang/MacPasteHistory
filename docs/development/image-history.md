@@ -33,7 +33,7 @@ Pinned Slot image snapshots use a separate, independently owned local boundary:
 ~/Library/Application Support/MacPasteHistory/PinnedSlots/trash/<UUID>/
 ```
 
-The internal P0 assignment service accepts only regular, decodable original and
+The Pinned Slot assignment service accepts only regular, decodable original and
 thumbnail files inside the canonical History roots, rejects symlink/path escapes
 and mismatched declared sizes, and copies both files before saving the slot paths.
 History deletion therefore does not invalidate a slot-owned image. Failed

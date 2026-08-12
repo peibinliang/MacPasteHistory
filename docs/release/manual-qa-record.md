@@ -204,7 +204,17 @@ scripts/verify-release-screenshot-assets.sh
 | Restore text | Click restore on a text item, paste into TextEdit | Pasted text matches source. | ⬜ Not run | TBD |
 | Double-click paste | Open history from a text-field app, double-click a text history item | History window closes, focus returns to the original app, and matching text is pasted; grant Accessibility permission first if prompted. | ⬜ Not run | TBD |
 | Restore image | Click restore on an image item, paste into Preview/Notes | Pasted image matches source. | ⬜ Not run | TBD |
-| Clear all data | Settings -> Clear All Data -> confirm | Database records and image files are removed; list refreshes. | ⬜ Not run | TBD |
+| Pinned Slots empty state | Open History with a fresh isolated profile | Exactly nine numbered empty slots fit the supported panel size with localized accessible labels. | ⬜ Not run | TBD |
+| Pin History text/image | For representative text and image rows, choose Pin to Slot and destinations 1–9 | Each chosen slot shows a bounded matching preview and remains usable after relaunch. | ⬜ Not run | TBD |
+| Custom Pinned text | Choose Edit Custom Text on an empty slot, enter text, save, then relaunch | Trimmed non-empty text persists; blank/oversized input shows an actionable localized error. | ⬜ Not run | TBD |
+| Occupied replacement | Assign different content to an occupied slot; cancel once, then confirm | Cancel preserves the old snapshot and files; confirm replaces only that slot. | ⬜ Not run | TBD |
+| Pinned copy | Choose Copy Slot for text and image without granting Accessibility | Clipboard receives the snapshot and no Accessibility prompt is needed. | ⬜ Not run | TBD |
+| Pinned Automatic Paste | Exercise enabled/authorized, disabled, and missing-permission cases from an external target app | Authorized paste dispatches once; other cases retain clipboard content and explain manual Command-V. | ⬜ Not run | TBD |
+| Pinned local number keys | With History list focused press 1–9, then type digits in search and custom-text editing | List focus reuses the matching slot; text-entry focus receives digits and existing navigation/Command-K remains intact. | ⬜ Not run | TBD |
+| Pinned global shortcuts | With an explicit isolated preference, enable representative slot shortcuts and create one conflict | Enabled shortcuts reuse the exact slot; the conflict is internally isolated; the main History shortcut and other slots still work. Defaults remain all disabled. | ⬜ Not run | Conflict state is not displayed and Settings shortcut editing UI is not implemented; use an isolated explicit preference fixture. |
+| Pinned cleanup isolation | Pin text/image, delete source History, run retention/count/storage cleanup, and relaunch | Slot rows and slot-owned image copies remain usable. | ⬜ Not run | TBD |
+| Clear one Pinned Slot | Clear a populated text slot and image slot separately | Only the chosen slot and its proven owned image asset are removed. | ⬜ Not run | TBD |
+| Clear all data | Settings -> Clear All Data -> confirm | History, images, Token usage, all Pinned Slots, and proven slot-owned files are removed; list and slot bar refresh. | ⬜ Not run | TBD |
 | Launch at login | Enable setting, log out/in or restart | App starts automatically if setting remains enabled. | ⬜ Not run | TBD |
 
 ## Common App Copy Matrix
