@@ -11,11 +11,30 @@ protocol SourceApplicationProviding {
 }
 
 final class SourceApplicationProvider: SourceApplicationProviding {
+    private let ownBundleIdentifier: String?
+    private let applicationSnapshot: () -> SourceApplication
+    private(set) var lastExternalApplication: SourceApplication?
+
+    init(
+        ownBundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        applicationSnapshot: (() -> SourceApplication)? = nil
+    ) {
+        self.ownBundleIdentifier = ApplicationRule.normalizedBundleIdentifier(ownBundleIdentifier)
+        self.applicationSnapshot = applicationSnapshot ?? {
+            let application = NSWorkspace.shared.frontmostApplication
+            return SourceApplication(
+                name: application?.localizedName,
+                bundleID: application?.bundleIdentifier
+            )
+        }
+    }
+
     func currentSourceApplication() -> SourceApplication {
-        let application = NSWorkspace.shared.frontmostApplication
-        return SourceApplication(
-            name: application?.localizedName,
-            bundleID: application?.bundleIdentifier
-        )
+        let snapshot = applicationSnapshot()
+        if let bundleID = ApplicationRule.normalizedBundleIdentifier(snapshot.bundleID),
+           bundleID != ownBundleIdentifier {
+            lastExternalApplication = SourceApplication(name: snapshot.name, bundleID: bundleID)
+        }
+        return snapshot
     }
 }

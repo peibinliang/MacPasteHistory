@@ -46,6 +46,7 @@ struct UserDefaultsConfig {
         case filterSensitiveContent = "config.filterSensitiveContent"
         case hasAcknowledgedSensitiveContentRisk = "config.hasAcknowledgedSensitiveContentRisk"
         case blockedApps = "config.blockedApps"
+        case applicationRules = "config.applicationRules"
         case shortcutKeyCode = "config.shortcutKeyCode"
         case shortcutModifiers = "config.shortcutModifiers"
         case automaticPasteEnabled = "config.automaticPasteEnabled"
@@ -190,6 +191,32 @@ struct UserDefaultsConfig {
         }
     }
 
+    var applicationRules: [ApplicationRule] {
+        get {
+            if let encoded = string(forKey: .applicationRules),
+               let data = encoded.data(using: .utf8) {
+                guard let envelope = try? JSONDecoder().decode(ApplicationRulesEnvelope.self, from: data),
+                      envelope.version == ApplicationRulesEnvelope.currentVersion else {
+                    return legacyRules(includeDisabled: false)
+                }
+                let merged = mergeLegacyRules(into: envelope.rules)
+                if merged != envelope.rules {
+                    persistApplicationRules(merged)
+                }
+                return merged
+            }
+
+            let migrated = legacyRules(includeDisabled: true)
+            if migrated.isEmpty == false {
+                persistApplicationRules(migrated)
+            }
+            return migrated
+        }
+        set {
+            persistApplicationRules(Self.deduplicatedRules(newValue))
+        }
+    }
+
     var shortcutConfiguration: ShortcutConfiguration {
         get {
             guard defaults.object(forKey: Key.shortcutKeyCode.rawValue) != nil,
@@ -245,5 +272,43 @@ struct UserDefaultsConfig {
     private func positiveInteger(forKey key: Key, defaultValue: Int) -> Int {
         let value = integer(forKey: key, defaultValue: defaultValue)
         return value > 0 ? value : defaultValue
+    }
+
+    private func legacyRules(includeDisabled: Bool) -> [ApplicationRule] {
+        blockedApps.compactMap { entry in
+            guard includeDisabled || entry.isEnabled else { return nil }
+            return try? ApplicationRule(
+                bundleID: entry.bundleID,
+                displayName: entry.displayName,
+                action: .dontRecord,
+                isEnabled: entry.isEnabled,
+                createdAt: entry.createdAt,
+                updatedAt: entry.updatedAt
+            )
+        }
+    }
+
+    private func mergeLegacyRules(into rules: [ApplicationRule]) -> [ApplicationRule] {
+        var result = Self.deduplicatedRules(rules)
+        var identities = Set(result.map(\.bundleID))
+        for rule in legacyRules(includeDisabled: true) where identities.insert(rule.bundleID).inserted {
+            result.append(rule)
+        }
+        return result
+    }
+
+    private func persistApplicationRules(_ rules: [ApplicationRule]) {
+        guard let data = try? JSONEncoder().encode(
+            ApplicationRulesEnvelope(rules: Self.deduplicatedRules(rules))
+        ) else {
+            return
+        }
+        guard let encoded = String(data: data, encoding: .utf8) else { return }
+        setString(encoded, forKey: .applicationRules)
+    }
+
+    private static func deduplicatedRules(_ rules: [ApplicationRule]) -> [ApplicationRule] {
+        var identities = Set<String>()
+        return rules.filter { identities.insert($0.bundleID).inserted }
     }
 }

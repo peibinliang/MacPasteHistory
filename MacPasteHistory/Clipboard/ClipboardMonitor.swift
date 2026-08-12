@@ -80,14 +80,14 @@ final class ClipboardMonitor: NSObject {
             return
         }
 
-        // Privacy: skip if the current foreground app is blocked
+        // Privacy: snapshot once and apply the matching application rule before reading payloads.
         let captureContext = ClipboardCaptureContext(
             sourceApplication: sourceApplicationProvider.currentSourceApplication(),
             capturedAt: Date()
         )
-        if privacyService.isAppBlocked(bundleID: captureContext.sourceApplication.bundleID) {
+        if privacyService.applicationAction(for: captureContext.sourceApplication.bundleID) == .dontRecord {
             logger.info(
-                "Skipped clipboard change from blocked app: "
+                "Skipped clipboard change by application rule: "
                     + (captureContext.sourceApplication.bundleID ?? "unknown")
             )
             return
