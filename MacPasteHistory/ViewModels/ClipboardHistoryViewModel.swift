@@ -38,11 +38,11 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     init(
         repository: ClipboardHistoryRepository,
         writer: ClipboardWriter,
+        tagRepository: HistoryTagRepository? = nil,
         imageStorageService: ImageStorageService? = nil,
         pageSize: Int = 50,
         searchCoordinator: (any SearchCoordinating)? = nil,
         smartCollectionRepository: SmartCollectionRepository? = nil,
-        tagRepository: HistoryTagRepository? = nil,
         listCoordinator: (any HistoryListCoordinating)? = nil,
         searchLifecycle: (any SearchTaskLifecycleManaging)? = nil,
         selectionState: (any HistorySelectionManaging)? = nil
