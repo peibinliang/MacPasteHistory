@@ -1,11 +1,29 @@
 import Foundation
 import SQLite3
 
+enum MigrationError: LocalizedError, Equatable {
+    case searchV2Unavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .searchV2Unavailable:
+            return "FTS5 trigram search is unavailable"
+        }
+    }
+}
+
 final class MigrationManager {
     private let database: DatabaseConnection
+    private let capabilityProbe: () throws -> FTS5Capabilities
 
-    init(database: DatabaseConnection) {
+    init(
+        database: DatabaseConnection,
+        capabilityProbe: (() throws -> FTS5Capabilities)? = nil
+    ) {
         self.database = database
+        self.capabilityProbe = capabilityProbe ?? {
+            try FTS5CapabilityProbe(database: database).probe()
+        }
     }
 
     func migrate() throws {
@@ -37,9 +55,9 @@ final class MigrationManager {
             return
         }
 
-        let capabilities = try FTS5CapabilityProbe(database: database).probe()
+        let capabilities = try capabilityProbe()
         guard capabilities.isSearchV2Supported else {
-            throw DatabaseError.invalidInput("FTS5 trigram search is unavailable")
+            throw MigrationError.searchV2Unavailable
         }
 
         try database.inTransaction {
