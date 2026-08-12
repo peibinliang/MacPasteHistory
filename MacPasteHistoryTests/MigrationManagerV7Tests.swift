@@ -109,6 +109,41 @@ final class MigrationManagerV7Tests: XCTestCase {
         XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
     }
 
+    func testMigrate_whenFTS5TrigramIsUnavailable_shouldPreserveV6HistoryAndRemainRetryable() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try createVersion6Baseline(database: temporary.connection)
+        try insertHistory(id: 731, text: "capability survivor", database: temporary.connection)
+        let unsupportedCapabilities = FTS5Capabilities(
+            supportsFTS5: true,
+            supportsTrigramTokenizer: false
+        )
+        let unsupportedMigrator = MigrationManager(
+            database: temporary.connection,
+            capabilityProbe: { unsupportedCapabilities }
+        )
+
+        XCTAssertThrowsError(try unsupportedMigrator.migrate())
+
+        XCTAssertNil(try objectType(named: "clipboard_history_fts", database: temporary.connection))
+        XCTAssertEqual(try triggerNames(database: temporary.connection), [])
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 0)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 6)
+        XCTAssertEqual(
+            try scalarText(
+                "SELECT searchable_text FROM clipboard_history WHERE id = 731;",
+                database: temporary.connection
+            ),
+            "capability survivor"
+        )
+
+        try MigrationManager(database: temporary.connection).migrate()
+
+        XCTAssertEqual(try matchedRowIDs("survivor", database: temporary.connection), [731])
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
     private func createVersion6Baseline(database: DatabaseConnection) throws {
         try MigrationManager(database: database).migrate()
         for trigger in try triggerNames(database: database) {
