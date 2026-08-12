@@ -9,6 +9,10 @@ final class PinnedSlotRepository: @unchecked Sendable {
         self.database = database
     }
 
+    func makeIndependentRepository() throws -> PinnedSlotRepository {
+        PinnedSlotRepository(database: try DatabaseConnection(databaseURL: database.databaseURL))
+    }
+
     func fetchSlots() throws -> [PinnedSlot] {
         var populated: [PinnedSlotNumber: PinnedSlot] = [:]
         let statement = try database.prepare(

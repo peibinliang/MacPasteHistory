@@ -365,6 +365,10 @@ final class PinnedSlotImageAssignmentService: @unchecked Sendable {
         self.imageStorage = imageStorage
     }
 
+    func using(repository: PinnedSlotRepository) -> PinnedSlotImageAssignmentService {
+        PinnedSlotImageAssignmentService(repository: repository, imageStorage: imageStorage)
+    }
+
     @discardableResult
     func assignHistoryImage(
         _ source: StoredClipboardImage,

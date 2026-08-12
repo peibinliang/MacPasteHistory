@@ -49,7 +49,7 @@ final class PinnedSlotsViewModel: ObservableObject {
     func load() async {
         do {
             slots = try await Task.detached { [repository] in
-                try repository.fetchSlots()
+                try repository.makeIndependentRepository().fetchSlots()
             }.value
             feedback = nil
         } catch {
@@ -106,8 +106,9 @@ final class PinnedSlotsViewModel: ObservableObject {
     func clear(_ number: PinnedSlotNumber) async {
         do {
             slots = try await Task.detached { [repository, imageAssignmentService] in
-                try imageAssignmentService.clear(number)
-                return try repository.fetchSlots()
+                let isolatedRepository = try repository.makeIndependentRepository()
+                try imageAssignmentService.using(repository: isolatedRepository).clear(number)
+                return try isolatedRepository.fetchSlots()
             }.value
             feedback = .cleared(number)
         } catch {
@@ -116,15 +117,16 @@ final class PinnedSlotsViewModel: ObservableObject {
     }
 
     func pasteRequest(for number: PinnedSlotNumber) async throws -> PasteRequest {
-        try await Task.detached { [requestFactory] in
-            try requestFactory.request(for: number)
+        try await Task.detached { [repository, requestFactory] in
+            let isolatedRepository = try repository.makeIndependentRepository()
+            return try requestFactory.using(repository: isolatedRepository).request(for: number)
         }.value
     }
 
     private func prepare(_ assignment: PinnedSlotAssignment, for number: PinnedSlotNumber) async {
         do {
             let current = try await Task.detached { [repository] in
-                try repository.fetchSlot(number)
+                try repository.makeIndependentRepository().fetchSlot(number)
             }.value
             if let current {
                 pendingReplacement = PendingPinnedSlotReplacement(
@@ -148,18 +150,20 @@ final class PinnedSlotsViewModel: ObservableObject {
     ) async {
         do {
             slots = try await Task.detached { [repository, imageAssignmentService] in
+                let isolatedRepository = try repository.makeIndependentRepository()
+                let isolatedImageService = imageAssignmentService.using(repository: isolatedRepository)
                 switch assignment {
                 case .snapshot(let snapshot):
-                    _ = try repository.assign(snapshot, to: number, expecting: expectedState)
+                    _ = try isolatedRepository.assign(snapshot, to: number, expecting: expectedState)
                 case .image(let image, let sourceHistoryID):
-                    _ = try imageAssignmentService.assignHistoryImage(
+                    _ = try isolatedImageService.assignHistoryImage(
                         image,
                         sourceHistoryID: sourceHistoryID,
                         to: number,
                         expecting: expectedState
                     )
                 }
-                return try repository.fetchSlots()
+                return try isolatedRepository.fetchSlots()
             }.value
             feedback = .assigned(number)
         } catch PinnedSlotRepositoryError.staleExpectedState {

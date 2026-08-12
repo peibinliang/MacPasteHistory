@@ -18,6 +18,13 @@ struct PinnedSlotPasteRequestFactory: @unchecked Sendable {
         self.managedAssetsDirectory = managedAssetsDirectory.standardizedFileURL
     }
 
+    func using(repository: PinnedSlotRepository) -> PinnedSlotPasteRequestFactory {
+        PinnedSlotPasteRequestFactory(
+            repository: repository,
+            managedAssetsDirectory: managedAssetsDirectory
+        )
+    }
+
     func request(for number: PinnedSlotNumber) throws -> PasteRequest {
         guard let slot = try repository.fetchSlot(number), let snapshot = slot.snapshot else {
             throw PinnedSlotPasteRequestFactoryError.slotNotFound(number)
