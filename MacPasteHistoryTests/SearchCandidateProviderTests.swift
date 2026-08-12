@@ -208,4 +208,49 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertEqual(minimum.count, 1)
         XCTAssertEqual(maximum.count, 500)
     }
+
+    func testCoordinatorWithRealIndexedProvider_shouldNotANDShortFallbackTermIntoMATCH() async throws {
+        let target = try repository.saveText(
+            "archive xy",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let provider = RealIndexedOnlyRecallProvider(databaseURL: temporaryDatabase.url)
+        let coordinator = SearchCoordinator(
+            recallProvider: provider,
+            sleeper: ImmediateProviderTestSleeper()
+        )
+
+        let response = await coordinator.search(
+            input: "archive xy",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+
+        XCTAssertNil(response.errorDescription)
+        XCTAssertEqual(response.results.map(\.item.id), [target.id])
+    }
+}
+
+private actor RealIndexedOnlyRecallProvider: SearchRecallCandidateProviding {
+    private let provider: SearchCandidateProvider
+
+    init(databaseURL: URL) {
+        provider = SearchCandidateProvider(databaseURL: databaseURL)
+    }
+
+    func indexedCandidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        try await provider.indexedCandidates(for: request)
+    }
+
+    func compatibilityCandidates(
+        for request: SearchCandidateRequest,
+        limit: Int
+    ) async throws -> [ClipboardHistoryItem] {
+        []
+    }
+}
+
+private struct ImmediateProviderTestSleeper: SearchSleeping {
+    func sleep(for delay: TimeInterval) async throws {}
 }

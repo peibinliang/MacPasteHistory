@@ -3,6 +3,61 @@ import XCTest
 @testable import MacPasteHistory
 
 final class SearchV2CancellationTests: XCTestCase {
+    func testIndexedPhase_shouldUseOnlyAnalyzerIndexedTermsAndPreserveStructuredFilters() async throws {
+        let provider = ControlledPhasedRecallProvider()
+        let sleeper = ControlledV2SearchSleeper()
+        let coordinator = SearchCoordinator(recallProvider: provider, sleeper: sleeper)
+        let input = "archive xy type:json app:Terminal fav:true after:30d before:1d tag:Work"
+        let task = Task {
+            await coordinator.search(input: input, loadedItems: [], filters: SearchUIFilters())
+        }
+        await sleeper.waitForSleepCount(1)
+        await sleeper.resumeNext()
+        await provider.waitForIndexed(query: input)
+        let capturedIndexedRequest = await provider.indexedRequest(query: input)
+        let indexedRequest = try XCTUnwrap(capturedIndexedRequest)
+        await provider.resumeIndexed(query: input, items: [])
+        await provider.waitForCompatibility(query: input)
+        await provider.resumeCompatibility(query: input, items: [])
+        _ = await task.value
+
+        XCTAssertEqual(indexedRequest.parsedQuery.terms, ["archive"])
+        XCTAssertEqual(indexedRequest.parsedQuery.type, .json)
+        XCTAssertEqual(indexedRequest.parsedQuery.app, "Terminal")
+        XCTAssertEqual(indexedRequest.parsedQuery.favorite, true)
+        XCTAssertEqual(indexedRequest.parsedQuery.tags.map(\.normalizedKey), ["work"])
+        XCTAssertNotNil(indexedRequest.parsedQuery.after)
+        XCTAssertNotNil(indexedRequest.parsedQuery.before)
+        XCTAssertEqual(indexedRequest.sourceFilter.appName, "Terminal")
+        XCTAssertTrue(indexedRequest.favoritesOnly)
+    }
+
+    func testIndexedPhase_shouldUseAnalyzerNormalizationForNormalizationSensitiveTerms() async throws {
+        let provider = ControlledPhasedRecallProvider()
+        let sleeper = ControlledV2SearchSleeper()
+        let coordinator = SearchCoordinator(recallProvider: provider, sleeper: sleeper)
+        let input = "Ａrchive xy tag:ＣＡＦÉ"
+        let expectedTerms = FTSQueryAnalyzer().analyze(
+            terms: SearchQueryParser().parse(input).terms
+        ).indexedTerms
+        let task = Task {
+            await coordinator.search(input: input, loadedItems: [], filters: SearchUIFilters())
+        }
+        await sleeper.waitForSleepCount(1)
+        await sleeper.resumeNext()
+        await provider.waitForIndexed(query: input)
+        let capturedIndexedRequest = await provider.indexedRequest(query: input)
+        let indexedRequest = try XCTUnwrap(capturedIndexedRequest)
+        await provider.resumeIndexed(query: input, items: [])
+        await provider.waitForCompatibility(query: input)
+        await provider.resumeCompatibility(query: input, items: [])
+        _ = await task.value
+
+        XCTAssertEqual(indexedRequest.parsedQuery.terms, expectedTerms)
+        XCTAssertEqual(indexedRequest.parsedQuery.tags.map(\.normalizedKey), ["café"])
+        XCTAssertNotEqual(indexedRequest.parsedQuery.terms, SearchQueryParser().parse(input).terms)
+    }
+
     func testCoordinator_shouldUnionDedupeAndRankAcrossIndexedAndFallbackPhases() async {
         let provider = ControlledPhasedRecallProvider()
         let sleeper = ControlledV2SearchSleeper()
@@ -113,12 +168,14 @@ final class SearchV2CancellationTests: XCTestCase {
 
 private actor ControlledPhasedRecallProvider: SearchRecallCandidateProviding {
     private var indexedContinuations: [String: CheckedContinuation<[ClipboardHistoryItem], Error>] = [:]
+    private var indexedRequests: [String: SearchCandidateRequest] = [:]
     private var compatibilityContinuations: [String: CheckedContinuation<[ClipboardHistoryItem], Error>] = [:]
     private var compatibilityLimits: [String: Int] = [:]
     private var compatibilityCounts: [String: Int] = [:]
 
     func indexedCandidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
-        try await withCheckedThrowingContinuation { continuation in
+        indexedRequests[request.parsedQuery.rawInput] = request
+        return try await withCheckedThrowingContinuation { continuation in
             indexedContinuations[request.parsedQuery.rawInput] = continuation
         }
     }
@@ -153,6 +210,10 @@ private actor ControlledPhasedRecallProvider: SearchRecallCandidateProviding {
 
     func compatibilityLimit(query: String) -> Int? {
         compatibilityLimits[query]
+    }
+
+    func indexedRequest(query: String) -> SearchCandidateRequest? {
+        indexedRequests[query]
     }
 
     func compatibilityRequestCount(query: String) -> Int {
