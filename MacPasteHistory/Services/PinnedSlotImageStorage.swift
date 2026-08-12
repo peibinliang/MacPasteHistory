@@ -23,34 +23,68 @@ struct QuarantinedPinnedSlotImage {
     let quarantinedDirectoryURL: URL
 }
 
-enum PinnedSlotImageStorageError: Error {
+struct PinnedSlotImageStorageUsage: Equatable {
+    let originalBytes: Int
+    let thumbnailBytes: Int
+
+    var totalBytes: Int { originalBytes + thumbnailBytes }
+
+    static let zero = PinnedSlotImageStorageUsage(originalBytes: 0, thumbnailBytes: 0)
+}
+
+enum PinnedSlotImageStorageError: Error, Equatable {
     case invalidSource
     case invalidManagedPath
+    case imageTooLarge
     case rollbackFailed
 }
 
 final class PinnedSlotImageStorage {
     private let rootDirectory: URL
     private let sourcePolicy: PinnedSlotImageSourcePolicy
+    private let maxImageSizeInBytesProvider: () -> Int
+    private let afterSourceValidation: () throws -> Void
     private let fileManager: FileManager
 
     init(
         rootDirectory: URL,
         sourcePolicy: PinnedSlotImageSourcePolicy,
+        maxImageSizeInBytesProvider: @escaping () -> Int = { DefaultSettings.maxImageSizeInBytes },
+        afterSourceValidation: @escaping () throws -> Void = {},
         fileManager: FileManager = .default
     ) {
         self.rootDirectory = rootDirectory
         self.sourcePolicy = sourcePolicy
+        self.maxImageSizeInBytesProvider = maxImageSizeInBytesProvider
+        self.afterSourceValidation = afterSourceValidation
         self.fileManager = fileManager
+    }
+
+    func prepareDirectories() throws {
+        try validateRootBoundaryIfPresent()
+        for directory in [rootDirectory, stagingDirectory, assetsDirectory, trashDirectory] {
+            try fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: NSNumber(value: 0o700)]
+            )
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o700)],
+                ofItemAtPath: directory.path
+            )
+        }
     }
 
     func stageCopy(
         of source: StoredClipboardImage,
         sourceHistoryID: Int64?
     ) throws -> StagedPinnedSlotImage {
+        let maximumSize = maxImageSizeInBytesProvider()
         guard isRegularFile(source.fileURL, within: sourcePolicy.historyImagesDirectory),
               isRegularFile(source.thumbnailURL, within: sourcePolicy.historyThumbnailsDirectory),
               source.fileSize >= 0,
+              maximumSize >= 0,
+              source.fileSize <= maximumSize,
               source.width > 0,
               source.height > 0,
               let originalData = try? Data(contentsOf: source.fileURL),
@@ -58,17 +92,30 @@ final class PinnedSlotImageStorage {
               NSImage(data: originalData) != nil,
               let thumbnailData = try? Data(contentsOf: source.thumbnailURL),
               NSImage(data: thumbnailData) != nil else {
+            if maximumSize >= 0, source.fileSize > maximumSize {
+                throw PinnedSlotImageStorageError.imageTooLarge
+            }
             throw PinnedSlotImageStorageError.invalidSource
         }
 
+        try afterSourceValidation()
+        try prepareDirectories()
         let identifier = UUID()
         let directory = stagingDirectory.appendingPathComponent(identifier.uuidString, isDirectory: true)
         let fileURL = directory.appendingPathComponent("original.\(source.format.rawValue)")
         let thumbnailURL = directory.appendingPathComponent("thumbnail.png")
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try fileManager.copyItem(at: source.fileURL, to: fileURL)
-            try fileManager.copyItem(at: source.thumbnailURL, to: thumbnailURL)
+            try fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: NSNumber(value: 0o700)]
+            )
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o700)],
+                ofItemAtPath: directory.path
+            )
+            try originalData.write(to: fileURL, options: [.atomic])
+            try thumbnailData.write(to: thumbnailURL, options: [.atomic])
             return StagedPinnedSlotImage(
                 identifier: identifier,
                 directoryURL: directory,
@@ -92,7 +139,7 @@ final class PinnedSlotImageStorage {
             isDirectory: true
         )
         do {
-            try fileManager.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+            try prepareDirectories()
             try fileManager.moveItem(at: staged.directoryURL, to: destination)
             return PinnedSlotImageSnapshot(
                 fileURL: destination.appendingPathComponent(staged.fileURL.lastPathComponent),
@@ -123,7 +170,7 @@ final class PinnedSlotImageStorage {
             originalDirectory.lastPathComponent,
             isDirectory: true
         )
-        try fileManager.createDirectory(at: trashDirectory, withIntermediateDirectories: true)
+        try prepareDirectories()
         try fileManager.moveItem(at: originalDirectory, to: quarantineDirectory)
         return QuarantinedPinnedSlotImage(
             originalDirectoryURL: originalDirectory,
@@ -144,6 +191,27 @@ final class PinnedSlotImageStorage {
 
     func discard(_ quarantined: QuarantinedPinnedSlotImage) {
         try? removeManagedDirectory(quarantined.quarantinedDirectoryURL, within: trashDirectory)
+    }
+
+    func storageUsage() throws -> PinnedSlotImageStorageUsage {
+        guard fileManager.fileExists(atPath: assetsDirectory.path) else { return .zero }
+        try validateConcreteManagedDirectory(assetsDirectory, directChildOf: rootDirectory)
+        var originalBytes = 0
+        var thumbnailBytes = 0
+        for directory in try directChildDirectories(of: assetsDirectory) {
+            let original = try regularFile(in: directory, prefix: "original.")
+            let thumbnail = directory.appendingPathComponent("thumbnail.png", isDirectory: false)
+            if let original {
+                originalBytes += try fileSize(at: original)
+            }
+            if isRegularFile(thumbnail, within: directory) {
+                thumbnailBytes += try fileSize(at: thumbnail)
+            }
+        }
+        return PinnedSlotImageStorageUsage(
+            originalBytes: originalBytes,
+            thumbnailBytes: thumbnailBytes
+        )
     }
 
     private var stagingDirectory: URL {
@@ -195,6 +263,63 @@ final class PinnedSlotImageStorage {
             throw PinnedSlotImageStorageError.invalidManagedPath
         }
         return originalDirectory
+    }
+
+    private func directChildDirectories(of root: URL) throws -> [URL] {
+        try fileManager.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ).filter { url in
+            guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else {
+                return false
+            }
+            return values.isDirectory == true && values.isSymbolicLink != true
+        }
+    }
+
+    private func regularFile(in directory: URL, prefix: String) throws -> URL? {
+        try fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ).first { url in
+            guard url.lastPathComponent.hasPrefix(prefix),
+                  let values = try? url.resourceValues(
+                    forKeys: [.isRegularFileKey, .isSymbolicLinkKey]
+                  ) else {
+                return false
+            }
+            return values.isRegularFile == true && values.isSymbolicLink != true
+        }
+    }
+
+    private func fileSize(at url: URL) throws -> Int {
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        return (attributes[.size] as? NSNumber)?.intValue ?? 0
+    }
+
+    private func validateRootBoundaryIfPresent() throws {
+        guard fileManager.fileExists(atPath: rootDirectory.path) else { return }
+        guard let attributes = try? fileManager.attributesOfItem(atPath: rootDirectory.path),
+              attributes[.type] as? FileAttributeType == .typeDirectory,
+              (try? rootDirectory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink)
+                == false else {
+            throw PinnedSlotImageStorageError.invalidManagedPath
+        }
+    }
+
+    private func validateConcreteManagedDirectory(_ directory: URL, directChildOf parent: URL) throws {
+        let standardizedDirectory = directory.standardizedFileURL
+        let standardizedParent = parent.standardizedFileURL
+        guard standardizedDirectory.deletingLastPathComponent() == standardizedParent,
+              let attributes = try? fileManager.attributesOfItem(atPath: directory.path),
+              attributes[.type] as? FileAttributeType == .typeDirectory,
+              (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink)
+                == false,
+              directory.resolvingSymlinksInPath().standardizedFileURL == standardizedDirectory else {
+            throw PinnedSlotImageStorageError.invalidManagedPath
+        }
     }
 }
 

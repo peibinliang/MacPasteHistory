@@ -50,6 +50,26 @@ Application Rules add no network transmission, analytics, cloud storage, new ent
 
 Users can disable text recording, disable image recording, delete individual records, clear text history, or clear all local data. Clear-all removes database history records and app-managed image files. Standard macOS backups or external copies outside the app's control may retain older data.
 
+## Pinned Slot Storage Boundary
+
+The V1.1 Pinned Slots P0 persistence layer stores occupied slot metadata and text
+snapshots in local SQLite migration V5. Image snapshots are copied into the
+app-managed `PinnedSlots/assets` directory; transient assignment and deletion
+state uses `PinnedSlots/staging` and `PinnedSlots/trash`. The current database and
+slot-owned files are not encrypted at the application level.
+
+An optional source History ID is provenance only. Deleting or cleaning ordinary
+History does not own or erase the copied slot snapshot. File operations accept
+only canonical managed-root paths: symlinked, non-regular, undecodable, size-
+mismatched, or root-escaping sources are rejected, and quarantine is restored if
+the corresponding database delete rolls back. This storage layer adds no network
+transmission, analytics, entitlement, or system permission.
+
+This statement covers the verified internal persistence and storage boundary.
+Conservative reconciliation and independent promoted-asset accounting are
+implemented. Pinned Slots UI, copy/paste, shortcuts, and app-lifecycle wiring are
+not yet represented as completed behavior.
+
 ## System Permissions
 
 Automatic Paste is off by default. The app does not ask for Accessibility access on launch. When a user enables Automatic Paste, settings explains the permission and links to the correct macOS pane. Without permission—or while the setting is off—the app still restores content to the clipboard and asks the user to press `Command-V` manually. Target-app activation, paste dispatch and usage accounting are coordinated locally; failed or cancelled dispatch does not transmit clipboard content and does not retry in the background. Permission state is checked locally and is never transmitted.

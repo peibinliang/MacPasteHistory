@@ -2,8 +2,8 @@
 
 - [x] 1.1 Run the current full unit-test suite, Debug build, Xcode file-reference validation, `git diff --check`, and privacy-log scan; record any pre-existing failure before changing production behavior
 - [x] 1.2 Inventory the current V1–V4 migration chain, History text/image persistence, cleanup and Clear All Data boundaries, `PasteCoordinator` request/accounting model, main-panel keyboard policy, shortcut registration, and dependency assembly so the implementation reuses existing seams
-- [ ] 1.3 Add failing model and repository tests for exactly nine logical slots, 1–9 validation, empty-slot projection, text/custom-text/image snapshots, persistence across reopen, and one populated row per slot; run the focused suite to prove RED
-- [ ] 1.4 Add failing replacement and asset-lifecycle tests for unapproved occupied-slot writes, stale expected state, cancelled replacement, transactional rollback, slot-owned image copies, superseded asset cleanup after commit, and ordinary History cleanup independence; run the focused suite to prove RED
+- [x] 1.3 Add failing model and repository tests for exactly nine logical slots, 1–9 validation, empty-slot projection, text/custom-text/image snapshots, persistence across reopen, and one populated row per slot; run the focused suite to prove RED
+- [x] 1.4 Add failing replacement and asset-lifecycle tests for unapproved occupied-slot writes, stale expected state, cancelled replacement, transactional rollback, slot-owned image copies, superseded asset cleanup after commit, and ordinary History cleanup independence; run the focused suite to prove RED
 - [ ] 1.5 Add failing integration tests for copy/automatic-paste outcomes, exact-once slot usage attribution, missing Accessibility fallback, keyboard conflict isolation, explicit slot clearing, and confirmed Clear All Data; commit the complete failing-test RED checkpoint before modifying production code
 
 ## 2. V5 Schema, Models, And Repository
@@ -17,9 +17,9 @@
 
 ## 3. Slot-Owned Image Snapshot Storage
 
-- [ ] 3.1 Add a dedicated `PinnedSlots` Application Support storage boundary with canonical-root checks, restrictive directory creation, deterministic unique asset naming, configured per-image limits, and separate original/thumbnail handling; do not store image blobs in SQLite
+- [x] 3.1 Add a dedicated `PinnedSlots` Application Support storage boundary with canonical-root checks, restrictive directory creation, deterministic unique asset naming, configured per-image limits, and separate original/thumbnail handling; do not store image blobs in SQLite
 - [x] 3.2 Implement validated staging and atomic promotion for image assignment so a slot owns copies independent of History paths, failed validation/transactions remove staged files, and old assets are deleted only after the new row commits
-- [ ] 3.3 Implement clear, replace, clear-all, and conservative orphan-reconciliation cleanup that deletes only proven canonical children of the slot root, preserves uncertain paths, reports per-item failures without sensitive values, and remains idempotent
+- [x] 3.3 Implement clear, replace, clear-all, and conservative orphan-reconciliation cleanup that deletes only proven canonical children of the slot root, preserves uncertain paths, reports per-item failures without sensitive values, and remains idempotent
 - [ ] 3.4 Verify text snapshots create no files, image snapshots survive source History deletion and ordinary retention/count/storage cleanup, missing/corrupt assets fail safely, and slot storage is reported separately from History storage
 - [ ] 3.5 Run image-store, repository rollback, History cleanup, and reconciliation focused tests to GREEN and commit the slot-image-storage checkpoint
 

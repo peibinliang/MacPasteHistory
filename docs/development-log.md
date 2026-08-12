@@ -421,3 +421,15 @@
 - Added a versioned `config.applicationRules` Codable envelope in UserDefaults and an additive, idempotent migration from `config.blockedApps`. The legacy key remains unchanged through V1.1 for downgrade and malformed-envelope enabled-deny fallback; no SQLite version changed.
 - Added best-effort `lastExternalApplication` tracking that excludes 粘易 and supplies the Settings shortcut while documenting that pasteboard producer identity is unavailable and focus races can misattribute a copy.
 - Kept rule decisions and diagnostics payload-free and local. The change adds no network access, entitlement, or permission; Retention, Preferred Content Type, Temporary, Encrypted, and other future rule actions remain deferred.
+
+## 2026-08-12 — V1.1 Pinned Slots P0 Persistence
+
+- Added append-only migration V5 for `pinned_slots`, with slot numbers restricted to 1–9, absent-row empty semantics, independent text/custom-text snapshots, provenance-only History IDs, slot-owned image paths/metadata, revision, reserved usage counters, and timestamps.
+- Added transactional compare-and-swap assignment: an occupied row requires explicit current-revision authorization, while validation, stale state, and database failures preserve the previous snapshot.
+- Added the local `PinnedSlots/staging`, `PinnedSlots/assets`, and `PinnedSlots/trash` image lifecycle. Validated History originals/thumbnails are copied into UUID-owned assets; failed assignment is cleaned, superseded assets are removed after commit, and quarantine restores assets after a failed database clear.
+- Constrained source reads and managed deletion to canonical roots, regular files, direct asset children, and non-symlink paths; root escapes, invalid image data, and declared-size mismatches fail without adopting external files.
+- Verified the initial 24/24 focused V5, repository, and image-storage tests and 452/452 tests in the full macOS suite. Follow-up tests cover owner-only directories, configured size limits, promoted-asset accounting, conservative reconciliation, untrusted database paths, recoverable quarantine, and validation/copy races. UI, copy/paste, and shortcuts remain pending.
+- The slice is local-only, does not store image blobs in SQLite, and adds no network path, entitlement, or macOS permission.
+- Completed the follow-up storage slice with owner-only directories, configured image-size enforcement, independent promoted-asset accounting, conservative age-gated reconciliation, recoverable quarantine protection, and canonical validation of untrusted database paths.
+- Fixed review findings with RED-first tests so staging writes already validated bytes, reconciliation never reads paths outside `PinnedSlots/assets/<UUID>`, and referenced rollback quarantine is not deleted as an orphan.
+- Verified 23/23 focused image-storage/reconciliation tests and 465/465 tests in the full macOS suite; privacy-log scan, Xcode file-reference validation, OpenSpec strict validation, and independent follow-up review passed.

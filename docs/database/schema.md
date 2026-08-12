@@ -62,6 +62,42 @@ Stores provider-reported accounting metadata for successful AI responses. It nev
 | `cached_input_tokens` | INTEGER | No | Optional non-negative cached-input tokens. |
 | `created_at` | DATETIME | Yes | Local insertion time. |
 
+### `pinned_slots`
+
+Migration V5 stores stable Pinned Slot snapshots. Slot numbers are limited to
+1–9 and are the primary key. An empty slot is an absent row; repository reads
+still return nine ordered logical slots. History IDs are provenance only, not a
+foreign-key ownership relationship.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `slot_number` | INTEGER | Yes | None | Primary key constrained to 1–9. |
+| `snapshot_kind` | TEXT | Yes | None | `text`, `customText`, or `image`. |
+| `text_content` | TEXT | No | `NULL` | Independent text/custom-text snapshot. |
+| `source_kind` | TEXT | No | `NULL` | Provenance category, currently `history` or `custom`. |
+| `source_history_id` | INTEGER | No | `NULL` | Provenance-only History ID; no foreign key. |
+| `file_path` | TEXT | No | `NULL` | Slot-owned original image path. |
+| `thumbnail_path` | TEXT | No | `NULL` | Slot-owned thumbnail path. |
+| `image_format` | TEXT | No | `NULL` | Normalized image format. |
+| `file_size` | INTEGER | No | `NULL` | Non-negative original byte count. |
+| `image_width` | INTEGER | No | `NULL` | Positive image width. |
+| `image_height` | INTEGER | No | `NULL` | Positive image height. |
+| `revision` | INTEGER | Yes | `1` | Positive compare-and-swap revision. |
+| `reuse_copy_count` | INTEGER | Yes | `0` | Non-negative reserved reuse counter. |
+| `paste_count` | INTEGER | Yes | `0` | Non-negative reserved paste counter. |
+| `last_reuse_copied_at` | DATETIME | No | `NULL` | Last reuse-copy time when later integrated. |
+| `last_pasted_at` | DATETIME | No | `NULL` | Last paste time when later integrated. |
+| `created_at` | DATETIME | Yes | `CURRENT_TIMESTAMP` | First assignment time. |
+| `updated_at` | DATETIME | Yes | `CURRENT_TIMESTAMP` | Latest successful assignment time. |
+
+Pinned image blobs remain outside SQLite under
+`~/Library/Application Support/MacPasteHistory/PinnedSlots/`. UUID-owned
+directories move through `staging/`, `assets/`, and `trash/`. Canonical-root,
+direct-child, regular-file, and symlink checks constrain source reads and managed
+deletion. Assignment cleans failed staging/promotion, removes the previous asset
+only after row commit, and uses quarantine restoration when a clear/delete rolls
+back. Ordinary History rows and image files do not own slot snapshots.
+
 ## Indexes
 
 | Index | Fields | Purpose |
@@ -80,3 +116,7 @@ Later OpenSpec changes will add or activate:
 
 - `blocked_apps`
 - `app_settings`
+
+The Pinned Slots schema and asset boundary include conservative orphan
+reconciliation and independent promoted-asset storage statistics. They do not
+yet imply completed slot UI, copy/paste, or shortcuts.

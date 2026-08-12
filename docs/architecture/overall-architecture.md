@@ -21,6 +21,9 @@ flowchart LR
     ACTION --> KEY[Owner-only local AI credential file]
     PANEL --> OCR[Manual Vision OCR]
     OCR --> REP
+    SLOTREP[PinnedSlotRepository CAS] --> SLOTDB[(pinned_slots V5)]
+    SLOTREP --> SLOTIMG[PinnedSlotImageStorage]
+    SLOTIMG --> SLOTFILES[PinnedSlots staging/assets/trash]
 ```
 
 ## Module boundaries
@@ -50,6 +53,31 @@ Automatic paste is controlled by a persisted default-off preference and live Acc
 Application Rules use a versioned Codable envelope under `config.applicationRules` in `UserDefaults`; they do not use SQLite. Bundle IDs are trimmed and lowercased at configuration and lookup boundaries. The first read migrates valid `config.blockedApps` entries additively to **Don't Record**, including disabled entries, without overwriting later new-rule edits. V1.1 retains the legacy key unchanged for downgrade and malformed-envelope deny fallback; a malformed new envelope is not overwritten with an empty list. `SourceApplicationProvider.lastExternalApplication` remembers only valid external foreground identities and excludes this app so Settings can offer a useful best-effort candidate while it is frontmost.
 
 The pasteboard provides no producer identity, so the foreground snapshot can race with focus changes and must not be represented as guaranteed origin. Rules, migration, and policy diagnostics are payload-free and remain local. This feature adds no network path, entitlement, system permission, or SQLite migration. Retention, preferred content type, temporary, encrypted, and other future rule actions remain outside V1.1.
+
+## Pinned Slots P0 persistence boundary
+
+Migration V5 and `PinnedSlotRepository` establish nine logical slots without yet
+claiming end-user presentation. `pinned_slots` contains rows only for occupied
+slots; `slot_number` is a 1–9 checked primary key and missing rows project to
+empty slots. Text and custom text are copied into the row. Image paths refer to
+slot-owned copies, while `source_history_id` remains provenance only, so History
+deletion and its normal file cleanup do not own the slot snapshot.
+
+Repository assignment is compare-and-swap inside a SQLite transaction. An empty
+expectation cannot overwrite an existing row, and occupied replacement requires
+the current positive revision. `PinnedSlotImageAssignmentService` stages a
+validated History image and thumbnail under `PinnedSlots/staging/<UUID>`, promotes
+them to `PinnedSlots/assets/<UUID>`, commits their paths, and only then removes a
+superseded slot asset. A failed commit removes the promoted candidate. Clear
+moves an owned asset into `PinnedSlots/trash` before deleting its row and restores
+the quarantine if deletion fails.
+
+Source reads require regular, decodable files inside the canonical History image
+and thumbnail roots with matching byte counts. Managed deletes require canonical
+direct children of the slot asset root and reject symlink/path escapes. This P0
+boundary is local and adds no network access or macOS permission. The Pinned Slots
+UI, commands, shortcuts, and app-lifecycle reconciliation wiring remain outside
+the completed slice; the internal storage/reconciliation services are complete.
 
 ## Search, action and OCR lifecycle
 
