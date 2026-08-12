@@ -23,7 +23,14 @@ struct SearchQueryParser {
 
         for lexeme in tokenize(input) {
             if lexeme.hasUnterminatedQuote {
-                terms.append(lexeme.value)
+                if let prefixAndValue = knownPrefixAndValue(in: lexeme.value), prefixAndValue.prefix == "tag" {
+                    tokens.append(SearchToken(
+                        kind: .invalid(prefix: prefixAndValue.prefix, value: prefixAndValue.value),
+                        range: lexeme.range
+                    ))
+                } else {
+                    terms.append(lexeme.value)
+                }
                 issues.append(SearchParseIssue(kind: .unterminatedQuote, range: lexeme.range))
                 continue
             }
