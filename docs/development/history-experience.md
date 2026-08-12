@@ -38,6 +38,16 @@ The history surface is hosted in `HistoryPanelWindow`, a nonactivating `NSPanel`
 | `MainPanelView` | Presents filters, rows, actions, and the detail sheet. |
 | `HistoryPanelWindow` | Configures fullscreen-safe overlay behavior, active-screen positioning, and automatic dismissal. |
 
+## Search V2 Recall
+
+Migration V7 supplies an external-content FTS5 trigram index whose source of truth is `clipboard_history.searchable_text`. The application never forwards raw user text as FTS syntax: parsed non-empty terms are encoded as bound quoted literals, while application, type, favorite, date, and V6 Tag conditions remain bound relational predicates.
+
+For stable letter/digit literals of at least three characters, indexed recall removes the former newest-500 candidate ceiling. Short terms, Chinese or mixed-script boundaries, Emoji/symbols, normalization-sensitive input, and fuzzy-only matches preserve compatibility through a newest-first fallback capped at 500 candidates. Indexed and compatibility IDs are deduplicated before the unchanged matcher and ranker determine visible membership and ordering. Immediate loaded-item filtering remains visible during database work, and only the latest `SearchCoordinator` generation may publish.
+
+The current implementation checks cancellation between recall phases but does not yet stream/page the indexed result set. Fixed-seed 10k/50k/100k membership, latency, memory, migration/backfill, and rebuild performance gates remain pending and must not be inferred from the 47-test focused functional suite.
+
+An off-main-actor health service diagnoses missing, stale, extra, and corrupt derived state and can rebuild it transactionally from base History. Failure or cancellation retains base History and the last committed index; summaries are payload-free.
+
 ## Behavior
 
 - Long text previews are limited to three lines and a bounded character count.

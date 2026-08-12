@@ -20,6 +20,10 @@ The internal storage directory retains the legacy `MacPasteHistory` name so an a
 
 Text and metadata are stored in SQLite. Image originals and thumbnails are stored as local files. Clipboard capture, structured search, deterministic content actions, JWT parsing, and manual OCR are processed locally. OCR runs only after a user explicitly selects it for one image; the app does not automatically scan historical images. JWT parsing is a format inspection aid and never verifies a signature or trust claim.
 
+## Local Search Index
+
+Search V2 adds a derived FTS5 index inside the same local `clipboard.db`. It indexes `clipboard_history.searchable_text`, which can contain captured text, saved OCR text, or derived text; it does not index image bytes. SQLite triggers update the index in the same transaction as History inserts, searchable-text changes, and deletes. Health diagnosis and explicit rebuild operate only on this derived state, preserve authoritative History, and expose only issue categories, row IDs, and counts—not search queries, generated `MATCH` expressions, Tag values, or indexed payloads. The index shares the database's existing unencrypted-at-application-level storage boundary and `DELETE` journal policy. Search V2 adds no network request, analytics, entitlement, or system permission.
+
 ## Optional AI Text Tools
 
 AI Polishing and AI Translation are explicit, user-initiated network features. Before the first request, the app discloses that the currently selected text will be sent over HTTPS to DeepSeek and may be subject to DeepSeek's terms and charges. Declining sends nothing and does not affect local clipboard features. The app never invokes AI during clipboard monitoring and does not send images or bulk history.

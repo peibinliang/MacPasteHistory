@@ -451,3 +451,11 @@
 - Added matching English, Simplified Chinese, and Traditional Chinese controls, bounds, confirmation, fail-closed, empty-state, accessibility, retry, and Clear All messages. Documentation records the V6 schema, rollback, search, cleanup, privacy, and V7 consumer contract.
 - Organization metadata remains local and payload-free in public logs, with no new network path, Keychain access, Accessibility request, automation permission, entitlement, analytics, or external storage.
 - History row/detail Tag controls and Collection navigation remain unconnected. Manual macOS UI, accessibility, keyboard, relaunch, compact/light/dark, cleanup, and Clear All QA remain open; no automated evidence substitutes for those gates.
+
+## 2026-08-12 — V1.1 FTS5 Search V2
+
+- Added migration V7 with an FTS5 trigram external-content index over authoritative `clipboard_history.searchable_text`, three transactional synchronization triggers, capability probing, backfill, integrity verification, and non-destructive rollback while retaining `DELETE` journal mode.
+- Added bound quoted-literal `MATCH` encoding and indexed application/type/favorite/date/V6 Tag intersections. Stable three-or-more-character letter/digit literals can now recall History beyond the former 500-candidate window without exposing raw FTS syntax.
+- Added a newest-first compatibility phase capped at 500 for short, Unicode-uncertain, mixed-script, Emoji/symbol, normalization-sensitive, and fuzzy-only input; indexed and compatibility results are deduplicated before the existing matcher and ranker, with generation/cancellation ownership preserved.
+- Added payload-free diagnosis for missing, stale, extra, and corrupt derived index state plus idempotent transactional rebuild that preserves base History and rolls back on failure or cancellation.
+- Focused functional verification passed 47/47; a follow-up 19/19 capability/migration run proved that unavailable FTS5/trigram returns a typed recoverable error before schema mutation while preserving V6, base History, and `DELETE` journal mode. Indexed streaming/paging, fixed-seed 10k/50k/100k fixtures, latency/memory gates, full-suite/build/release evidence, and manual QA remain open.

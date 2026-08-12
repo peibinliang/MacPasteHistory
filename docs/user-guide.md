@@ -66,6 +66,8 @@ The history overlay groups records into **Just Now**, **Today**, and **Earlier**
 
 Structured search is available in the same field. Examples include `app:terminal type:shell docker`, `fav:true`, `before:7d`, `tag:Work`, and `tag:"Design System"`. Distinct repeated Tag conditions use AND semantics, so `tag:Work tag:Urgent` requires both Tags; Unicode-equivalent names share one identity. Blank, oversized, malformed, control-character, or unterminated Tag conditions remain removable issues and never broaden into an unfiltered result. Tokens can be removed individually and ordinary terms remain highlighted in matching results.
 
+Search V2 keeps the same public query syntax. Stable letter/digit literal terms of at least three characters use the local FTS5 trigram index and can recall matches older than the former newest-500 candidate window. The app constructs a private quoted `MATCH` expression from parsed terms; raw FTS operators entered by a user are never executed as FTS syntax. Short terms, Chinese and mixed-script boundaries, Emoji or symbols, normalization-sensitive terms, and fuzzy-only matches use a bounded newest-first compatibility path of at most 500 candidates. Those classes therefore preserve existing matching semantics but are not promised as complete full-history recall.
+
 ## Tags And Smart Collections
 
 V1.1 now has the local data, search, mutation, and dynamic-execution boundaries for Tags and Smart Collections. User-facing History row/detail Tag controls and Collection navigation are not connected on the current branch, so this section describes the implemented contract rather than completed manual UI evidence.

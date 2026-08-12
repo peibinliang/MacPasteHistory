@@ -10,7 +10,7 @@ The app initializes a SQLite database file at:
 
 The database is migrated on startup by `MigrationManager`.
 
-Published V1–V4 migrations remain immutable, V5 owns Pinned Slots, and additive V6 owns Tags and Smart Collections. V7 remains reserved for FTS5 Search V2.
+Published V1–V4 migrations remain immutable, V5 owns Pinned Slots, additive V6 owns Tags and Smart Collections, and additive V7 owns the derived FTS5 Search V2 index.
 
 ## Tables
 
@@ -153,6 +153,21 @@ Stores dynamic saved-query definitions, never membership rows or History payload
 | `idx_history_tags_tag_history` | `tag_id`, `history_id` | Tag filtering and reverse association lookup. |
 
 The `history_tags` composite primary key already supplies the `(history_id, tag_id)` lookup/uniqueness contract, so V6 does not add a redundant second index.
+
+## V7: `clipboard_history_fts`
+
+V7 creates an FTS5 external-content virtual table:
+
+| Setting | Value |
+|---|---|
+| Indexed column | `searchable_text` |
+| Authoritative content table | `clipboard_history` |
+| Row identity | `clipboard_history.id` via `content_rowid='id'` |
+| Tokenizer | `trigram` |
+
+`clipboard_history_fts_ai`, `clipboard_history_fts_ad`, and `clipboard_history_fts_au` synchronize inserts, deletes, and updates of `searchable_text`. Delete and update use FTS5's external-content delete protocol with the old indexed value. Capture, deduplication refresh, OCR save, derived-record creation, individual deletion, retention cleanup, and clear operations therefore share the base write transaction; unrelated-column updates do not require a second repository write.
+
+Migration first probes FTS5 and trigram support, then creates, backfills with the FTS rebuild command, integrity-checks, and versions the schema in one transaction. An unsupported capability returns the typed recoverable `searchV2Unavailable` migration error before V7 schema mutation; tested DDL failure is likewise transactional and non-destructive. The index is derived local data: diagnosis and explicit transactional rebuild preserve base History and roll back on failure or cancellation. V7 retains SQLite `DELETE` journal mode and introduces no network or new macOS permission.
 
 ## V6 Migration And Cleanup
 

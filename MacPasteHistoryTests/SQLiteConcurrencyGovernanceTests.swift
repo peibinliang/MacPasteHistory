@@ -107,7 +107,7 @@ final class SQLiteConcurrencyGovernanceTests: XCTestCase {
         let repository = ClipboardHistoryRepository(database: reopened)
         let tokenUsage = AITokenUsageRepository(database: reopened)
 
-        XCTAssertEqual(try migrationVersions(in: reopened), [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(try migrationVersions(in: reopened), [1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(try integrityCheck(in: reopened), "ok")
         XCTAssertFalse(try foreignKeyCheckHasRows(in: reopened))
         XCTAssertEqual(try journalMode(in: reopened), "delete")

@@ -1,6 +1,6 @@
 # Database Schema
 
-`clipboard.db` is local SQLite storage. Migration V3 extends `clipboard_history` with searchable/classification metadata, capture and usage counters, OCR data, and derived-record lineage. Migration V4 adds `ai_token_usage` for provider-reported accounting metadata. Append-only migration V5 adds `pinned_slots`; immutable additive migration V6 adds local Tags, History associations, and Smart Collection definitions.
+`clipboard.db` is local SQLite storage. Migration V3 extends `clipboard_history` with searchable/classification metadata, capture and usage counters, OCR data, and derived-record lineage. Migration V4 adds `ai_token_usage` for provider-reported accounting metadata. Append-only migration V5 adds `pinned_slots`; immutable additive migration V6 adds local Tags, History associations, and Smart Collection definitions; additive migration V7 adds the derived FTS5 Search V2 index.
 
 | Group | Columns |
 |---|---|
@@ -53,6 +53,14 @@ V6 creates `tags(id, name, normalized_key, created_at, updated_at)`, `history_ta
 
 `smart_collections.normalized_name_key` and `sort_order` are unique, query version is positive, and order remains contiguous and zero-based through collision-safe transactional reorder/compaction. Rows store definitions only—no History IDs, membership cache, payload, or image data.
 
-Fresh databases and tested V4/V5 upgrades converge on V6 without changing existing History or Pinned Slots. A failed V6 transaction records neither partial tables nor migration version and can retry. Rollback is non-destructive: an older compatible binary ignores additive V6 tables; it does not migrate down or remove organization data. V7 FTS5 remains reserved and must consume V6's public Tag parser/filter semantics.
+Fresh databases and tested V4/V5 upgrades converge on V6 without changing existing History or Pinned Slots. A failed V6 transaction records neither partial tables nor migration version and can retry. Rollback is non-destructive: an older compatible binary ignores additive V6 tables; it does not migrate down or remove organization data.
+
+## V7 FTS5 Search Index
+
+V7 creates `clipboard_history_fts` with FTS5 `content='clipboard_history'`, `content_rowid='id'`, and the trigram tokenizer. `clipboard_history.searchable_text` remains authoritative; the FTS table is rebuildable derived state. Three triggers synchronize insert, delete, and `AFTER UPDATE OF searchable_text`, with delete/update using the required external-content delete command and the old indexed value. Unrelated column updates do not dual-write the index.
+
+Before mutation, migration probes both FTS5 and trigram support. The V7 transaction creates the table and triggers, runs the external-content rebuild, verifies integrity, records migration 7, and advances `user_version` only on success. A DDL conflict rolls the transaction back to V6 without rewriting History and can be retried. Fresh and V6-upgrade fixtures retain the existing `DELETE` journal mode; broader prior-version, scale, and performance matrices remain open.
+
+Health diagnosis compares authoritative History with derived index state and reports missing, stale, extra, or corrupt categories without payload text. Rebuild has exclusive transaction ownership, derives only from `clipboard_history`, verifies before commit, is idempotent when healthy, and retains the last committed database state on failure or cancellation. This is a forward-only repair path; deployed V7 is not edited or migrated down.
 
 Confirmed Clear All deletes Smart Collections, associations, Tags, and History atomically before best-effort file cleanup. Ordinary History cleanup ignores Tag membership and retains unused reusable Tags.
