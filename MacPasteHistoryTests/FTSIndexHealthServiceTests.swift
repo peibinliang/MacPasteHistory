@@ -85,6 +85,39 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         XCTAssertEqual(try repository.historyItem(id: twoCharacters.id)?.textContent, "OK")
     }
 
+    func testDiagnoseAndRebuild_shouldTreatLegalSymbolRichTextAsHealthyCompatibilityState() async throws {
+        let payloads = [
+            "a-b",
+            "abc-def",
+            "foo/bar",
+            "key:value",
+            #"{"key":"value"}"#
+        ]
+        for payload in payloads {
+            _ = try repository.saveText(payload, sourceApp: nil, sourceBundleID: nil)
+        }
+
+        do {
+            let report = try await service.diagnose()
+            let rebuild = try await service.rebuild()
+
+            XCTAssertEqual(report.status, .healthy)
+            XCTAssertEqual(report.issues, [])
+            XCTAssertEqual(rebuild.status, .alreadyHealthy)
+            XCTAssertEqual(rebuild.report.status, .healthy)
+            for payload in payloads {
+                XCTAssertFalse(report.redactedSummary.contains(payload))
+                XCTAssertFalse(rebuild.report.redactedSummary.contains(payload))
+            }
+        } catch {
+            let message = String(describing: error)
+            for payload in payloads {
+                XCTAssertFalse(message.contains(payload))
+            }
+            XCTFail("Expected legal symbol-rich text to stay healthy without throwing, got \(error)")
+        }
+    }
+
     func testDiagnose_whenSQLiteStepFailsDuringPhraseMatch_shouldThrowPayloadFreeErrorInsteadOfReturningStaleOrEmpty() async throws {
         _ = try repository.saveText("secret sqlite step failure payload", sourceApp: nil, sourceBundleID: nil)
         service = FTSIndexHealthService(
