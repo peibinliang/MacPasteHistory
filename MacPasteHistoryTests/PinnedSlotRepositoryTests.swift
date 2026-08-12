@@ -156,4 +156,45 @@ final class PinnedSlotRepositoryTests: XCTestCase {
 
         XCTAssertEqual(try repository.fetchSlots().compactMap(\.snapshot).count, 0)
     }
+
+    func testRecordUsage_shouldPersistIndependentReuseAndPasteCountsAndTimestamps() throws {
+        let number = try PinnedSlotNumber(validating: 4)
+        _ = try repository.assign(.customText("usage fixture"), to: number, expecting: .empty)
+        let reuseDate = Date(timeIntervalSince1970: 2_200_000_001)
+        let pasteDate = Date(timeIntervalSince1970: 2_200_000_002)
+
+        try repository.recordReuseCopy(slotNumber: number, at: reuseDate)
+        try repository.recordPaste(slotNumber: number, at: pasteDate)
+
+        let stored = try XCTUnwrap(repository.fetchSlot(number))
+        XCTAssertEqual(stored.usage.reuseCopyCount, 1)
+        XCTAssertEqual(stored.usage.pasteCount, 1)
+        XCTAssertEqual(stored.usage.lastReuseCopiedAt?.timeIntervalSince1970, reuseDate.timeIntervalSince1970)
+        XCTAssertEqual(stored.usage.lastPastedAt?.timeIntervalSince1970, pasteDate.timeIntervalSince1970)
+    }
+
+    func testRecordUsage_whenCalledTwice_shouldIncrementExactlyOncePerCallWithoutCrossCounting() throws {
+        let number = try PinnedSlotNumber(validating: 6)
+        _ = try repository.assign(.customText("count fixture"), to: number, expecting: .empty)
+
+        try repository.recordReuseCopy(slotNumber: number, at: Date(timeIntervalSince1970: 10))
+        try repository.recordReuseCopy(slotNumber: number, at: Date(timeIntervalSince1970: 11))
+        try repository.recordPaste(slotNumber: number, at: Date(timeIntervalSince1970: 12))
+
+        let usage = try XCTUnwrap(repository.fetchSlot(number)).usage
+        XCTAssertEqual(usage.reuseCopyCount, 2)
+        XCTAssertEqual(usage.pasteCount, 1)
+    }
+
+    func testRecordUsage_whenSlotDoesNotExist_shouldFailWithoutCreatingLogicalOccupancy() throws {
+        let number = try PinnedSlotNumber(validating: 9)
+
+        XCTAssertThrowsError(try repository.recordReuseCopy(slotNumber: number, at: Date()))
+        XCTAssertThrowsError(try repository.recordPaste(slotNumber: number, at: Date()))
+
+        XCTAssertNil(try repository.fetchSlot(number))
+        let logical = try XCTUnwrap(repository.fetchSlots().first { $0.number == number })
+        XCTAssertNil(logical.snapshot)
+        XCTAssertEqual(logical.usage, .zero)
+    }
 }

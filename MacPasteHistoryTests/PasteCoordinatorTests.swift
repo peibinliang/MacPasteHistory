@@ -4,6 +4,12 @@ import XCTest
 
 @MainActor
 final class PasteCoordinatorTests: XCTestCase {
+    func testLegacyHistoryRequestInitializer_shouldExposeTypedHistorySource() {
+        let request = PasteRequest(payload: .text("legacy"), historyID: 99)
+
+        XCTAssertEqual(request.source, .history(99))
+    }
+
     func testPasteHistoryText_whenAutomaticPasteIsDisabled_shouldWriteClipboardAndRecordReuseOnce() async {
         let fixture = makeFixture(readiness: .clipboardOnly)
 
