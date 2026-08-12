@@ -196,6 +196,25 @@ final class HistoryTagRepository {
         return try collectTags(from: statement)
     }
 
+    func fetchHistoryIDs(forTagID tagID: Int64) throws -> [Int64] {
+        let statement = try database.prepare(
+            "SELECT history_id FROM history_tags WHERE tag_id = ? ORDER BY history_id ASC;"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindInt64(tagID, to: statement, index: 1)
+        var historyIDs: [Int64] = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                historyIDs.append(sqlite3_column_int64(statement, 0))
+            case SQLITE_DONE:
+                return historyIDs
+            default:
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
+        }
+    }
+
     private func fetchTag(id: Int64) throws -> HistoryTag? {
         let statement = try database.prepare(
             """

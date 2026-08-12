@@ -262,6 +262,10 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         })
         items = items.map { affectedByID[$0.id] ?? $0 }
 
+        if activeSmartCollection != nil {
+            refreshActiveSmartCollection()
+            return
+        }
         guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
             return
         }

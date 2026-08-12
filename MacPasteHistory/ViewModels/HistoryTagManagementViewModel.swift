@@ -176,11 +176,7 @@ final class HistoryTagManagementViewModel: ObservableObject {
     }
 
     private func historyIDsLinked(to tagID: Int64) throws -> [Int64] {
-        try historyRepository.fetchHistory(
-            query: HistoryQuery(limit: Int(Int32.max), offset: 0)
-        )
-        .filter { item in item.tags.contains { $0.id == tagID } }
-        .map(\.id)
+        try tagRepository.fetchHistoryIDs(forTagID: tagID)
     }
 
     private func publishMutation(forHistoryIDs historyIDs: [Int64]) throws {
