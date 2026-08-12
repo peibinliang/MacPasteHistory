@@ -35,6 +35,21 @@ struct ParsedSearchQuery: Equatable {
         self.tokens = tokens
         self.issues = issues
     }
+
+    func replacingTerms(_ terms: [String]) -> ParsedSearchQuery {
+        ParsedSearchQuery(
+            rawInput: rawInput,
+            terms: terms,
+            app: app,
+            type: type,
+            favorite: favorite,
+            before: before,
+            after: after,
+            tags: tags,
+            tokens: tokens,
+            issues: issues
+        )
+    }
 }
 
 struct SearchToken: Equatable {

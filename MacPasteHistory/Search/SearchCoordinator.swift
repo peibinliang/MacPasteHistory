@@ -268,8 +268,16 @@ actor SearchCoordinator: SearchCoordinating {
                 return []
             }
             switch phase {
-            case .indexed:
-                indexedCandidates = try await provider.indexedCandidates(for: request)
+            case .indexed(let terms):
+                let indexedRequest = SearchCandidateRequest(
+                    parsedQuery: request.parsedQuery.replacingTerms(terms),
+                    storageContentType: request.storageContentType,
+                    sourceFilter: request.sourceFilter,
+                    timeRange: request.timeRange,
+                    favoritesOnly: request.favoritesOnly,
+                    limit: request.limit
+                )
+                indexedCandidates = try await provider.indexedCandidates(for: indexedRequest)
             case .compatibility(let limit):
                 compatibilityCandidates = try await provider.compatibilityCandidates(
                     for: request,
