@@ -246,24 +246,189 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testAddBlockedAppFromFields_shouldPersistBlockedAppEntry() {
+    func testLoadSettings_whenLegacyBlockedAppExists_shouldExposeMigratedApplicationRule() {
+        config.blockedApps = [
+            BlockedAppEntry(bundleID: "com.apple.Safari", displayName: "Safari", isEnabled: false)
+        ]
         let viewModel = makeViewModel()
-        viewModel.blockedAppBundleID = "com.apple.Safari"
-        viewModel.blockedAppDisplayName = "Safari"
 
-        viewModel.addBlockedAppFromFields()
+        viewModel.loadSettings()
 
-        XCTAssertEqual(config.blockedApps.map(\.bundleID), ["com.apple.Safari"])
-        XCTAssertEqual(viewModel.blockedApps.first?.displayName, "Safari")
+        XCTAssertEqual(viewModel.applicationRules.count, 1)
+        XCTAssertEqual(viewModel.applicationRules.first?.bundleID, "com.apple.safari")
+        XCTAssertEqual(viewModel.applicationRules.first?.displayName, "Safari")
+        XCTAssertEqual(viewModel.applicationRules.first?.action, .dontRecord)
+        XCTAssertEqual(viewModel.applicationRules.first?.isEnabled, false)
     }
 
     @MainActor
-    func testAddCurrentForegroundAppToBlockedApps_shouldUseSourceApplicationProvider() {
-        let viewModel = makeViewModel(sourceApplicationProvider: SettingsStubSourceApplicationProvider())
+    func testApplicationRules_shouldLoadPersistedRules() throws {
+        config.applicationRules = [
+            try ApplicationRule(
+                bundleID: "com.example.editor",
+                displayName: "Editor",
+                action: .record,
+                isEnabled: false
+            )
+        ]
+        let viewModel = makeViewModel()
 
-        viewModel.addCurrentForegroundAppToBlockedApps()
+        viewModel.loadSettings()
 
-        XCTAssertEqual(config.blockedApps.map(\.bundleID), ["com.example.Foreground"])
+        XCTAssertEqual(viewModel.applicationRules, config.applicationRules)
+    }
+
+    @MainActor
+    func testAddApplicationRuleFromFields_shouldPersistSelectedActionAndClearPresentationState() {
+        let viewModel = makeViewModel()
+        viewModel.applicationRuleBundleID = " COM.Example.Editor "
+        viewModel.applicationRuleDisplayName = " Editor "
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules.count, 1)
+        XCTAssertEqual(config.applicationRules.first?.bundleID, "com.example.editor")
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Editor")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertEqual(viewModel.applicationRules, config.applicationRules)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "")
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testUpdateApplicationRule_shouldEditIdentityNameAndAction() throws {
+        let original = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Old Editor",
+            action: .dontRecord
+        )
+        config.applicationRules = [original]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            original,
+            bundleID: " COM.Example.Writer ",
+            displayName: "Writer",
+            action: .record
+        )
+
+        XCTAssertEqual(config.applicationRules.count, 1)
+        XCTAssertEqual(config.applicationRules.first?.bundleID, "com.example.writer")
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Writer")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertEqual(config.applicationRules.first?.createdAt, original.createdAt)
+        XCTAssertGreaterThanOrEqual(config.applicationRules.first?.updatedAt ?? .distantPast, original.updatedAt)
+    }
+
+    @MainActor
+    func testApplicationRuleCommands_shouldDisableReenableAndRemoveRule() throws {
+        let rule = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        config.applicationRules = [rule]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.setApplicationRuleEnabled(rule, isEnabled: false)
+        XCTAssertFalse(config.applicationRules[0].isEnabled)
+        XCTAssertFalse(viewModel.applicationRules[0].isEnabled)
+
+        viewModel.setApplicationRuleEnabled(viewModel.applicationRules[0], isEnabled: true)
+        XCTAssertTrue(config.applicationRules[0].isEnabled)
+        XCTAssertTrue(viewModel.applicationRules[0].isEnabled)
+
+        viewModel.removeApplicationRule(viewModel.applicationRules[0])
+        XCTAssertTrue(config.applicationRules.isEmpty)
+        XCTAssertTrue(viewModel.applicationRules.isEmpty)
+    }
+
+    @MainActor
+    func testAddApplicationRule_whenNormalizedIdentityAlreadyExists_shouldRejectDuplicateWithoutMutation() throws {
+        let existing = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Existing Editor",
+            action: .dontRecord,
+            isEnabled: false
+        )
+        config.applicationRules = [existing]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.applicationRuleBundleID = " COM.EXAMPLE.EDITOR "
+        viewModel.applicationRuleDisplayName = "Replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules, [existing])
+        XCTAssertEqual(viewModel.applicationRules, [existing])
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, " COM.EXAMPLE.EDITOR ")
+    }
+
+    @MainActor
+    func testUpdateApplicationRule_whenNormalizedIdentityBelongsToAnotherRule_shouldRejectDuplicate() throws {
+        let editor = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        let browser = try ApplicationRule(
+            bundleID: "com.example.browser",
+            displayName: "Browser",
+            action: .record
+        )
+        config.applicationRules = [editor, browser]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            browser,
+            bundleID: " COM.EXAMPLE.EDITOR ",
+            displayName: "Duplicate",
+            action: .record
+        )
+
+        XCTAssertEqual(Set(config.applicationRules.map(\.bundleID)), ["com.example.editor", "com.example.browser"])
+        XCTAssertEqual(config.applicationRules.first(where: { $0.bundleID == "com.example.browser" }), browser)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testAddLastExternalApplicationToRules_shouldUsePreviouslyObservedExternalApplicationNotCurrentSelf() {
+        let provider = SettingsStubSourceApplicationProvider(
+            current: SourceApplication(name: "MacPasteHistory", bundleID: "com.peibin.MacPasteHistory"),
+            lastExternal: SourceApplication(name: "External Editor", bundleID: "com.example.ExternalEditor")
+        )
+        let viewModel = makeViewModel(sourceApplicationProvider: provider)
+        viewModel.applicationRuleAction = .dontRecord
+
+        viewModel.addLastExternalApplicationToRules()
+
+        XCTAssertEqual(config.applicationRules.map(\.bundleID), ["com.example.externaleditor"])
+        XCTAssertEqual(config.applicationRules.first?.displayName, "External Editor")
+        XCTAssertEqual(config.applicationRules.first?.action, .dontRecord)
+    }
+
+    @MainActor
+    func testAddLastExternalApplicationToRules_whenUnavailable_shouldExposeActionableErrorAndKeepManualEntry() {
+        let provider = SettingsStubSourceApplicationProvider(
+            current: SourceApplication(name: "MacPasteHistory", bundleID: "com.peibin.MacPasteHistory"),
+            lastExternal: nil
+        )
+        let viewModel = makeViewModel(sourceApplicationProvider: provider)
+        viewModel.applicationRuleBundleID = "com.example.manual"
+
+        viewModel.addLastExternalApplicationToRules()
+
+        XCTAssertTrue(config.applicationRules.isEmpty)
+        XCTAssertTrue(viewModel.applicationRules.isEmpty)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "com.example.manual")
     }
 
     @MainActor
@@ -362,8 +527,16 @@ private enum SettingsLoginItemTestError: Error {
 }
 
 private struct SettingsStubSourceApplicationProvider: SourceApplicationProviding {
+    let current: SourceApplication
+    let lastExternalApplication: SourceApplication?
+
+    init(current: SourceApplication, lastExternal: SourceApplication?) {
+        self.current = current
+        self.lastExternalApplication = lastExternal
+    }
+
     func currentSourceApplication() -> SourceApplication {
-        SourceApplication(name: "Foreground", bundleID: "com.example.Foreground")
+        current
     }
 }
 
