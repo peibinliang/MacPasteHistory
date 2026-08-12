@@ -300,7 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 restorationState: restorationState
             )
             searchCoordinator = SearchCoordinator(
-                provider: SearchCandidateProvider(databaseURL: try applicationSupportService.databaseURL)
+                recallProvider: SearchCandidateProvider(
+                    databaseURL: try applicationSupportService.databaseURL
+                )
             )
             logger.info("Local storage initialized")
 

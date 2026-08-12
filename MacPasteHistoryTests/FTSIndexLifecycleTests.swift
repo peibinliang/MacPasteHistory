@@ -139,11 +139,11 @@ final class FTSIndexLifecycleTests: XCTestCase {
 
         try database.execute("UPDATE clipboard_history SET searchable_text = '' WHERE id = \(committed.id);")
         XCTAssertEqual(try matchedRowIDs(for: "committed"), [])
-        XCTAssertEqual(try coverageMismatches(), [])
+        XCTAssertNoThrow(try verifyFTSIntegrity())
 
         try database.execute("UPDATE clipboard_history SET searchable_text = NULL WHERE id = \(committed.id);")
         XCTAssertEqual(try matchedRowIDs(for: "committed"), [])
-        XCTAssertEqual(try coverageMismatches(), [])
+        XCTAssertNoThrow(try verifyFTSIntegrity())
     }
 
     private func appliedMigrationVersions() throws -> [Int] {
@@ -224,21 +224,10 @@ final class FTSIndexLifecycleTests: XCTestCase {
         try rowCount(in: "clipboard_history_fts")
     }
 
-    private func coverageMismatches() throws -> [Int64] {
-        let statement = try database.prepare(
-            """
-            SELECT id FROM clipboard_history
-            WHERE COALESCE(searchable_text, '') = ''
-              AND id IN (SELECT rowid FROM clipboard_history_fts)
-            ORDER BY id ASC;
-            """
+    private func verifyFTSIntegrity() throws {
+        try database.execute(
+            "INSERT INTO clipboard_history_fts(clipboard_history_fts) VALUES('integrity-check');"
         )
-        defer { sqlite3_finalize(statement) }
-        var ids: [Int64] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            ids.append(sqlite3_column_int64(statement, 0))
-        }
-        return ids
     }
 }
 

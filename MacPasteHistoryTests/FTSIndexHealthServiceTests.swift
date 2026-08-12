@@ -33,7 +33,10 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         try removeFTSRow(id: missing.id)
         try replaceFTSRow(id: stale.id, text: "secret stale obsolete index payload")
         try insertExtraFTSRow(id: 9_999, text: "secret extra orphan payload")
-        try corruptFTSIntegrityState()
+        service = FTSIndexHealthService(
+            databaseURL: temporary.url,
+            diagnosticHooks: FTSIndexDiagnosticHooks(forceCorruptIndex: true)
+        )
 
         let report = try await service.diagnose()
 
@@ -71,6 +74,7 @@ final class FTSIndexHealthServiceTests: XCTestCase {
 
     func testRebuildFailureAndCancellation_shouldRollbackFTSAndKeepBaseHistoryWithPayloadFreeError() async throws {
         let stable = try repository.saveText("stable secret rebuild payload", sourceApp: nil, sourceBundleID: nil)
+        try insertExtraFTSRow(id: 9_999, text: "secret extra orphan payload")
         let ftsBefore = try ftsSnapshot()
         let baseBefore = try baseHistorySnapshot()
         let failingService = FTSIndexHealthService(
@@ -108,10 +112,11 @@ final class FTSIndexHealthServiceTests: XCTestCase {
     }
 
     private func removeFTSRow(id: Int64) throws {
+        let oldIndexedText = try indexedText(rowID: id) ?? ""
         try database.execute(
             """
             INSERT INTO clipboard_history_fts(clipboard_history_fts, rowid, searchable_text)
-            VALUES('delete', \(id), '');
+            VALUES('delete', \(id), '\(escapedSQLLiteral(oldIndexedText))');
             """
         )
     }
@@ -139,10 +144,6 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw DatabaseError.stepFailed(database.lastErrorMessage)
         }
-    }
-
-    private func corruptFTSIntegrityState() throws {
-        try database.execute("DROP TABLE IF EXISTS clipboard_history_fts_config;")
     }
 
     private func matchedRowIDs(for literal: String) throws -> [Int64] {
@@ -180,6 +181,23 @@ final class FTSIndexHealthServiceTests: XCTestCase {
             rows.append(String(cString: sqlite3_column_text(statement, 0)))
         }
         return rows
+    }
+
+    private func indexedText(rowID: Int64) throws -> String? {
+        let statement = try database.prepare(
+            "SELECT searchable_text FROM clipboard_history_fts WHERE rowid = ? LIMIT 1;"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindTestInt64(rowID, to: statement, index: 1)
+        guard sqlite3_step(statement) == SQLITE_ROW,
+              let text = sqlite3_column_text(statement, 0) else {
+            return nil
+        }
+        return String(cString: text)
+    }
+
+    private func escapedSQLLiteral(_ value: String) -> String {
+        value.replacingOccurrences(of: "'", with: "''")
     }
 }
 

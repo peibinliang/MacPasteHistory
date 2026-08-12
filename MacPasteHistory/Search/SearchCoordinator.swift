@@ -1,5 +1,10 @@
 import Foundation
 
+private enum SearchCoordinatorCandidateSource: Sendable {
+    case legacy(any SearchCandidateProviding)
+    case phased(any SearchRecallCandidateProviding)
+}
+
 protocol SearchCoordinating: Sendable {
     func immediateResults(input: String, loadedItems: [ClipboardHistoryItem], filters: SearchUIFilters) async -> SearchResponse
     func immediateResults(
@@ -43,11 +48,13 @@ struct DefaultSearchSleeper: SearchSleeping {
 actor SearchCoordinator: SearchCoordinating {
     private static let debounceDelay: TimeInterval = 0.15
 
-    private let provider: any SearchCandidateProviding
+    private let candidateSource: SearchCoordinatorCandidateSource
     private let parser: SearchQueryParser
     private let merger: SearchFilterMerger
     private let ranker: SearchRanker
     private let sleeper: any SearchSleeping
+    private let queryAnalyzer: FTSQueryAnalyzer
+    private let recallPlanner: SearchRecallPlanner
     private var generation = 0
 
     init(
@@ -57,11 +64,31 @@ actor SearchCoordinator: SearchCoordinating {
         ranker: SearchRanker = SearchRanker(),
         sleeper: any SearchSleeping = DefaultSearchSleeper()
     ) {
-        self.provider = provider
+        self.candidateSource = .legacy(provider)
         self.parser = parser
         self.merger = merger
         self.ranker = ranker
         self.sleeper = sleeper
+        self.queryAnalyzer = FTSQueryAnalyzer()
+        self.recallPlanner = SearchRecallPlanner()
+    }
+
+    init(
+        recallProvider: any SearchRecallCandidateProviding,
+        parser: SearchQueryParser = SearchQueryParser(),
+        merger: SearchFilterMerger = SearchFilterMerger(),
+        ranker: SearchRanker = SearchRanker(),
+        sleeper: any SearchSleeping = DefaultSearchSleeper(),
+        queryAnalyzer: FTSQueryAnalyzer = FTSQueryAnalyzer(),
+        recallPlanner: SearchRecallPlanner = SearchRecallPlanner()
+    ) {
+        self.candidateSource = .phased(recallProvider)
+        self.parser = parser
+        self.merger = merger
+        self.ranker = ranker
+        self.sleeper = sleeper
+        self.queryAnalyzer = queryAnalyzer
+        self.recallPlanner = recallPlanner
     }
 
     func immediateResults(
@@ -135,7 +162,6 @@ actor SearchCoordinator: SearchCoordinating {
         filters: SearchUIFilters
     ) async -> SearchResponse {
         let parsedQuery = parser.parse(input)
-        let request = candidateRequest(parsedQuery: parsedQuery, filters: filters)
         generation += 1
         let capturedGeneration = generation
 
@@ -144,24 +170,65 @@ actor SearchCoordinator: SearchCoordinating {
         } catch {
             return staleResponse(for: parsedQuery)
         }
-        guard capturedGeneration == generation else {
+        guard isCurrent(capturedGeneration) else {
             return staleResponse(for: parsedQuery)
         }
 
         do {
-            let candidates = try await provider.candidates(for: request)
+            let candidates: [ClipboardHistoryItem]
+            switch candidateSource {
+            case .legacy(let provider):
+                let request = candidateRequest(
+                    parsedQuery: parsedQuery,
+                    filters: filters,
+                    limit: SearchRecallPlanner.maximumCompatibilityLimit
+                )
+                candidates = try await provider.candidates(for: request)
+                guard isCurrent(capturedGeneration) else {
+                    return staleResponse(for: parsedQuery)
+                }
+            case .phased(let provider):
+                let request = candidateRequest(
+                    parsedQuery: parsedQuery,
+                    filters: filters,
+                    limit: Int(Int32.max)
+                )
+                let analysis = queryAnalyzer.analyze(terms: parsedQuery.terms)
+                let plan = recallPlanner.plan(
+                    for: analysis,
+                    includeFuzzyCompatibility: true
+                )
+                candidates = try await phasedCandidates(
+                    provider: provider,
+                    request: request,
+                    plan: plan,
+                    generation: capturedGeneration
+                )
+                guard isCurrent(capturedGeneration) else {
+                    return staleResponse(for: parsedQuery)
+                }
+            }
+            guard isCurrent(capturedGeneration) else {
+                return staleResponse(for: parsedQuery)
+            }
             let results = ranker.rank(items: candidates, terms: parsedQuery.terms)
+            guard isCurrent(capturedGeneration) else {
+                return staleResponse(for: parsedQuery)
+            }
             return SearchResponse(
                 parsedQuery: parsedQuery,
                 results: results,
-                isCurrent: capturedGeneration == generation,
+                isCurrent: true,
                 errorDescription: nil
             )
         } catch {
+            guard isCurrent(capturedGeneration) else {
+                return staleResponse(for: parsedQuery)
+            }
             return SearchResponse(
                 parsedQuery: parsedQuery,
                 results: [],
-                isCurrent: capturedGeneration == generation,
+                isCurrent: true,
                 errorDescription: error.localizedDescription
             )
         }
@@ -171,7 +238,11 @@ actor SearchCoordinator: SearchCoordinating {
         generation += 1
     }
 
-    private func candidateRequest(parsedQuery: ParsedSearchQuery, filters: SearchUIFilters) -> SearchCandidateRequest {
+    private func candidateRequest(
+        parsedQuery: ParsedSearchQuery,
+        filters: SearchUIFilters,
+        limit: Int
+    ) -> SearchCandidateRequest {
         let mergedFilters = merger.merge(parsedQuery: parsedQuery, controls: filters)
         return SearchCandidateRequest(
             parsedQuery: parsedQuery,
@@ -179,8 +250,44 @@ actor SearchCoordinator: SearchCoordinating {
             sourceFilter: mergedFilters.sourceFilter,
             timeRange: mergedFilters.timeRange,
             favoritesOnly: mergedFilters.favoritesOnly,
-            limit: 500
+            limit: limit
         )
+    }
+
+    private func phasedCandidates(
+        provider: any SearchRecallCandidateProviding,
+        request: SearchCandidateRequest,
+        plan: SearchRecallPlan,
+        generation capturedGeneration: Int
+    ) async throws -> [ClipboardHistoryItem] {
+        var indexedCandidates: [ClipboardHistoryItem] = []
+        var compatibilityCandidates: [ClipboardHistoryItem] = []
+
+        for phase in plan.phases {
+            guard isCurrent(capturedGeneration) else {
+                return []
+            }
+            switch phase {
+            case .indexed:
+                indexedCandidates = try await provider.indexedCandidates(for: request)
+            case .compatibility(let limit):
+                compatibilityCandidates = try await provider.compatibilityCandidates(
+                    for: request,
+                    limit: limit
+                )
+            }
+            guard isCurrent(capturedGeneration) else {
+                return []
+            }
+        }
+        return recallPlanner.union(
+            indexedCandidates: indexedCandidates,
+            compatibilityCandidates: compatibilityCandidates
+        )
+    }
+
+    private func isCurrent(_ capturedGeneration: Int) -> Bool {
+        Task.isCancelled == false && capturedGeneration == generation
     }
 
     private func staleResponse(for parsedQuery: ParsedSearchQuery) -> SearchResponse {

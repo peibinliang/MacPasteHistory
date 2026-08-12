@@ -28,6 +28,31 @@ final class MigrationManager {
             name: "create_tags_and_smart_collections",
             sql: Self.createTagsAndSmartCollectionsSQL
         )
+        try applyFTS5SearchMigration()
+    }
+
+    private func applyFTS5SearchMigration() throws {
+        let version = 7
+        guard try hasAppliedMigration(version: version) == false else {
+            return
+        }
+
+        let capabilities = try FTS5CapabilityProbe(database: database).probe()
+        guard capabilities.isSearchV2Supported else {
+            throw DatabaseError.invalidInput("FTS5 trigram search is unavailable")
+        }
+
+        try database.inTransaction {
+            try database.execute(Self.createFTS5SearchSQL)
+            try database.execute(
+                "INSERT INTO clipboard_history_fts(clipboard_history_fts) VALUES('rebuild');"
+            )
+            try database.execute(
+                "INSERT INTO clipboard_history_fts(clipboard_history_fts) VALUES('integrity-check');"
+            )
+            try recordMigration(version: version, name: "create_fts5_search_index")
+            try database.execute("PRAGMA user_version = 7;")
+        }
     }
 
     private func applyMigration(version: Int, name: String, sql: String) throws {
@@ -264,6 +289,38 @@ final class MigrationManager {
         CHECK(query_version > 0),
         CHECK(sort_order >= 0)
     );
+    """
+
+    private static let createFTS5SearchSQL = """
+    CREATE VIRTUAL TABLE clipboard_history_fts USING fts5(
+        searchable_text,
+        content='clipboard_history',
+        content_rowid='id',
+        tokenize='trigram'
+    );
+
+    CREATE TRIGGER clipboard_history_fts_ai
+    AFTER INSERT ON clipboard_history
+    BEGIN
+        INSERT INTO clipboard_history_fts(rowid, searchable_text)
+        VALUES (new.id, new.searchable_text);
+    END;
+
+    CREATE TRIGGER clipboard_history_fts_ad
+    AFTER DELETE ON clipboard_history
+    BEGIN
+        INSERT INTO clipboard_history_fts(clipboard_history_fts, rowid, searchable_text)
+        VALUES ('delete', old.id, old.searchable_text);
+    END;
+
+    CREATE TRIGGER clipboard_history_fts_au_searchable_text
+    AFTER UPDATE OF searchable_text ON clipboard_history
+    BEGIN
+        INSERT INTO clipboard_history_fts(clipboard_history_fts, rowid, searchable_text)
+        VALUES ('delete', old.id, old.searchable_text);
+        INSERT INTO clipboard_history_fts(rowid, searchable_text)
+        VALUES (new.id, new.searchable_text);
+    END;
     """
 }
 

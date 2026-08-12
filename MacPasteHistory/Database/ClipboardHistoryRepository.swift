@@ -486,6 +486,18 @@ final class ClipboardHistoryRepository {
 
     func fetchSearchCandidates(request: SearchCandidateRequest) throws -> [ClipboardHistoryItem] {
         let query = SearchCandidateSQLBuilder().build(request: request)
+        return try fetchSearchCandidates(query: query)
+    }
+
+    func fetchIndexedSearchCandidates(request: SearchCandidateRequest) throws -> [ClipboardHistoryItem] {
+        guard request.parsedQuery.terms.isEmpty == false else {
+            return try fetchSearchCandidates(request: request)
+        }
+        let query = try SearchCandidateSQLBuilderV2().buildIndexed(request: request)
+        return try fetchSearchCandidates(query: query)
+    }
+
+    private func fetchSearchCandidates(query: SearchCandidateSQL) throws -> [ClipboardHistoryItem] {
         let statement = try database.prepare(query.sql)
         defer { sqlite3_finalize(statement) }
 

@@ -158,4 +158,54 @@ final class SearchCandidateProviderTests: XCTestCase {
 
         XCTAssertEqual(candidates.map(\.id), [target.id])
     }
+
+    func testPhasedProvider_shouldUseIndexedAndCompatibilityRecallPaths() async throws {
+        let exact = try repository.saveText("phased recall", sourceApp: nil, sourceBundleID: nil)
+        let second = try repository.saveText("phased recall second", sourceApp: nil, sourceBundleID: nil)
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("phased recall"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 500
+        )
+        let provider: any SearchRecallCandidateProviding = SearchCandidateProvider(
+            databaseURL: temporaryDatabase.url
+        )
+
+        let indexed = try await provider.indexedCandidates(for: request)
+        let compatibility = try await provider.compatibilityCandidates(for: request, limit: 1)
+
+        XCTAssertEqual(Set(indexed.map(\.id)), Set([exact.id, second.id]))
+        XCTAssertEqual(compatibility.map(\.id), [second.id])
+    }
+
+    func testCompatibilityCandidates_shouldClampLimitToOneThroughFiveHundred() async throws {
+        for index in 0..<501 {
+            _ = try repository.saveText(
+                "compatibility clamp \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: Date(timeIntervalSince1970: Double(index))
+            )
+        }
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("compatibility clamp"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 1
+        )
+        let provider: any SearchRecallCandidateProviding = SearchCandidateProvider(
+            databaseURL: temporaryDatabase.url
+        )
+
+        let minimum = try await provider.compatibilityCandidates(for: request, limit: 0)
+        let maximum = try await provider.compatibilityCandidates(for: request, limit: 10_000)
+
+        XCTAssertEqual(minimum.count, 1)
+        XCTAssertEqual(maximum.count, 500)
+    }
 }

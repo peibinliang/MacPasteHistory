@@ -28,7 +28,11 @@ final class MigrationManagerV7Tests: XCTestCase {
         )
         XCTAssertEqual(
             try triggerNames(database: temporary.connection),
-            ["clipboard_history_fts_ad", "clipboard_history_fts_ai", "clipboard_history_fts_au"]
+            [
+                "clipboard_history_fts_ad",
+                "clipboard_history_fts_ai",
+                "clipboard_history_fts_au_searchable_text"
+            ]
         )
     }
 
@@ -56,12 +60,13 @@ final class MigrationManagerV7Tests: XCTestCase {
         XCTAssertEqual(Set(triggerSQL.keys), [
             "clipboard_history_fts_ai",
             "clipboard_history_fts_ad",
-            "clipboard_history_fts_au"
+            "clipboard_history_fts_au_searchable_text"
         ])
         XCTAssertTrue(try XCTUnwrap(triggerSQL["clipboard_history_fts_ai"]).contains("AFTER INSERT"))
         XCTAssertTrue(try XCTUnwrap(triggerSQL["clipboard_history_fts_ad"]).contains("'delete'"))
-        XCTAssertTrue(try XCTUnwrap(triggerSQL["clipboard_history_fts_au"]).contains("UPDATE OF searchable_text"))
-        XCTAssertTrue(try XCTUnwrap(triggerSQL["clipboard_history_fts_au"]).contains("'delete'"))
+        let updateTrigger = try XCTUnwrap(triggerSQL["clipboard_history_fts_au_searchable_text"])
+        XCTAssertTrue(updateTrigger.contains("UPDATE OF searchable_text"))
+        XCTAssertTrue(updateTrigger.contains("'delete'"))
 
         try insertHistory(id: 711, text: "inserted needle", database: temporary.connection)
         XCTAssertEqual(try matchedRowIDs("needle", database: temporary.connection), [711])
