@@ -58,6 +58,13 @@ final class SmartCollectionRepositoryTests: XCTestCase {
         }
     }
 
+    func testCreate_whenParserReportsIssue_shouldRejectQueryWithoutPersisting() throws {
+        XCTAssertThrowsError(try repository.create(name: "Invalid", query: "app:\"unterminated")) {
+            XCTAssertEqual($0 as? SmartCollectionRepositoryError, .invalidQuery)
+        }
+        XCTAssertTrue(try repository.fetchCollections().isEmpty)
+    }
+
     func testCreate_whenOneHundredCollectionsExist_shouldRejectNextCreateWithoutMutatingOrder() throws {
         for index in 0..<100 {
             _ = try repository.create(name: "Collection \(index)", query: "type:text")
