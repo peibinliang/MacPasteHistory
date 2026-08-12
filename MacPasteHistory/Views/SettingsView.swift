@@ -201,48 +201,85 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.string("Application Rules"))
+                    .font(.headline)
+                Text(L10n.string("The app uses the foreground application observed when the clipboard changes. Attribution is best-effort because macOS does not identify the pasteboard source."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HStack {
-                    TextField(L10n.string("Bundle ID"), text: $viewModel.blockedAppBundleID)
-                    TextField(L10n.string("App name"), text: $viewModel.blockedAppDisplayName)
+                    TextField(L10n.string("Bundle ID"), text: $viewModel.applicationRuleBundleID)
+                    TextField(L10n.string("App name"), text: $viewModel.applicationRuleDisplayName)
+                    Picker(L10n.string("Action"), selection: $viewModel.applicationRuleAction) {
+                        Text(L10n.string("Record")).tag(ApplicationRuleAction.record)
+                        Text(L10n.string("Don't Record")).tag(ApplicationRuleAction.dontRecord)
+                    }
+                    .labelsHidden()
+                    .frame(width: 130)
                     Button {
-                        viewModel.addBlockedAppFromFields()
+                        viewModel.addApplicationRuleFromFields()
                     } label: {
-                        Label(L10n.string("Add"), systemImage: "plus")
+                        Label(
+                            L10n.string(viewModel.editingApplicationRuleID == nil ? "Add Rule" : "Save Rule"),
+                            systemImage: viewModel.editingApplicationRuleID == nil ? "plus" : "checkmark"
+                        )
                     }
                 }
                 HStack {
                     Button {
-                        viewModel.addCurrentForegroundAppToBlockedApps()
+                        viewModel.addLastExternalApplicationToRules()
                     } label: {
-                        Label(L10n.string("Block Current App"), systemImage: "app.badge")
+                        Label(L10n.string("Use Last External App"), systemImage: "app.badge")
                     }
-                    if let message = viewModel.blockedAppErrorMessage {
+                    if let message = viewModel.applicationRuleErrorMessage {
                         Text(message)
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
                 }
-                if viewModel.blockedApps.isEmpty {
-                    Text(L10n.string("No blocked apps"))
+                if viewModel.applicationRules.isEmpty {
+                    Text(L10n.string("No application rules"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(viewModel.blockedApps) { entry in
+                    ForEach(viewModel.applicationRules) { rule in
                         HStack {
                             Toggle(isOn: Binding(
-                                get: { entry.isEnabled },
-                                set: { viewModel.setBlockedAppEnabled(entry, isEnabled: $0) }
+                                get: { rule.isEnabled },
+                                set: { viewModel.setApplicationRuleEnabled(rule, isEnabled: $0) }
                             )) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.displayName)
-                                    Text(entry.bundleID)
+                                    Text(rule.displayName)
+                                    Text(rule.bundleID)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
+                            Picker(L10n.string("Action"), selection: Binding(
+                                get: { rule.action },
+                                set: { action in
+                                    viewModel.updateApplicationRule(
+                                        rule,
+                                        bundleID: rule.bundleID,
+                                        displayName: rule.displayName,
+                                        action: action
+                                    )
+                                }
+                            )) {
+                                Text(L10n.string("Record")).tag(ApplicationRuleAction.record)
+                                Text(L10n.string("Don't Record")).tag(ApplicationRuleAction.dontRecord)
+                            }
+                            .labelsHidden()
+                            .frame(width: 130)
+                            Button {
+                                viewModel.beginEditingApplicationRule(rule)
+                            } label: {
+                                Label(L10n.string("Edit"), systemImage: "pencil")
+                            }
+                            .labelStyle(.iconOnly)
+                            .help(L10n.string("Edit"))
                             Button(role: .destructive) {
-                                viewModel.removeBlockedApp(entry)
+                                viewModel.removeApplicationRule(rule)
                             } label: {
                                 Label(L10n.string("Remove"), systemImage: "minus.circle")
                             }

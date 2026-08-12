@@ -135,6 +135,16 @@
 "App name" = "App name";
 "Add" = "Add";
 "Block Current App" = "Block Current App";
+"Application Rules" = "Application Rules";
+"The app uses the foreground application observed when the clipboard changes. Attribution is best-effort because macOS does not identify the pasteboard source." = "The app uses the foreground application observed when the clipboard changes. Attribution is best-effort because macOS does not identify the pasteboard source.";
+"Action" = "Action";
+"Record" = "Record";
+"Don't Record" = "Don't Record";
+"Add Rule" = "Add Rule";
+"Save Rule" = "Save Rule";
+"Use Last External App" = "Use Last External App";
+"No application rules" = "No application rules";
+"Edit" = "Edit";
 "No blocked apps" = "No blocked apps";
 "Remove" = "Remove";
 "Keyboard Shortcut" = "Keyboard Shortcut";

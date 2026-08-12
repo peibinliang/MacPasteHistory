@@ -7,7 +7,12 @@ struct SourceApplication {
 }
 
 protocol SourceApplicationProviding {
+    var lastExternalApplication: SourceApplication? { get }
     func currentSourceApplication() -> SourceApplication
+}
+
+extension SourceApplicationProviding {
+    var lastExternalApplication: SourceApplication? { nil }
 }
 
 final class SourceApplicationProvider: SourceApplicationProviding {
@@ -31,10 +36,15 @@ final class SourceApplicationProvider: SourceApplicationProviding {
 
     func currentSourceApplication() -> SourceApplication {
         let snapshot = applicationSnapshot()
-        if let bundleID = ApplicationRule.normalizedBundleIdentifier(snapshot.bundleID),
-           bundleID != ownBundleIdentifier {
-            lastExternalApplication = SourceApplication(name: snapshot.name, bundleID: bundleID)
-        }
+        rememberExternalApplication(snapshot)
         return snapshot
+    }
+
+    func rememberExternalApplication(_ application: SourceApplication) {
+        guard let bundleID = ApplicationRule.normalizedBundleIdentifier(application.bundleID),
+              bundleID != ownBundleIdentifier else {
+            return
+        }
+        lastExternalApplication = SourceApplication(name: application.name, bundleID: bundleID)
     }
 }

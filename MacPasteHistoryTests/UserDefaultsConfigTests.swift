@@ -89,6 +89,25 @@ final class UserDefaultsConfigTests: XCTestCase {
         XCTAssertEqual(rule.updatedAt, createdAt)
     }
 
+    func testApplicationRuleDecoding_shouldNormalizePersistedIdentity() throws {
+        let json = """
+        {
+          "bundleID": "  COM.Example.Editor  ",
+          "displayName": "  Editor  ",
+          "action": "dontRecord",
+          "isEnabled": true,
+          "createdAt": 1700000000,
+          "updatedAt": 1700000010
+        }
+        """
+
+        let rule = try JSONDecoder().decode(ApplicationRule.self, from: Data(json.utf8))
+
+        XCTAssertEqual(rule.bundleID, "com.example.editor")
+        XCTAssertEqual(rule.displayName, "Editor")
+        XCTAssertEqual(rule.action, .dontRecord)
+    }
+
     func testApplicationRules_shouldPersistVersionedEnvelopeAndDeduplicateNormalizedIdentity() throws {
         var config = UserDefaultsConfig(defaults: defaults)
         let first = try ApplicationRule(
@@ -111,6 +130,39 @@ final class UserDefaultsConfigTests: XCTestCase {
         let envelope = try JSONDecoder().decode(ApplicationRulesEnvelope.self, from: data)
         XCTAssertEqual(envelope.version, 1)
         XCTAssertEqual(envelope.rules, [first])
+    }
+
+    func testApplicationRules_whenEnvelopeContainsInvalidEntry_shouldRetainValidNormalizedRules() {
+        let json = """
+        {
+          "version": 1,
+          "rules": [
+            {
+              "bundleID": " COM.Example.Editor ",
+              "displayName": "Editor",
+              "action": "record",
+              "isEnabled": true,
+              "createdAt": 1700000000,
+              "updatedAt": 1700000010
+            },
+            {
+              "bundleID": "not-valid",
+              "displayName": "Invalid",
+              "action": "dontRecord",
+              "isEnabled": true,
+              "createdAt": 1700000000,
+              "updatedAt": 1700000010
+            }
+          ]
+        }
+        """
+        defaults.set(json, forKey: UserDefaultsConfig.Key.applicationRules.rawValue)
+
+        let rules = UserDefaultsConfig(defaults: defaults).applicationRules
+
+        XCTAssertEqual(rules.count, 1)
+        XCTAssertEqual(rules.first?.bundleID, "com.example.editor")
+        XCTAssertEqual(rules.first?.action, .record)
     }
 
     func testApplicationRules_whenLegacyEntriesExist_shouldMigrateLosslesslyAndIdempotently() throws {
@@ -164,6 +216,33 @@ final class UserDefaultsConfigTests: XCTestCase {
         let migrated = UserDefaultsConfig(defaults: defaults).applicationRules
 
         XCTAssertEqual(migrated, [edited])
+    }
+
+    func testApplicationRules_whenPersistedIdentityIsNotCanonical_shouldNormalizeBeforeMatching() throws {
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let rawJSON = """
+        {"version":1,"rules":[{"bundleID":" COM.Example.Editor ","displayName":"Editor","action":"dontRecord","isEnabled":true,"createdAt":\(timestamp.timeIntervalSinceReferenceDate),"updatedAt":\(timestamp.timeIntervalSinceReferenceDate)}]}
+        """
+        defaults.set(rawJSON, forKey: UserDefaultsConfig.Key.applicationRules.rawValue)
+
+        let rule = try XCTUnwrap(UserDefaultsConfig(defaults: defaults).applicationRules.first)
+
+        XCTAssertEqual(rule.bundleID, "com.example.editor")
+        XCTAssertEqual(PrivacyService(config: UserDefaultsConfig(defaults: defaults)).applicationAction(for: "COM.EXAMPLE.EDITOR"), .dontRecord)
+    }
+
+    func testApplicationRules_whenMigratedRuleIsDeleted_shouldNotRestoreItFromLegacyOnRestart() {
+        var config = UserDefaultsConfig(defaults: defaults)
+        config.blockedApps = [
+            BlockedAppEntry(bundleID: "com.example.legacy", displayName: "Legacy")
+        ]
+        XCTAssertEqual(config.applicationRules.map(\.bundleID), ["com.example.legacy"])
+
+        config.applicationRules = []
+
+        XCTAssertTrue(UserDefaultsConfig(defaults: defaults).applicationRules.isEmpty)
+        XCTAssertFalse(PrivacyService(config: UserDefaultsConfig(defaults: defaults)).isAppBlocked(bundleID: "com.example.legacy"))
+        XCTAssertFalse(config.blockedApps.isEmpty, "The legacy key remains available for malformed-data fail-safe and downgrade")
     }
 
     func testApplicationRules_whenEnvelopeIsMalformed_shouldRetainLegacyDenyWithoutOverwritingCorruption() {

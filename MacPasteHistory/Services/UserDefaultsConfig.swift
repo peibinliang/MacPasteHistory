@@ -199,11 +199,7 @@ struct UserDefaultsConfig {
                       envelope.version == ApplicationRulesEnvelope.currentVersion else {
                     return legacyRules(includeDisabled: false)
                 }
-                let merged = mergeLegacyRules(into: envelope.rules)
-                if merged != envelope.rules {
-                    persistApplicationRules(merged)
-                }
-                return merged
+                return Self.deduplicatedRules(envelope.rules)
             }
 
             let migrated = legacyRules(includeDisabled: true)
@@ -286,15 +282,6 @@ struct UserDefaultsConfig {
                 updatedAt: entry.updatedAt
             )
         }
-    }
-
-    private func mergeLegacyRules(into rules: [ApplicationRule]) -> [ApplicationRule] {
-        var result = Self.deduplicatedRules(rules)
-        var identities = Set(result.map(\.bundleID))
-        for rule in legacyRules(includeDisabled: true) where identities.insert(rule.bundleID).inserted {
-            result.append(rule)
-        }
-        return result
     }
 
     private func persistApplicationRules(_ rules: [ApplicationRule]) {

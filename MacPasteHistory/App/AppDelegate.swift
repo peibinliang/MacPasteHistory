@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shortcutCancellable: AnyCancellable?
     private var workspaceActivationCancellable: AnyCancellable?
     private var lastExternalApplication: NSRunningApplication?
+    private let sourceApplicationProvider = SourceApplicationProvider()
     private let appPreferencesService = AppPreferencesService()
     private let appearanceService = AppearanceService()
     private let accessibilityPermissionService: AccessibilityPermissionService
@@ -154,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         lastExternalApplication = application
+        sourceApplicationProvider.rememberExternalApplication(SourceApplication(
+            name: application?.localizedName,
+            bundleID: application?.bundleIdentifier
+        ))
     }
 
     private func handleClearAllData() {
@@ -227,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             clipboardMonitor = ClipboardMonitor(
                 repository: repository,
                 imageStorageService: imageStorageService,
+                sourceApplicationProvider: sourceApplicationProvider,
                 restorationState: restorationState
             )
             searchCoordinator = SearchCoordinator(
@@ -345,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageManager: LanguageManager(defaults: config.backingDefaults),
             appearanceService: AppearanceService(config: config),
             shortcutService: makeSettingsShortcutService(config: config),
+            sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: LocalFileAICredentialStore(),
             aiTokenUsageRepository: aiTokenUsageRepository

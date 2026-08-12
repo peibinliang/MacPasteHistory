@@ -44,6 +44,27 @@ struct ApplicationRule: Codable, Equatable, Identifiable, Sendable {
         guard BlockedAppEntry.isValidBundleID(normalized) else { return nil }
         return normalized
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case bundleID
+        case displayName
+        case action
+        case isEnabled
+        case createdAt
+        case updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            bundleID: container.decode(String.self, forKey: .bundleID),
+            displayName: container.decode(String.self, forKey: .displayName),
+            action: container.decode(ApplicationRuleAction.self, forKey: .action),
+            isEnabled: container.decode(Bool.self, forKey: .isEnabled),
+            createdAt: container.decode(Date.self, forKey: .createdAt),
+            updatedAt: container.decode(Date.self, forKey: .updatedAt)
+        )
+    }
 }
 
 struct ApplicationRulesEnvelope: Codable, Equatable, Sendable {
@@ -55,5 +76,25 @@ struct ApplicationRulesEnvelope: Codable, Equatable, Sendable {
     init(version: Int = currentVersion, rules: [ApplicationRule]) {
         self.version = version
         self.rules = rules
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case rules
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        let decodedRules = try container.decode([DecodableApplicationRule].self, forKey: .rules)
+        rules = decodedRules.compactMap(\.rule)
+    }
+}
+
+private struct DecodableApplicationRule: Decodable {
+    let rule: ApplicationRule?
+
+    init(from decoder: Decoder) throws {
+        rule = try? ApplicationRule(from: decoder)
     }
 }

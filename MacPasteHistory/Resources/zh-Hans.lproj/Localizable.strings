@@ -135,6 +135,16 @@
 "App name" = "应用名称";
 "Add" = "添加";
 "Block Current App" = "加入当前应用";
+"Application Rules" = "应用规则";
+"The app uses the foreground application observed when the clipboard changes. Attribution is best-effort because macOS does not identify the pasteboard source." = "应用会使用剪贴板变化时观察到的前台应用。由于 macOS 不提供剪贴板来源，应用归属仅为尽力判断。";
+"Action" = "操作";
+"Record" = "记录";
+"Don't Record" = "不记录";
+"Add Rule" = "添加规则";
+"Save Rule" = "保存规则";
+"Use Last External App" = "使用最近的外部应用";
+"No application rules" = "暂无应用规则";
+"Edit" = "编辑";
 "No blocked apps" = "暂无应用黑名单";
 "Remove" = "移除";
 "Keyboard Shortcut" = "键盘快捷键";

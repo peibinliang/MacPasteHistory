@@ -24,6 +24,12 @@ final class SettingsViewModel: ObservableObject {
     @Published var blockedAppBundleID = ""
     @Published var blockedAppDisplayName = ""
     @Published var blockedAppErrorMessage: String?
+    @Published var applicationRules: [ApplicationRule] = []
+    @Published var applicationRuleBundleID = ""
+    @Published var applicationRuleDisplayName = ""
+    @Published var applicationRuleAction: ApplicationRuleAction = .dontRecord
+    @Published var applicationRuleErrorMessage: String?
+    @Published private(set) var editingApplicationRuleID: String?
     @Published var shortcutConfiguration: ShortcutConfiguration
     @Published var shortcutMessage: String?
     @Published var automaticPasteEnabled = DefaultSettings.automaticPasteEnabled
@@ -101,6 +107,7 @@ final class SettingsViewModel: ObservableObject {
         totalStorageCap = config.totalStorageCapInBytes / (1024 * 1024)
         recordingPaused = config.recordingPaused
         blockedApps = config.blockedApps
+        applicationRules = config.applicationRules
         shortcutConfiguration = config.shortcutConfiguration
         selectedAppearance = config.appAppearance
         automaticPasteEnabled = config.automaticPasteEnabled
@@ -285,6 +292,93 @@ final class SettingsViewModel: ObservableObject {
         blockedApps = entries
     }
 
+    func addApplicationRuleFromFields() {
+        if let editingApplicationRuleID,
+           let rule = applicationRules.first(where: { $0.bundleID == editingApplicationRuleID }) {
+            updateApplicationRule(
+                rule,
+                bundleID: applicationRuleBundleID,
+                displayName: applicationRuleDisplayName,
+                action: applicationRuleAction
+            )
+            if applicationRuleErrorMessage == nil {
+                clearApplicationRuleEditor()
+            }
+            return
+        }
+        addApplicationRule(
+            bundleID: applicationRuleBundleID,
+            displayName: applicationRuleDisplayName,
+            action: applicationRuleAction
+        )
+    }
+
+    func beginEditingApplicationRule(_ rule: ApplicationRule) {
+        editingApplicationRuleID = rule.bundleID
+        applicationRuleBundleID = rule.bundleID
+        applicationRuleDisplayName = rule.displayName
+        applicationRuleAction = rule.action
+        applicationRuleErrorMessage = nil
+    }
+
+    func addLastExternalApplicationToRules() {
+        guard let source = sourceApplicationProvider.lastExternalApplication,
+              let bundleID = source.bundleID else {
+            applicationRuleErrorMessage = L10n.string("Unable to detect the current app.")
+            return
+        }
+        addApplicationRule(
+            bundleID: bundleID,
+            displayName: source.name ?? bundleID,
+            action: applicationRuleAction
+        )
+    }
+
+    func updateApplicationRule(
+        _ rule: ApplicationRule,
+        bundleID: String,
+        displayName: String,
+        action: ApplicationRuleAction
+    ) {
+        guard let index = applicationRules.firstIndex(where: { $0.bundleID == rule.bundleID }) else {
+            return
+        }
+        do {
+            let updated = try ApplicationRule(
+                bundleID: bundleID,
+                displayName: displayName,
+                action: action,
+                isEnabled: rule.isEnabled,
+                createdAt: rule.createdAt,
+                updatedAt: Date()
+            )
+            guard applicationRules.contains(where: {
+                $0.bundleID == updated.bundleID && $0.bundleID != rule.bundleID
+            }) == false else {
+                applicationRuleErrorMessage = L10n.string("Enter a valid bundle identifier, for example com.apple.Safari.")
+                return
+            }
+            applicationRules[index] = updated
+            persistApplicationRules()
+        } catch {
+            applicationRuleErrorMessage = L10n.string("Enter a valid bundle identifier, for example com.apple.Safari.")
+        }
+    }
+
+    func setApplicationRuleEnabled(_ rule: ApplicationRule, isEnabled: Bool) {
+        guard let index = applicationRules.firstIndex(where: { $0.bundleID == rule.bundleID }) else {
+            return
+        }
+        applicationRules[index].isEnabled = isEnabled
+        applicationRules[index].updatedAt = Date()
+        persistApplicationRules()
+    }
+
+    func removeApplicationRule(_ rule: ApplicationRule) {
+        applicationRules.removeAll { $0.bundleID == rule.bundleID }
+        persistApplicationRules()
+    }
+
     func updateShortcut(_ shortcut: ShortcutConfiguration) {
         let state = shortcutService.register(configuration: shortcut)
         shortcutConfiguration = config.shortcutConfiguration
@@ -324,6 +418,44 @@ final class SettingsViewModel: ObservableObject {
         blockedAppBundleID = ""
         blockedAppDisplayName = ""
         blockedAppErrorMessage = nil
+    }
+
+    private func addApplicationRule(
+        bundleID: String,
+        displayName: String,
+        action: ApplicationRuleAction
+    ) {
+        do {
+            let rule = try ApplicationRule(
+                bundleID: bundleID,
+                displayName: displayName.isEmpty ? bundleID : displayName,
+                action: action
+            )
+            guard applicationRules.contains(where: { $0.bundleID == rule.bundleID }) == false else {
+                applicationRuleErrorMessage = L10n.string("Enter a valid bundle identifier, for example com.apple.Safari.")
+                return
+            }
+            applicationRules.append(rule)
+            persistApplicationRules()
+            clearApplicationRuleEditor()
+        } catch {
+            applicationRuleErrorMessage = L10n.string("Enter a valid bundle identifier, for example com.apple.Safari.")
+        }
+    }
+
+    private func persistApplicationRules() {
+        applicationRules.sort {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
+        config.applicationRules = applicationRules
+        applicationRules = config.applicationRules
+        applicationRuleErrorMessage = nil
+    }
+
+    private func clearApplicationRuleEditor() {
+        editingApplicationRuleID = nil
+        applicationRuleBundleID = ""
+        applicationRuleDisplayName = ""
     }
 
     func refreshAutomaticPastePermissionState() {
