@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: NSWindowController?
     private var settingsWindowController: NSWindowController?
     private var clipboardHistoryRepository: ClipboardHistoryRepository?
+    private var historyTagRepository: HistoryTagRepository?
+    private var smartCollectionRepository: SmartCollectionRepository?
     private var pinnedSlotRepository: PinnedSlotRepository?
     private var pinnedSlotImageStorage: PinnedSlotImageStorage?
     private var clipboardWriter: ClipboardWriter?
@@ -274,6 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 maxImageSizeInBytesProvider: { UserDefaultsConfig().maxImageSizeInBytes }
             )
             clipboardHistoryRepository = repository
+            historyTagRepository = HistoryTagRepository(database: database)
+            smartCollectionRepository = SmartCollectionRepository(database: database)
             let pinnedRepository = PinnedSlotRepository(database: database)
             let pinnedImageStorage = PinnedSlotImageStorage(
                 rootDirectory: try applicationSupportService.pinnedSlotsURL,
@@ -361,8 +365,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let viewModel = ClipboardHistoryViewModel(
             repository: clipboardHistoryRepository,
             writer: clipboardWriter,
+            tagRepository: historyTagRepository,
             imageStorageService: imageStorageService,
-            searchCoordinator: searchCoordinator
+            searchCoordinator: searchCoordinator,
+            smartCollectionRepository: smartCollectionRepository
         )
         let controller = mainWindowController ?? createHistoryPanelController(
             viewModel: viewModel,
