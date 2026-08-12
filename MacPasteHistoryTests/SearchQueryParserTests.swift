@@ -92,6 +92,17 @@ final class SearchQueryParserTests: XCTestCase {
         }
     }
 
+    func testParse_unterminatedQuotedTagShouldRemainInvalidAndNeverBecomeKeyword() {
+        let parsed = makeParser().parse("tag:\"unterminated")
+
+        XCTAssertTrue(parsed.tags.isEmpty)
+        XCTAssertTrue(parsed.terms.isEmpty)
+        XCTAssertEqual(parsed.issues.map(\.kind), [.unterminatedQuote])
+        guard case .invalid(prefix: "tag", value: _) = parsed.tokens.first?.kind else {
+            return XCTFail("Expected malformed tag token")
+        }
+    }
+
     private func makeParser() -> SearchQueryParser {
         SearchQueryParser(calendar: .utc, now: { self.fixedNow })
     }

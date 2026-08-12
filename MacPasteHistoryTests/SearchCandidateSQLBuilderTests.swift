@@ -71,6 +71,13 @@ final class SearchCandidateSQLBuilderTests: XCTestCase {
         XCTAssertEqual(query.bindings, [.integer(50)])
     }
 
+    func testBuild_unterminatedQuotedTagShouldFailClosed() {
+        let query = SearchCandidateSQLBuilder().build(request: request(input: "tag:\"unterminated"))
+
+        XCTAssertTrue(query.sql.contains("1 = 0"))
+        XCTAssertEqual(query.bindings, [.integer(50)])
+    }
+
     private func request(
         input: String,
         now: Date = Date(timeIntervalSince1970: 1_750_000_000),
