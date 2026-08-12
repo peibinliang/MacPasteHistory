@@ -74,17 +74,21 @@ final class SmartCollectionExecutionViewModelTests: XCTestCase {
 
         viewModel.loadSmartCollections()
         viewModel.openSmartCollection(id: collection.id)
-        await waitUntil { viewModel.items.map(\.id) == [firstResult.id] }
+        await waitUntil { self.viewModel.items.map(\.id) == [firstResult.id] }
 
-        XCTAssertEqual(await coordinator.immediateInputs(), [collection.query])
-        XCTAssertEqual(await coordinator.fullInputs(), [collection.query])
+        let firstImmediateInputs = await coordinator.immediateInputs()
+        let firstFullInputs = await coordinator.fullInputs()
+        XCTAssertEqual(firstImmediateInputs, [collection.query])
+        XCTAssertEqual(firstFullInputs, [collection.query])
 
         await coordinator.setFullResults([refreshedResult], for: collection.query)
         viewModel.refreshActiveSmartCollection()
-        await waitUntil { viewModel.items.map(\.id) == [refreshedResult.id] }
+        await waitUntil { self.viewModel.items.map(\.id) == [refreshedResult.id] }
 
-        XCTAssertEqual(await coordinator.immediateInputs(), [collection.query, collection.query])
-        XCTAssertEqual(await coordinator.fullInputs(), [collection.query, collection.query])
+        let refreshedImmediateInputs = await coordinator.immediateInputs()
+        let refreshedFullInputs = await coordinator.fullInputs()
+        XCTAssertEqual(refreshedImmediateInputs, [collection.query, collection.query])
+        XCTAssertEqual(refreshedFullInputs, [collection.query, collection.query])
     }
 
     func testInvalidPersistedCollectionStates_shouldFailClosedWithoutHistoryLeak() async {
@@ -106,16 +110,18 @@ final class SmartCollectionExecutionViewModelTests: XCTestCase {
         await Task.yield()
         XCTAssertTrue(viewModel.items.isEmpty)
         XCTAssertNotNil(viewModel.smartCollectionErrorMessage)
-        XCTAssertTrue(await coordinator.fullInputs().isEmpty)
+        let inputsAfterMalformed = await coordinator.fullInputs()
+        XCTAssertTrue(inputsAfterMalformed.isEmpty)
 
         viewModel.openSmartCollection(future)
         await Task.yield()
         XCTAssertTrue(viewModel.items.isEmpty)
         XCTAssertNotNil(viewModel.smartCollectionErrorMessage)
-        XCTAssertTrue(await coordinator.fullInputs().isEmpty)
+        let inputsAfterFuture = await coordinator.fullInputs()
+        XCTAssertTrue(inputsAfterFuture.isEmpty)
 
         viewModel.openSmartCollection(valid)
-        await waitUntil { viewModel.smartCollectionErrorMessage == "Provider unavailable" }
+        await waitUntil { self.viewModel.smartCollectionErrorMessage == "Provider unavailable" }
         XCTAssertTrue(viewModel.items.isEmpty)
     }
 
@@ -126,15 +132,15 @@ final class SmartCollectionExecutionViewModelTests: XCTestCase {
         viewModel = makeViewModel(searchCoordinator: SearchCoordinator(provider: provider))
 
         viewModel.openSmartCollection(id: collection.id)
-        await waitUntil { viewModel.items.map(\.id) == [matching.id] }
+        await waitUntil { self.viewModel.items.map(\.id) == [matching.id] }
 
         let newer = try historyRepository.saveText("matching two", sourceApp: "Editor", sourceBundleID: nil)
         viewModel.refreshActiveSmartCollection()
-        await waitUntil { viewModel.items.map(\.id) == [newer.id, matching.id] }
+        await waitUntil { self.viewModel.items.map(\.id) == [newer.id, matching.id] }
 
         try historyRepository.deleteItem(id: newer.id)
         viewModel.refreshActiveSmartCollection()
-        await waitUntil { viewModel.items.map(\.id) == [matching.id] }
+        await waitUntil { self.viewModel.items.map(\.id) == [matching.id] }
     }
 
     private func makeViewModel(searchCoordinator: any SearchCoordinating) -> ClipboardHistoryViewModel {

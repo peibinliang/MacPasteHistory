@@ -18,17 +18,21 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     @Published private(set) var errorMessage: String?
     @Published private(set) var isLoadingMore = false
     @Published private(set) var selectedItemID: Int64?
+    @Published private(set) var smartCollections: [SmartCollection] = []
+    @Published private(set) var smartCollectionErrorMessage: String?
 
     private let repository: ClipboardHistoryRepository
     private let writer: ClipboardWriter
     private let imageStorageService: ImageStorageService?
     private let pageSize: Int
     private let searchCoordinator: (any SearchCoordinating)?
+    private let smartCollectionRepository: SmartCollectionRepository?
     private let listCoordinator: any HistoryListCoordinating
     private let searchLifecycle: any SearchTaskLifecycleManaging
     private let selectionState: any HistorySelectionManaging
     private var historyDidChangeCancellable: AnyCancellable?
     private var currentTagRevision: UInt64 = 0
+    private var activeSmartCollection: SmartCollection?
 
     init(
         repository: ClipboardHistoryRepository,
@@ -36,6 +40,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         imageStorageService: ImageStorageService? = nil,
         pageSize: Int = 50,
         searchCoordinator: (any SearchCoordinating)? = nil,
+        smartCollectionRepository: SmartCollectionRepository? = nil,
         listCoordinator: (any HistoryListCoordinating)? = nil,
         searchLifecycle: (any SearchTaskLifecycleManaging)? = nil,
         selectionState: (any HistorySelectionManaging)? = nil
@@ -45,6 +50,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         self.imageStorageService = imageStorageService
         self.pageSize = pageSize
         self.searchCoordinator = searchCoordinator
+        self.smartCollectionRepository = smartCollectionRepository
         self.listCoordinator = listCoordinator ?? HistoryListCoordinator(provider: repository, pageSize: pageSize)
         self.searchLifecycle = searchLifecycle ?? SearchTaskLifecycle()
         self.selectionState = selectionState ?? HistorySelectionState()
@@ -57,6 +63,8 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
 
     func loadHistory() {
         searchLifecycle.invalidate()
+        activeSmartCollection = nil
+        smartCollectionErrorMessage = nil
         isSearchLoading = false
         do {
             let snapshot = try listCoordinator.load(query: currentQuery(offset: 0))
@@ -70,6 +78,114 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         } catch {
             errorMessage = L10n.string("Failed to load clipboard history.")
         }
+    }
+
+    func loadSmartCollections() {
+        do {
+            smartCollections = try requireSmartCollectionRepository().fetchCollections()
+            smartCollectionErrorMessage = nil
+        } catch {
+            smartCollections = []
+            smartCollectionErrorMessage = smartCollectionFailureMessage(for: error)
+        }
+    }
+
+    @discardableResult
+    func createSmartCollection(name: String, query: String) -> Bool {
+        guard validateSmartCollectionQuery(query) else {
+            return false
+        }
+        do {
+            _ = try requireSmartCollectionRepository().create(name: name, query: query)
+            loadSmartCollections()
+            smartCollectionErrorMessage = nil
+            return true
+        } catch {
+            smartCollectionErrorMessage = smartCollectionFailureMessage(for: error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func editSmartCollection(id: Int64, name: String, query: String) -> Bool {
+        guard validateSmartCollectionQuery(query) else {
+            return false
+        }
+        do {
+            let updated = try requireSmartCollectionRepository().update(id: id, name: name, query: query)
+            loadSmartCollections()
+            if activeSmartCollection?.id == id {
+                activeSmartCollection = updated
+            }
+            smartCollectionErrorMessage = nil
+            return true
+        } catch {
+            smartCollectionErrorMessage = smartCollectionFailureMessage(for: error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func reorderSmartCollections(ids: [Int64]) -> Bool {
+        do {
+            try requireSmartCollectionRepository().reorder(ids: ids)
+            loadSmartCollections()
+            smartCollectionErrorMessage = nil
+            return true
+        } catch {
+            smartCollectionErrorMessage = smartCollectionFailureMessage(for: error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func deleteSmartCollection(id: Int64) -> Bool {
+        do {
+            try requireSmartCollectionRepository().delete(id: id)
+            loadSmartCollections()
+            if activeSmartCollection?.id == id {
+                activeSmartCollection = nil
+                items = []
+            }
+            smartCollectionErrorMessage = nil
+            return true
+        } catch {
+            smartCollectionErrorMessage = smartCollectionFailureMessage(for: error)
+            return false
+        }
+    }
+
+    func openSmartCollection(id: Int64) {
+        do {
+            guard let collection = try requireSmartCollectionRepository().fetchCollection(id: id) else {
+                failClosedSmartCollection(message: L10n.string("Smart Collection no longer exists."))
+                return
+            }
+            openSmartCollection(collection)
+        } catch {
+            failClosedSmartCollection(message: smartCollectionFailureMessage(for: error))
+        }
+    }
+
+    func openSmartCollection(_ collection: SmartCollection) {
+        guard collection.queryVersion == SmartCollection.supportedQueryVersion else {
+            failClosedSmartCollection(message: L10n.string("Smart Collection query format is unsupported."))
+            return
+        }
+        guard validateSmartCollectionQuery(collection.query) else {
+            let message = smartCollectionErrorMessage ?? L10n.string("Smart Collection query must be edited.")
+            failClosedSmartCollection(message: message)
+            return
+        }
+        activeSmartCollection = collection
+        executeSmartCollection(collection)
+    }
+
+    func refreshActiveSmartCollection() {
+        guard let activeSmartCollection else {
+            return
+        }
+        executeSmartCollection(activeSmartCollection)
     }
 
     func search() {
@@ -163,7 +279,11 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     }
 
     func refreshSearch() {
-        updateSearchText(searchText)
+        if activeSmartCollection != nil {
+            refreshActiveSmartCollection()
+        } else {
+            updateSearchText(searchText)
+        }
     }
 
     func dismissSearchSuggestions() {
@@ -446,6 +566,124 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         items = listCoordinator.showRankedResults(results)
     }
 
+    private func executeSmartCollection(_ collection: SmartCollection) {
+        searchLifecycle.invalidate()
+        guard let searchCoordinator else {
+            failClosedSmartCollection(message: L10n.string("Smart Collection search is unavailable."))
+            return
+        }
+
+        let requestID = searchLifecycle.beginRequest()
+        guard let seedItems = smartCollectionSeedItems() else {
+            return
+        }
+        let filters = SearchUIFilters()
+        isSearchLoading = true
+        let task = Task { [weak self] in
+            guard self?.isCurrentSearchRequest(requestID) == true else { return }
+            await searchCoordinator.cancelCurrentSearch()
+            guard self?.isCurrentSearchRequest(requestID) == true else { return }
+            defer {
+                self?.finishSearchRequest(requestID)
+            }
+            let immediate = await searchCoordinator.immediateResults(
+                input: collection.query,
+                loadedItems: seedItems,
+                currentTagRevision: self?.currentTagRevision ?? 0,
+                filters: filters
+            )
+            guard self?.isCurrentSearchRequest(requestID) == true, immediate.isCurrent else { return }
+            if let errorDescription = immediate.errorDescription {
+                self?.failClosedSmartCollection(message: errorDescription)
+                return
+            }
+            self?.showRankedResults(immediate.results.map(\.item))
+
+            let full = await searchCoordinator.search(
+                input: collection.query,
+                loadedItems: seedItems,
+                filters: filters
+            )
+            guard self?.isCurrentSearchRequest(requestID) == true, full.isCurrent else { return }
+            if let errorDescription = full.errorDescription {
+                self?.failClosedSmartCollection(message: errorDescription)
+                return
+            }
+            self?.showRankedResults(full.results.map(\.item))
+            self?.smartCollectionErrorMessage = nil
+            self?.errorMessage = nil
+        }
+        searchLifecycle.retain(task, for: requestID)
+    }
+
+    private func smartCollectionSeedItems() -> [ClipboardHistoryItem]? {
+        do {
+            let snapshot = try listCoordinator.load(query: HistoryQuery(limit: pageSize, offset: 0))
+            sourceOptions = snapshot.sourceOptions
+            currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
+            return snapshot.items
+        } catch {
+            failClosedSmartCollection(message: L10n.string("Failed to load clipboard history."))
+            return nil
+        }
+    }
+
+    private func validateSmartCollectionQuery(_ query: String) -> Bool {
+        do {
+            _ = try UnicodeIdentityNormalizer.collectionQuery(query)
+        } catch {
+            smartCollectionErrorMessage = L10n.string("Smart Collection query must be edited.")
+            return false
+        }
+        let parsedQuery = SearchQueryParser().parse(query)
+        guard parsedQuery.issues.isEmpty else {
+            smartCollectionErrorMessage = L10n.string("Smart Collection query must be edited.")
+            return false
+        }
+        return true
+    }
+
+    private func failClosedSmartCollection(message: String) {
+        searchLifecycle.invalidate()
+        isSearchLoading = false
+        items = []
+        smartCollectionErrorMessage = message
+        errorMessage = message
+    }
+
+    private func requireSmartCollectionRepository() throws -> SmartCollectionRepository {
+        guard let smartCollectionRepository else {
+            throw SmartCollectionExperienceError.repositoryUnavailable
+        }
+        return smartCollectionRepository
+    }
+
+    private func smartCollectionFailureMessage(for error: Error) -> String {
+        if let collectionError = error as? SmartCollectionRepositoryError {
+            return smartCollectionFailureMessage(for: collectionError)
+        }
+        return L10n.string("Smart Collection operation failed. Please try again.")
+    }
+
+    private func smartCollectionFailureMessage(for error: SmartCollectionRepositoryError) -> String {
+        switch error {
+        case .invalidName:
+            return L10n.string("Smart Collection name is invalid.")
+        case .invalidQuery:
+            return L10n.string("Smart Collection query must be edited.")
+        case .duplicateName:
+            return L10n.string("A Smart Collection with the same name already exists.")
+        case .collectionLimitReached:
+            return L10n.string("Smart Collection limit reached.")
+        case .unsupportedQueryVersion:
+            return L10n.string("Smart Collection query format is unsupported.")
+        case .collectionNotFound:
+            return L10n.string("Smart Collection no longer exists.")
+        case .invalidReorder:
+            return L10n.string("Smart Collection order could not be saved.")
+        }
+    }
+
     private func restoreImage(_ item: ClipboardHistoryItem) -> Bool {
         guard let filePath = item.filePath,
               let data = try? Data(contentsOf: URL(fileURLWithPath: filePath)),
@@ -456,4 +694,8 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         errorMessage = nil
         return true
     }
+}
+
+private enum SmartCollectionExperienceError: Error {
+    case repositoryUnavailable
 }
