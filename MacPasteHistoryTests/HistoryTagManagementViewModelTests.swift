@@ -122,6 +122,46 @@ final class HistoryTagManagementViewModelTests: XCTestCase {
         XCTAssertEqual(try historyRepository.historyItem(id: history.id)?.textContent, history.textContent)
     }
 
+    func testRenameSharedTag_shouldPublishHydratedSnapshotsForEveryLinkedHistory() async throws {
+        let first = try historyRepository.saveText("first rename payload", sourceApp: nil, sourceBundleID: nil)
+        let second = try historyRepository.saveText("second rename payload", sourceApp: nil, sourceBundleID: nil)
+        let tag = try tagRepository.createOrReuseTag(named: "Shared before")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: first.id)
+        try tagRepository.attachTag(id: tag.id, toHistoryID: second.id)
+        let mutations = RecordingHistoryTagMutations()
+        let viewModel = makeViewModel(item: first, didMutate: mutations.record)
+        await viewModel.load()
+
+        await viewModel.rename(tag, to: "Shared after")
+
+        let affectedItems = try XCTUnwrap(mutations.items.last)
+        XCTAssertEqual(Set(affectedItems.map(\.id)), Set([first.id, second.id]))
+        XCTAssertEqual(affectedItems.count, 2)
+        for item in affectedItems {
+            XCTAssertEqual(item.tags.map(\.name), ["Shared after"])
+            XCTAssertEqual(item.tags.map(\.normalizedKey), ["shared after"])
+        }
+        XCTAssertEqual(mutations.revisions.last, tagRepository.currentTagRevision)
+    }
+
+    func testDetachSharedTag_shouldPublishOnlyTheCurrentHistorySnapshot() async throws {
+        let first = try historyRepository.saveText("first detach payload", sourceApp: nil, sourceBundleID: nil)
+        let second = try historyRepository.saveText("second detach payload", sourceApp: nil, sourceBundleID: nil)
+        let tag = try tagRepository.createOrReuseTag(named: "Shared detach")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: first.id)
+        try tagRepository.attachTag(id: tag.id, toHistoryID: second.id)
+        let mutations = RecordingHistoryTagMutations()
+        let viewModel = makeViewModel(item: first, didMutate: mutations.record)
+        await viewModel.load()
+
+        await viewModel.detach(tag)
+
+        let affectedItems = try XCTUnwrap(mutations.items.last)
+        XCTAssertEqual(affectedItems.map(\.id), [first.id])
+        XCTAssertTrue(try XCTUnwrap(affectedItems.first).tags.isEmpty)
+        XCTAssertEqual(try tagRepository.fetchTags(forHistoryID: second.id), [tag])
+    }
+
     func testDelete_shouldRequireConfirmationAndCancelShouldLeaveTagAndAssociationUnchanged() async throws {
         let history = try historyRepository.saveText("delete confirmation", sourceApp: nil, sourceBundleID: nil)
         let tag = try tagRepository.createOrReuseTag(named: "Confirm delete")
@@ -156,6 +196,28 @@ final class HistoryTagManagementViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.availableTags.contains(tag))
         XCTAssertEqual(viewModel.feedback, .deleted(tag.id))
         XCTAssertEqual(try historyRepository.historyItem(id: history.id)?.textContent, history.textContent)
+    }
+
+    func testConfirmDeleteSharedTag_shouldPublishHydratedSnapshotsForEveryFormerlyLinkedHistory() async throws {
+        let first = try historyRepository.saveText("first delete payload", sourceApp: nil, sourceBundleID: nil)
+        let second = try historyRepository.saveText("second delete payload", sourceApp: nil, sourceBundleID: nil)
+        let tag = try tagRepository.createOrReuseTag(named: "Shared delete")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: first.id)
+        try tagRepository.attachTag(id: tag.id, toHistoryID: second.id)
+        let mutations = RecordingHistoryTagMutations()
+        let viewModel = makeViewModel(item: first, didMutate: mutations.record)
+        await viewModel.load()
+        viewModel.requestDelete(tag)
+
+        await viewModel.confirmPendingDelete()
+
+        let affectedItems = try XCTUnwrap(mutations.items.last)
+        XCTAssertEqual(Set(affectedItems.map(\.id)), Set([first.id, second.id]))
+        XCTAssertEqual(affectedItems.count, 2)
+        XCTAssertTrue(affectedItems.allSatisfy(\.tags.isEmpty))
+        XCTAssertEqual(mutations.revisions.last, tagRepository.currentTagRevision)
+        XCTAssertEqual(try historyRepository.historyItem(id: first.id)?.textContent, first.textContent)
+        XCTAssertEqual(try historyRepository.historyItem(id: second.id)?.textContent, second.textContent)
     }
 
     func testAttachAtTwentyTagLimit_shouldKeepSnapshotAndExposeLocalizedPayloadFreeFailure() async throws {
