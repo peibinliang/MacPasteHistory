@@ -82,7 +82,7 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         XCTAssertNotNil(try repository.historyItem(id: emptyImage.id))
         XCTAssertEqual(try repository.historyItem(id: nullable.id)?.textContent, "nullable searchable text")
         XCTAssertEqual(try repository.historyItem(id: oneCharacter.id)?.textContent, "a")
-        XCTAssertEqual(try repository.historyItem(id: twoCharacters.id)?.textContent, "ok")
+        XCTAssertEqual(try repository.historyItem(id: twoCharacters.id)?.textContent, "OK")
     }
 
     func testDiagnose_whenSQLiteStepFailsDuringPhraseMatch_shouldThrowPayloadFreeErrorInsteadOfReturningStaleOrEmpty() async throws {

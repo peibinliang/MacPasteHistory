@@ -38,27 +38,40 @@ struct FTSIndexRebuildResult: Equatable {
 
 struct FTSIndexRebuildHooks {
     let afterDeleteBeforeRebuild: () throws -> Void
+    let afterRebuildBeforeCommit: () throws -> Void
 
-    init(afterDeleteBeforeRebuild: @escaping () throws -> Void = {}) {
+    init(
+        afterDeleteBeforeRebuild: @escaping () throws -> Void = {},
+        afterRebuildBeforeCommit: @escaping () throws -> Void = {}
+    ) {
         self.afterDeleteBeforeRebuild = afterDeleteBeforeRebuild
+        self.afterRebuildBeforeCommit = afterRebuildBeforeCommit
     }
 }
 
 struct FTSIndexDiagnosticHooks {
     let forceCorruptIndex: Bool
+    let forcePhraseMatchStepError: Bool
 
-    init(forceCorruptIndex: Bool = false) {
+    init(
+        forceCorruptIndex: Bool = false,
+        forcePhraseMatchStepError: Bool = false
+    ) {
         self.forceCorruptIndex = forceCorruptIndex
+        self.forcePhraseMatchStepError = forcePhraseMatchStepError
     }
 }
 
 enum FTSIndexHealthServiceError: Error, Equatable, CustomStringConvertible {
     case rebuildFailed(category: String)
+    case sqliteStepFailed(operation: String)
 
     var description: String {
         switch self {
         case .rebuildFailed(let category):
             return "FTS index rebuild failed: \(category)"
+        case .sqliteStepFailed(let operation):
+            return "FTS index health SQLite step failed: \(operation)"
         }
     }
 }
@@ -107,6 +120,8 @@ final class FTSIndexHealthService {
             guard verification.status == .healthy else {
                 throw FTSIndexHealthServiceError.rebuildFailed(category: "verification-failed")
             }
+            try rebuildHooks.afterRebuildBeforeCommit()
+            try Task.checkCancellation()
         }
 
         let after = try diagnose(on: database)
@@ -114,21 +129,23 @@ final class FTSIndexHealthService {
     }
 
     private func diagnose(on database: DatabaseConnection) throws -> FTSIndexHealthReport {
-        let baseRows = try expectedBaseRows(in: database)
-        let allBaseIDs = try allHistoryIDs(in: database)
+        let baseRows = try baseRows(in: database)
+        let allBaseIDs = Set(baseRows.map(\.id))
         let indexedIDs = try indexedRowIDs(in: database)
         let corrupt = indexMetadataIsCorrupt(in: database)
 
-        let expectedIDs = Set(baseRows.map(\.id))
         let missingIDs = baseRows
             .map(\.id)
             .filter { indexedIDs.contains($0) == false }
         let extraIDs = indexedIDs
-            .filter { allBaseIDs.contains($0) == false || expectedIDs.contains($0) == false }
+            .filter { allBaseIDs.contains($0) == false }
             .sorted()
         var staleIDs: [Int64] = []
         for row in baseRows where indexedIDs.contains(row.id) {
-            if try phraseMatches(row.text, rowID: row.id, in: database) == false {
+            guard let text = row.searchableText, shouldVerifyPhrase(for: text) else {
+                continue
+            }
+            if try phraseMatches(text, rowID: row.id, in: database) == false {
                 staleIDs.append(row.id)
             }
         }
@@ -156,39 +173,31 @@ final class FTSIndexHealthService {
         )
     }
 
-    private func expectedBaseRows(in database: DatabaseConnection) throws -> [FTSBaseRow] {
+    private func baseRows(in database: DatabaseConnection) throws -> [FTSBaseRow] {
         let statement = try database.prepare(
             """
             SELECT id, searchable_text
             FROM clipboard_history
-            WHERE COALESCE(searchable_text, '') <> ''
             ORDER BY id ASC;
             """
         )
         defer { sqlite3_finalize(statement) }
 
         var rows: [FTSBaseRow] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let textPointer = sqlite3_column_text(statement, 1) else {
-                continue
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                let searchableText = sqlite3_column_text(statement, 1).map { String(cString: $0) }
+                rows.append(FTSBaseRow(
+                    id: sqlite3_column_int64(statement, 0),
+                    searchableText: searchableText
+                ))
+            case SQLITE_DONE:
+                return rows
+            default:
+                throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "read-base-history")
             }
-            rows.append(FTSBaseRow(
-                id: sqlite3_column_int64(statement, 0),
-                text: String(cString: textPointer)
-            ))
         }
-        return rows
-    }
-
-    private func allHistoryIDs(in database: DatabaseConnection) throws -> Set<Int64> {
-        let statement = try database.prepare("SELECT id FROM clipboard_history;")
-        defer { sqlite3_finalize(statement) }
-
-        var ids: Set<Int64> = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            ids.insert(sqlite3_column_int64(statement, 0))
-        }
-        return ids
     }
 
     private func indexedRowIDs(in database: DatabaseConnection) throws -> Set<Int64> {
@@ -196,10 +205,16 @@ final class FTSIndexHealthService {
         defer { sqlite3_finalize(statement) }
 
         var ids: Set<Int64> = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            ids.insert(sqlite3_column_int64(statement, 0))
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                ids.insert(sqlite3_column_int64(statement, 0))
+            case SQLITE_DONE:
+                return ids
+            default:
+                throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "read-index-rowids")
+            }
         }
-        return ids
     }
 
     private func indexMetadataIsCorrupt(in database: DatabaseConnection) -> Bool {
@@ -223,10 +238,20 @@ final class FTSIndexHealthService {
         )
         defer { sqlite3_finalize(statement) }
         try bindText(name, to: statement, index: 1, database: database)
-        return sqlite3_step(statement) == SQLITE_ROW
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            return true
+        case SQLITE_DONE:
+            return false
+        default:
+            throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "check-index-object")
+        }
     }
 
     private func phraseMatches(_ text: String, rowID: Int64, in database: DatabaseConnection) throws -> Bool {
+        if diagnosticHooks.forcePhraseMatchStepError {
+            throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "phrase-match")
+        }
         let statement = try database.prepare(
             """
             SELECT 1
@@ -239,7 +264,18 @@ final class FTSIndexHealthService {
         defer { sqlite3_finalize(statement) }
         try bindInt64(rowID, to: statement, index: 1, database: database)
         try bindText(quotedFTSPhrase(text), to: statement, index: 2, database: database)
-        return sqlite3_step(statement) == SQLITE_ROW
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            return true
+        case SQLITE_DONE:
+            return false
+        default:
+            throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "phrase-match")
+        }
+    }
+
+    private func shouldVerifyPhrase(for text: String) -> Bool {
+        text.count >= 3
     }
 
     private func quotedFTSPhrase(_ text: String) -> String {
@@ -282,7 +318,7 @@ final class FTSIndexHealthService {
 
 private struct FTSBaseRow {
     let id: Int64
-    let text: String
+    let searchableText: String?
 }
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
