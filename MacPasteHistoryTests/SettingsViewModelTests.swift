@@ -445,8 +445,107 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLoadSettings_whenPinnedSlotShortcutsAreUnset_shouldProjectNineDisabledPreferences() {
+        let shortcutService = PinnedSlotShortcutService(
+            registrationManager: SettingsFakeMultiShortcutRegistrationManager()
+        )
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+
+        viewModel.loadSettings()
+
+        XCTAssertEqual(viewModel.pinnedSlotShortcutPreferences.map(\.number.rawValue), Array(1...9))
+        XCTAssertTrue(viewModel.pinnedSlotShortcutPreferences.allSatisfy { $0.isEnabled == false })
+        XCTAssertTrue(viewModel.pinnedSlotShortcutPreferences.allSatisfy { $0.configuration == nil })
+    }
+
+    @MainActor
+    func testUpdatePinnedSlotShortcut_whenRegistrationSucceeds_shouldPersistConfigurationAndRegisteredState() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let slot = try PinnedSlotNumber(validating: 3)
+        let shortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_3),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcut(number: slot, configuration: shortcut, isEnabled: true)
+
+        let persisted = try XCTUnwrap(
+            UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences.first { $0.number == slot }
+        )
+        XCTAssertEqual(persisted.configuration, shortcut)
+        XCTAssertTrue(persisted.isEnabled)
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[slot], .registered(shortcut))
+        XCTAssertNil(viewModel.pinnedSlotShortcutMessages[slot])
+        XCTAssertEqual(registrar.registeredActions, [.pinnedSlot(slot)])
+    }
+
+    @MainActor
+    func testUpdatePinnedSlotShortcut_whenOneSlotConflicts_shouldExposeOnlyThatSlotErrorAndKeepOthersRegistered() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let first = try PinnedSlotNumber(validating: 1)
+        let second = try PinnedSlotNumber(validating: 2)
+        registrar.statusByAction[.pinnedSlot(second)] = OSStatus(eventHotKeyExistsErr)
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let firstShortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_1),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+        let secondShortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_2),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: true)
+        viewModel.updatePinnedSlotShortcut(number: second, configuration: secondShortcut, isEnabled: true)
+
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[first], .registered(firstShortcut))
+        XCTAssertEqual(
+            viewModel.pinnedSlotShortcutStates[second],
+            .conflict(secondShortcut, OSStatus(eventHotKeyExistsErr))
+        )
+        XCTAssertNil(viewModel.pinnedSlotShortcutMessages[first])
+        let conflictMessage = try XCTUnwrap(viewModel.pinnedSlotShortcutMessages[second])
+        XCTAssertFalse(conflictMessage.isEmpty)
+        XCTAssertEqual(conflictMessage, L10n.string("pinned.shortcut.conflict"))
+        XCTAssertFalse(conflictMessage.contains("clipboard"))
+        XCTAssertTrue(registrar.activeActions.contains(.pinnedSlot(first)))
+        XCTAssertFalse(registrar.activeActions.contains(.pinnedSlot(second)))
+    }
+
+    @MainActor
+    func testDisablePinnedSlotShortcut_shouldPersistDisabledAndUnregisterOnlyThatSlot() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let first = try PinnedSlotNumber(validating: 1)
+        let second = try PinnedSlotNumber(validating: 2)
+        let firstShortcut = ShortcutConfiguration(keyCode: UInt32(kVK_ANSI_1), modifiers: UInt32(cmdKey))
+        let secondShortcut = ShortcutConfiguration(keyCode: UInt32(kVK_ANSI_2), modifiers: UInt32(cmdKey))
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: true)
+        viewModel.updatePinnedSlotShortcut(number: second, configuration: secondShortcut, isEnabled: true)
+
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: false)
+
+        let reloaded = UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences
+        XCTAssertEqual(reloaded.first { $0.number == first }?.configuration, firstShortcut)
+        XCTAssertEqual(reloaded.first { $0.number == first }?.isEnabled, false)
+        XCTAssertEqual(reloaded.first { $0.number == second }?.isEnabled, true)
+        XCTAssertEqual(registrar.unregisteredActions.last, .pinnedSlot(first))
+        XCTAssertFalse(registrar.activeActions.contains(.pinnedSlot(first)))
+        XCTAssertTrue(registrar.activeActions.contains(.pinnedSlot(second)))
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[first], .unregistered)
+    }
+
+    @MainActor
     private func makeViewModel(
         shortcutService: ShortcutService? = nil,
+        pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,
         appearanceService: AppearanceService? = nil,
         sourceApplicationProvider: SourceApplicationProviding = SourceApplicationProvider(),
         accessibilityPermissionService: AccessibilityPermissionServing = AccessibilityPermissionService(),
@@ -461,6 +560,7 @@ final class SettingsViewModelTests: XCTestCase {
             appPreferencesService: appPreferencesService,
             appearanceService: appearanceService,
             shortcutService: shortcutService,
+            pinnedSlotShortcutService: pinnedSlotShortcutService,
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: aiCredentialStore,
@@ -546,4 +646,26 @@ private final class SettingsFakeShortcutRegistrationManager: ShortcutRegistratio
     }
 
     func unregister() {}
+}
+
+private final class SettingsFakeMultiShortcutRegistrationManager: MultiShortcutRegistrationManaging {
+    var eventHandler: ((GlobalShortcutAction) -> Void)?
+    var statusByAction: [GlobalShortcutAction: OSStatus] = [:]
+    private(set) var registeredActions: [GlobalShortcutAction] = []
+    private(set) var unregisteredActions: [GlobalShortcutAction] = []
+    private(set) var activeActions: Set<GlobalShortcutAction> = []
+
+    func register(action: GlobalShortcutAction, configuration: ShortcutConfiguration) -> OSStatus {
+        registeredActions.append(action)
+        let status = statusByAction[action] ?? noErr
+        if status == noErr {
+            activeActions.insert(action)
+        }
+        return status
+    }
+
+    func unregister(action: GlobalShortcutAction) {
+        unregisteredActions.append(action)
+        activeActions.remove(action)
+    }
 }
