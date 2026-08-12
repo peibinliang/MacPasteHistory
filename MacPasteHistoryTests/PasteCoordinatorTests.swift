@@ -167,6 +167,47 @@ final class PasteCoordinatorTests: XCTestCase {
         XCTAssertEqual(preparationCount, 0)
     }
 
+    func testCopyTextAndImage_shouldWriteAndRecordReuseWithoutConsultingAutomaticPasteDependencies() {
+        let writer = StubClipboardContentWriter()
+        let usageRecorder = StubPasteUsageRecorder()
+        let coordinator = PasteCoordinator(
+            writer: writer,
+            readinessProvider: ExplodingCopyReadinessProvider(),
+            target: ExplodingCopyPasteTarget(),
+            commandDispatcher: ExplodingCopyCommandDispatcher(),
+            usageRecorder: usageRecorder
+        )
+        let imageData = Data([4, 3, 2, 1])
+
+        let textOutcome = coordinator.copy(PasteRequest(payload: .text("copy text"), historyID: 201))
+        let imageOutcome = coordinator.copy(PasteRequest(payload: .image(imageData), historyID: 202))
+
+        XCTAssertEqual(textOutcome, .clipboardOnly(.automaticPasteDisabled))
+        XCTAssertEqual(imageOutcome, .clipboardOnly(.automaticPasteDisabled))
+        XCTAssertEqual(writer.textWrites, ["copy text"])
+        XCTAssertEqual(writer.imageWrites, [imageData])
+        XCTAssertEqual(usageRecorder.reuseIDs, [201, 202])
+        XCTAssertTrue(usageRecorder.pasteIDs.isEmpty)
+    }
+
+    func testCopy_whenClipboardWriteFails_shouldNotConsultPasteDependenciesOrRecordUsage() {
+        let writer = StubClipboardContentWriter(shouldWrite: false)
+        let usageRecorder = StubPasteUsageRecorder()
+        let coordinator = PasteCoordinator(
+            writer: writer,
+            readinessProvider: ExplodingCopyReadinessProvider(),
+            target: ExplodingCopyPasteTarget(),
+            commandDispatcher: ExplodingCopyCommandDispatcher(),
+            usageRecorder: usageRecorder
+        )
+
+        let outcome = coordinator.copy(PasteRequest(payload: .text("cannot copy"), historyID: 203))
+
+        XCTAssertEqual(outcome, .failed(.clipboardWrite))
+        XCTAssertTrue(usageRecorder.reuseAttempts.isEmpty)
+        XCTAssertTrue(usageRecorder.pasteAttempts.isEmpty)
+    }
+
     func testPasteOutcomeFeedback_shouldShowManualPasteWhenCancellationKeptClipboardAvailable() {
         XCTAssertEqual(PasteOutcomeFeedback.feedback(for: .cancelled(clipboardAvailable: true)), .manualPaste)
         XCTAssertEqual(PasteOutcomeFeedback.feedback(for: .cancelled(clipboardAvailable: false)), .none)
@@ -233,6 +274,13 @@ private struct StubAutomaticPasteReadinessProvider: AutomaticPasteReadinessProvi
     let readiness: AutomaticPasteReadiness
 }
 
+private struct ExplodingCopyReadinessProvider: AutomaticPasteReadinessProviding {
+    var readiness: AutomaticPasteReadiness {
+        XCTFail("Copy must not consult Automatic Paste readiness")
+        return .ready
+    }
+}
+
 private final class StubPasteTarget: PasteTargetActivating {
     private let didActivate: Bool
     private(set) var activationCount = 0
@@ -247,6 +295,13 @@ private final class StubPasteTarget: PasteTargetActivating {
     }
 }
 
+private final class ExplodingCopyPasteTarget: PasteTargetActivating {
+    func activateForPaste() -> Bool {
+        XCTFail("Copy must not activate a paste target")
+        return false
+    }
+}
+
 private final class StubPasteCommandDispatcher: PasteCommandDispatching {
     private let didDispatch: Bool
     private(set) var callCount = 0
@@ -258,6 +313,13 @@ private final class StubPasteCommandDispatcher: PasteCommandDispatching {
     func sendPasteCommand() -> Bool {
         callCount += 1
         return didDispatch
+    }
+}
+
+private final class ExplodingCopyCommandDispatcher: PasteCommandDispatching {
+    func sendPasteCommand() -> Bool {
+        XCTFail("Copy must not dispatch a paste command")
+        return false
     }
 }
 

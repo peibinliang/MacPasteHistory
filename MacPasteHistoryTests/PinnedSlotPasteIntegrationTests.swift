@@ -130,6 +130,70 @@ final class PinnedSlotPasteIntegrationTests: XCTestCase {
         XCTAssertEqual(fixture.dispatcher.callCount, 0)
     }
 
+    func testSlotCopyTextAndImage_shouldRecordExactlyOneReuseEachWithoutPasteUsage() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let repository = PinnedSlotRepository(database: temporary.connection)
+        let textNumber = try PinnedSlotNumber(validating: 1)
+        let imageNumber = try PinnedSlotNumber(validating: 2)
+        _ = try repository.assign(.customText("copy text"), to: textNumber, expecting: .empty)
+        _ = try repository.assign(.customText("image request owner"), to: imageNumber, expecting: .empty)
+        let writer = SlotClipboardWriter(shouldWrite: true)
+        let coordinator = makeCopyCoordinator(
+            writer: writer,
+            usageRecorder: PasteUsageRouter(
+                historyRepository: historyRepository,
+                pinnedSlotRepository: repository
+            )
+        )
+        let imageData = Data([9, 8, 7, 6])
+
+        let textOutcome = coordinator.copy(PasteRequest(
+            payload: .text("copy text"),
+            source: .pinnedSlot(textNumber)
+        ))
+        let imageOutcome = coordinator.copy(PasteRequest(
+            payload: .image(imageData),
+            source: .pinnedSlot(imageNumber)
+        ))
+
+        XCTAssertEqual(textOutcome, .clipboardOnly(.automaticPasteDisabled))
+        XCTAssertEqual(imageOutcome, .clipboardOnly(.automaticPasteDisabled))
+        XCTAssertEqual(writer.textWrites, ["copy text"])
+        XCTAssertEqual(writer.imageWrites, [imageData])
+        XCTAssertEqual(try repository.fetchSlot(textNumber)?.usage.reuseCopyCount, 1)
+        XCTAssertEqual(try repository.fetchSlot(textNumber)?.usage.pasteCount, 0)
+        XCTAssertEqual(try repository.fetchSlot(imageNumber)?.usage.reuseCopyCount, 1)
+        XCTAssertEqual(try repository.fetchSlot(imageNumber)?.usage.pasteCount, 0)
+    }
+
+    func testSlotCopy_whenWriterFails_shouldLeaveBothUsageCountersAtZero() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let repository = PinnedSlotRepository(database: temporary.connection)
+        let number = try PinnedSlotNumber(validating: 3)
+        _ = try repository.assign(.customText("failed copy"), to: number, expecting: .empty)
+        let coordinator = makeCopyCoordinator(
+            writer: SlotClipboardWriter(shouldWrite: false),
+            usageRecorder: PasteUsageRouter(
+                historyRepository: historyRepository,
+                pinnedSlotRepository: repository
+            )
+        )
+
+        let outcome = coordinator.copy(PasteRequest(
+            payload: .text("failed copy"),
+            source: .pinnedSlot(number)
+        ))
+
+        XCTAssertEqual(outcome, .failed(.clipboardWrite))
+        XCTAssertEqual(try repository.fetchSlot(number)?.usage, .zero)
+    }
+
     func testRequestFactory_whenPinnedImageIsMissingOrInvalid_shouldFailBeforeUsageAccounting() throws {
         let temporary = try TemporaryDatabase()
         defer { temporary.remove() }
@@ -344,6 +408,19 @@ final class PinnedSlotPasteIntegrationTests: XCTestCase {
         )
     }
 
+    private func makeCopyCoordinator(
+        writer: SlotClipboardWriter,
+        usageRecorder: any PasteUsageRecording
+    ) -> PasteCoordinator {
+        PasteCoordinator(
+            writer: writer,
+            readinessProvider: ExplodingSlotCopyReadinessProvider(),
+            target: ExplodingSlotCopyTarget(),
+            commandDispatcher: ExplodingSlotCopyDispatcher(),
+            usageRecorder: usageRecorder
+        )
+    }
+
     private func assertFactoryRejects(
         _ factory: PinnedSlotPasteRequestFactory,
         repository: PinnedSlotRepository,
@@ -426,6 +503,14 @@ private struct SlotReadinessProvider: AutomaticPasteReadinessProviding {
 }
 
 @MainActor
+private struct ExplodingSlotCopyReadinessProvider: AutomaticPasteReadinessProviding {
+    var readiness: AutomaticPasteReadiness {
+        XCTFail("Slot copy must not consult Automatic Paste readiness")
+        return .ready
+    }
+}
+
+@MainActor
 private final class SlotPasteTarget: PasteTargetActivating {
     let didActivate: Bool
 
@@ -434,6 +519,14 @@ private final class SlotPasteTarget: PasteTargetActivating {
     }
 
     func activateForPaste() -> Bool { didActivate }
+}
+
+@MainActor
+private final class ExplodingSlotCopyTarget: PasteTargetActivating {
+    func activateForPaste() -> Bool {
+        XCTFail("Slot copy must not activate a paste target")
+        return false
+    }
 }
 
 @MainActor
@@ -448,6 +541,14 @@ private final class SlotPasteDispatcher: PasteCommandDispatching {
     func sendPasteCommand() -> Bool {
         callCount += 1
         return didDispatch
+    }
+}
+
+@MainActor
+private final class ExplodingSlotCopyDispatcher: PasteCommandDispatching {
+    func sendPasteCommand() -> Bool {
+        XCTFail("Slot copy must not dispatch a paste command")
+        return false
     }
 }
 
