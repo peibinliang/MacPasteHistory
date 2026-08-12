@@ -305,6 +305,9 @@ final class SmartCollectionRepository {
         } catch {
             throw SmartCollectionRepositoryError.invalidQuery
         }
+        guard SearchQueryParser().parse(query).issues.isEmpty else {
+            throw SmartCollectionRepositoryError.invalidQuery
+        }
     }
 
     private func stringValue(_ statement: OpaquePointer?, column: Int32) -> String? {
