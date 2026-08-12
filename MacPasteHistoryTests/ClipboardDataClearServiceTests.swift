@@ -10,6 +10,9 @@ final class ClipboardDataClearServiceTests: XCTestCase {
     private var imagesURL: URL!
     private var thumbnailsURL: URL!
     private var imageStorageService: ImageStorageService!
+    private var pinnedRootURL: URL!
+    private var pinnedRepository: PinnedSlotRepository!
+    private var pinnedImageStorage: PinnedSlotImageStorage!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -23,9 +26,21 @@ final class ClipboardDataClearServiceTests: XCTestCase {
         imagesURL = imageRootURL.appendingPathComponent("images", isDirectory: true)
         thumbnailsURL = imageRootURL.appendingPathComponent("thumbnails", isDirectory: true)
         imageStorageService = ImageStorageService(imagesDirectory: imagesURL, thumbnailsDirectory: thumbnailsURL)
+        pinnedRootURL = imageRootURL.appendingPathComponent("PinnedSlots", isDirectory: true)
+        pinnedRepository = PinnedSlotRepository(database: database)
+        pinnedImageStorage = PinnedSlotImageStorage(
+            rootDirectory: pinnedRootURL,
+            sourcePolicy: PinnedSlotImageSourcePolicy(
+                historyImagesDirectory: imagesURL,
+                historyThumbnailsDirectory: thumbnailsURL
+            )
+        )
     }
 
     override func tearDownWithError() throws {
+        pinnedImageStorage = nil
+        pinnedRepository = nil
+        pinnedRootURL = nil
         imageStorageService = nil
         try? FileManager.default.removeItem(at: imageRootURL)
         imageRootURL = nil
@@ -95,10 +110,195 @@ final class ClipboardDataClearServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: thumbnailPath))
     }
 
+    func testClearAllData_shouldDeletePinnedRowsAndAllProvenManagedSlotFiles() throws {
+        let textNumber = try PinnedSlotNumber(validating: 1)
+        _ = try pinnedRepository.assign(.customText("clear pinned text"), to: textNumber, expecting: .empty)
+        let imageNumber = try PinnedSlotNumber(validating: 2)
+        let imageSlot = try assignPinnedImage(from: saveImageRecord(), to: imageNumber)
+        let imageSnapshot = try pinnedImageSnapshot(from: imageSlot)
+        try pinnedImageStorage.prepareDirectories()
+        let stagedResidue = try makeManagedResidue(in: "staging")
+        let assetResidue = try makeManagedResidue(in: "assets")
+        let trashResidue = try makeManagedResidue(in: "trash")
+        let service = makeClearService()
+
+        try service.clearAllData()
+
+        XCTAssertTrue(try pinnedRepository.fetchSlots().allSatisfy { $0.snapshot == nil })
+        for url in [imageSnapshot.fileURL, imageSnapshot.thumbnailURL, stagedResidue, assetResidue, trashResidue] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        }
+        for name in ["assets", "staging", "trash"] {
+            let directory = pinnedRootURL.appendingPathComponent(name, isDirectory: true)
+            if FileManager.default.fileExists(atPath: directory.path) {
+                XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+            }
+        }
+    }
+
+    func testClearAllData_whenPinnedDeletionFails_shouldContinueOtherDeletionAndReturnFailure() throws {
+        let historyItem = try saveImageRecord()
+        let historyFile = try XCTUnwrap(historyItem.filePath)
+        let historyThumbnail = try XCTUnwrap(historyItem.thumbnailPath)
+        let number = try PinnedSlotNumber(validating: 3)
+        _ = try pinnedRepository.assign(
+            .customText("must remain after injected failure"),
+            to: number,
+            expecting: .empty
+        )
+        let service = ClipboardDataClearService(
+            repository: repository,
+            imageStorageService: imageStorageService,
+            aiTokenUsageRepository: nil,
+            pinnedSlotDataDeleter: FailingPinnedSlotDataDeleter()
+        )
+
+        XCTAssertThrowsError(try service.clearAllData()) { error in
+            XCTAssertEqual(error as? FailingPinnedSlotDataDeletionError, .failed)
+        }
+
+        XCTAssertTrue(try repository.fetchHistory(query: HistoryQuery()).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: historyFile))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: historyThumbnail))
+        XCTAssertNotNil(try pinnedRepository.fetchSlot(number))
+    }
+
+    func testClearAllData_whenHistoryDeletionFails_shouldStillClearPinnedRowsAndAssets() throws {
+        let historyItem = try saveImageRecord()
+        let number = try PinnedSlotNumber(validating: 6)
+        let slot = try assignPinnedImage(from: historyItem, to: number)
+        let snapshot = try pinnedImageSnapshot(from: slot)
+        try database.execute(
+            """
+            CREATE TRIGGER reject_history_clear_for_pinned_clear_test
+            BEFORE DELETE ON clipboard_history
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture history clear failure');
+            END;
+            """
+        )
+
+        XCTAssertThrowsError(try makeClearService().clearAllData())
+
+        XCTAssertNotNil(try repository.fetchHistory(query: HistoryQuery()).first { $0.id == historyItem.id })
+        XCTAssertNil(try pinnedRepository.fetchSlot(number))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
+    }
+
+    func testClearAllData_whenManagedDirectoryContainsSymlink_shouldNeverFollowOrDeleteExternalData() throws {
+        _ = try pinnedRepository.assign(
+            .customText("clear row despite unsafe residue"),
+            to: try PinnedSlotNumber(validating: 4),
+            expecting: .empty
+        )
+        try pinnedImageStorage.prepareDirectories()
+        let provenResidue = try makeManagedResidue(in: "assets")
+        let externalDirectory = imageRootURL.appendingPathComponent("external", isDirectory: true)
+        try FileManager.default.createDirectory(at: externalDirectory, withIntermediateDirectories: true)
+        let externalFile = externalDirectory.appendingPathComponent("must-survive")
+        try Data("external".utf8).write(to: externalFile)
+        let symlink = pinnedRootURL
+            .appendingPathComponent("assets", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: externalDirectory)
+
+        XCTAssertThrowsError(try makeClearService().clearAllData())
+
+        XCTAssertTrue(try pinnedRepository.fetchSlots().allSatisfy { $0.snapshot == nil })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: provenResidue.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: symlink.path))
+        XCTAssertEqual(try Data(contentsOf: externalFile), Data("external".utf8))
+    }
+
+    func testHistoryRetentionCleanup_shouldNotDeletePinnedRowsOrSlotOwnedImageAssets() throws {
+        let historyItem = try saveImageRecord()
+        let number = try PinnedSlotNumber(validating: 5)
+        let slot = try assignPinnedImage(from: historyItem, to: number)
+        let snapshot = try pinnedImageSnapshot(from: slot)
+        let originalData = try Data(contentsOf: snapshot.fileURL)
+        try database.execute(
+            """
+            UPDATE clipboard_history
+            SET created_at = datetime('now', '-31 days'),
+                updated_at = datetime('now', '-31 days')
+            WHERE id = \(historyItem.id);
+            """
+        )
+        let suiteName = "PinnedSlotHistoryCleanup-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        DataCleanupService(
+            repository: repository,
+            imageStorageService: imageStorageService,
+            settings: UserDefaultsConfig(defaults: defaults)
+        ).performStartupCleanup()
+
+        XCTAssertFalse(try repository.fetchHistory(query: HistoryQuery()).contains { $0.id == historyItem.id })
+        XCTAssertEqual(try pinnedRepository.fetchSlot(number), slot)
+        XCTAssertEqual(try Data(contentsOf: snapshot.fileURL), originalData)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
+    }
+
     private func saveImageRecord() throws -> ClipboardHistoryItem {
         let candidate = ClipboardImageCandidate(pngData: try makePNGData(), width: 8, height: 8, format: .png)
         let storedImage = try imageStorageService.storeImage(candidate)
         return try repository.saveImage(storedImage, sourceApp: nil, sourceBundleID: nil)
+    }
+
+    private func makeClearService() -> ClipboardDataClearService {
+        ClipboardDataClearService(
+            repository: repository,
+            imageStorageService: imageStorageService,
+            aiTokenUsageRepository: nil,
+            pinnedSlotDataDeleter: PinnedSlotDataClearService(
+                repository: pinnedRepository,
+                imageStorage: pinnedImageStorage
+            )
+        )
+    }
+
+    private func assignPinnedImage(
+        from historyItem: ClipboardHistoryItem,
+        to number: PinnedSlotNumber
+    ) throws -> PinnedSlot {
+        let stored = StoredClipboardImage(
+            fileURL: URL(fileURLWithPath: try XCTUnwrap(historyItem.filePath)),
+            thumbnailURL: URL(fileURLWithPath: try XCTUnwrap(historyItem.thumbnailPath)),
+            contentHash: historyItem.contentHash,
+            fileSize: try XCTUnwrap(historyItem.fileSize),
+            width: try XCTUnwrap(historyItem.imageWidth),
+            height: try XCTUnwrap(historyItem.imageHeight),
+            format: try XCTUnwrap(historyItem.imageFormat)
+        )
+        return try PinnedSlotImageAssignmentService(
+            repository: pinnedRepository,
+            imageStorage: pinnedImageStorage
+        ).assignHistoryImage(
+            stored,
+            sourceHistoryID: historyItem.id,
+            to: number,
+            expecting: .empty
+        )
+    }
+
+    private func pinnedImageSnapshot(from slot: PinnedSlot) throws -> PinnedSlotImageSnapshot {
+        guard case let .image(snapshot)? = slot.snapshot else {
+            throw PinnedSlotClearTestError.missingImageSnapshot
+        }
+        return snapshot
+    }
+
+    private func makeManagedResidue(in directoryName: String) throws -> URL {
+        let directory = pinnedRootURL
+            .appendingPathComponent(directoryName, isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("residue")
+        try Data("managed".utf8).write(to: file)
+        return file
     }
 
     private func makePNGData() throws -> Data {
@@ -121,6 +321,10 @@ private enum TestImageEncodingError: Error {
     case encodingFailed
 }
 
+private enum PinnedSlotClearTestError: Error {
+    case missingImageSnapshot
+}
+
 private struct FailingAITokenUsageDeleter: AITokenUsageDeleting {
     func deleteAll() throws {
         throw FailingAITokenUsageDeletionError.failed
@@ -128,5 +332,15 @@ private struct FailingAITokenUsageDeleter: AITokenUsageDeleting {
 }
 
 private enum FailingAITokenUsageDeletionError: Error {
+    case failed
+}
+
+private struct FailingPinnedSlotDataDeleter: PinnedSlotDataDeleting {
+    func deleteAll() throws {
+        throw FailingPinnedSlotDataDeletionError.failed
+    }
+}
+
+private enum FailingPinnedSlotDataDeletionError: Error {
     case failed
 }
