@@ -594,7 +594,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             )
             guard self?.isCurrentSearchRequest(requestID) == true, immediate.isCurrent else { return }
             if let errorDescription = immediate.errorDescription {
-                self?.failClosedSmartCollection(message: errorDescription)
+                self?.failClosedSmartCollection(message: errorDescription, clearActiveCollection: false)
                 return
             }
             self?.showRankedResults(immediate.results.map(\.item))
@@ -606,7 +606,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             )
             guard self?.isCurrentSearchRequest(requestID) == true, full.isCurrent else { return }
             if let errorDescription = full.errorDescription {
-                self?.failClosedSmartCollection(message: errorDescription)
+                self?.failClosedSmartCollection(message: errorDescription, clearActiveCollection: false)
                 return
             }
             self?.showRankedResults(full.results.map(\.item))
@@ -623,7 +623,10 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
             return snapshot.items
         } catch {
-            failClosedSmartCollection(message: L10n.string("Failed to load clipboard history."))
+            failClosedSmartCollection(
+                message: L10n.string("Failed to load clipboard history."),
+                clearActiveCollection: false
+            )
             return nil
         }
     }
@@ -643,8 +646,11 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         return true
     }
 
-    private func failClosedSmartCollection(message: String) {
+    private func failClosedSmartCollection(message: String, clearActiveCollection: Bool = true) {
         searchLifecycle.invalidate()
+        if clearActiveCollection {
+            activeSmartCollection = nil
+        }
         isSearchLoading = false
         items = []
         smartCollectionErrorMessage = message
