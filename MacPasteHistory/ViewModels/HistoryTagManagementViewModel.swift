@@ -128,8 +128,10 @@ final class HistoryTagManagementViewModel: ObservableObject {
 
     func rename(_ tag: HistoryTag, to name: String) async {
         do {
+            let affectedHistoryIDs = try historyIDsLinked(to: tag.id)
             _ = try tagRepository.renameTag(id: tag.id, to: name)
-            try reloadState(publishMutation: true)
+            try reloadState(publishMutation: false)
+            try publishMutation(forHistoryIDs: affectedHistoryIDs)
             feedback = .renamed(tag.id)
         } catch {
             feedback = .failed(failure(for: error))
@@ -150,8 +152,10 @@ final class HistoryTagManagementViewModel: ObservableObject {
     func confirmPendingDelete() async {
         guard let pendingDeletion else { return }
         do {
+            let affectedHistoryIDs = try historyIDsLinked(to: pendingDeletion.tag.id)
             try tagRepository.deleteTag(id: pendingDeletion.tag.id)
-            try reloadState(publishMutation: true)
+            try reloadState(publishMutation: false)
+            try publishMutation(forHistoryIDs: affectedHistoryIDs)
             self.pendingDeletion = nil
             feedback = .deleted(pendingDeletion.tag.id)
         } catch {
@@ -169,6 +173,21 @@ final class HistoryTagManagementViewModel: ObservableObject {
         if publishMutation {
             didMutate([refreshedItem], tagRepository.currentTagRevision)
         }
+    }
+
+    private func historyIDsLinked(to tagID: Int64) throws -> [Int64] {
+        try historyRepository.fetchHistory(
+            query: HistoryQuery(limit: Int(Int32.max), offset: 0)
+        )
+        .filter { item in item.tags.contains { $0.id == tagID } }
+        .map(\.id)
+    }
+
+    private func publishMutation(forHistoryIDs historyIDs: [Int64]) throws {
+        let affectedItems = try historyIDs.compactMap { historyID in
+            try historyRepository.historyItem(id: historyID)
+        }
+        didMutate(affectedItems, tagRepository.currentTagRevision)
     }
 
     private func failure(for error: Error) -> HistoryTagManagementFailure {

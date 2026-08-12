@@ -388,6 +388,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     viewModel: viewModel,
                     targetApplication: pasteTargetApplication
                 ),
+                historyRepository: clipboardHistoryRepository,
+                tagRepository: historyTagRepository,
                 dismissAction: { [weak window = controller.window] in
                     window?.orderOut(nil)
                 }
@@ -528,6 +530,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 actionViewModel: makeContentActionViewModel(),
                 pinnedViewModel: pinnedViewModel,
                 pasteCoordinator: pasteCoordinator,
+                historyRepository: clipboardHistoryRepository,
+                tagRepository: historyTagRepository,
                 dismissAction: { [weak panel] in
                     panel?.orderOut(nil)
                 }

@@ -41,6 +41,7 @@ struct HistoryRowView: View {
     let restoreAction: () -> Void
     let pasteAction: () -> Void
     let deleteAction: () -> Void
+    let manageTagsAction: () -> Void
     let recommendedActions: [any ContentAction]
     let contentAction: (ContentActionID) -> Void
     let allActionsAction: () -> Void
@@ -63,6 +64,7 @@ struct HistoryRowView: View {
                 } else if item.contentType == .image {
                     Text(presentation.sizeTitle).font(.caption).foregroundStyle(.tertiary)
                 }
+                tagSummary
             }
             if isSelected {
                 Label(L10n.string("Paste"), systemImage: "arrow.turn.down.left").font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor).labelStyle(.titleAndIcon).padding(.horizontal, 10).accessibilityHidden(true)
@@ -72,6 +74,10 @@ struct HistoryRowView: View {
             Menu {
                 Button(action: detailAction) { Label(L10n.string("Details"), systemImage: "info.circle") }
                 Button(action: restoreAction) { Label(L10n.string("Restore"), systemImage: "doc.on.clipboard") }
+                Button(action: manageTagsAction) {
+                    Label(L10n.string("Manage Tags"), systemImage: "tag")
+                }
+                .accessibilityLabel(L10n.string("Manage Tags"))
                 Menu(L10n.string("Pin to Slot")) {
                     ForEach(1...9, id: \.self) { rawValue in
                         Button(String(format: L10n.string("Slot %lld"), rawValue)) {
@@ -97,6 +103,16 @@ struct HistoryRowView: View {
         .overlay { if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.accentColor.opacity(0.8), lineWidth: 1.5) } }
         .contentShape(Rectangle()).onTapGesture(perform: pasteAction).animation(.easeOut(duration: 0.16), value: isSelected)
         .accessibilityElement(children: .contain).accessibilityLabel("\(presentation.metadataTitle), \(visiblePreviewText)").accessibilityHint(L10n.string("Click to paste into the previous app"))
+    }
+
+    @ViewBuilder private var tagSummary: some View {
+        if item.tags.isEmpty == false {
+            Text(item.tags.map(\.name).joined(separator: ", "))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityLabel(L10n.string("Attached tags"))
+        }
     }
 
     @ViewBuilder private var preview: some View {

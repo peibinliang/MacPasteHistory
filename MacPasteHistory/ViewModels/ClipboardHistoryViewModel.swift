@@ -33,7 +33,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     private let selectionState: any HistorySelectionManaging
     private var historyDidChangeCancellable: AnyCancellable?
     private var currentTagRevision: UInt64 = 0
-    private var activeSmartCollection: SmartCollection?
+    @Published private(set) var activeSmartCollection: SmartCollection?
 
     init(
         repository: ClipboardHistoryRepository,
@@ -119,6 +119,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             loadSmartCollections()
             if activeSmartCollection?.id == id {
                 activeSmartCollection = updated
+                executeSmartCollection(updated)
             }
             smartCollectionErrorMessage = nil
             return true
@@ -144,11 +145,11 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     @discardableResult
     func deleteSmartCollection(id: Int64) -> Bool {
         do {
+            let deletingActiveCollection = activeSmartCollection?.id == id
             try requireSmartCollectionRepository().delete(id: id)
             loadSmartCollections()
-            if activeSmartCollection?.id == id {
-                activeSmartCollection = nil
-                items = []
+            if deletingActiveCollection {
+                loadHistory()
             }
             smartCollectionErrorMessage = nil
             return true
@@ -191,11 +192,18 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         executeSmartCollection(activeSmartCollection)
     }
 
+    func clearActiveSmartCollection() {
+        guard activeSmartCollection != nil else { return }
+        loadHistory()
+    }
+
     func search() {
         updateSearchText(searchText)
     }
 
     func updateSearchText(_ text: String) {
+        activeSmartCollection = nil
+        smartCollectionErrorMessage = nil
         let requestID = searchLifecycle.beginRequest()
         searchText = text
         let parsed = SearchQueryParser().parse(text)
