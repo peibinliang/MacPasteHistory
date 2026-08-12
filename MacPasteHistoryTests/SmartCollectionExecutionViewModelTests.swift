@@ -143,6 +143,22 @@ final class SmartCollectionExecutionViewModelTests: XCTestCase {
         await waitUntil { self.viewModel.items.map(\.id) == [matching.id] }
     }
 
+    func testTagMutation_whenCollectionIsActive_shouldReexecuteCollectionQuery() async throws {
+        let collection = try collectionRepository.create(name: "Work", query: "tag:Work")
+        let before = item(id: 31, text: "before tag mutation")
+        let after = item(id: 31, text: "after tag mutation")
+        await coordinator.setFullResults([before], for: collection.query)
+        viewModel.openSmartCollection(id: collection.id)
+        await waitUntil { self.viewModel.items.map(\.id) == [before.id] }
+        await coordinator.setFullResults([], for: collection.query)
+
+        viewModel.applyTagMutation(affectedHistoryItems: [after], revision: 1)
+
+        await waitUntil { self.viewModel.items.isEmpty }
+        let inputs = await coordinator.fullInputs()
+        XCTAssertEqual(inputs, [collection.query, collection.query])
+    }
+
     private func makeViewModel(searchCoordinator: any SearchCoordinating) -> ClipboardHistoryViewModel {
         ClipboardHistoryViewModel(
             repository: historyRepository,
