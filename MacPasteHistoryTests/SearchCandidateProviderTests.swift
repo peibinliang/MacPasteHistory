@@ -87,4 +87,75 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertEqual(imageCandidates.map(\.id), [image.id])
         XCTAssertEqual(jsonCandidates.map(\.id), [image.id])
     }
+
+    func testCandidates_shouldRecallOldestIndexedMatchBeyondFormerFiveHundredWindow() async throws {
+        let oldest = try repository.saveText(
+            "complete recall oldest 0000",
+            sourceApp: "Archive",
+            sourceBundleID: "com.example.archive",
+            capturedAt: Date(timeIntervalSince1970: 1_600_000_000)
+        )
+        for index in 1...600 {
+            _ = try repository.saveText(
+                "complete recall newer \(index)",
+                sourceApp: "Archive",
+                sourceBundleID: "com.example.archive",
+                capturedAt: Date(timeIntervalSince1970: 1_600_000_000 + Double(index))
+            )
+        }
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("complete recall"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 500
+        )
+
+        let candidates = try await SearchCandidateProvider(databaseURL: temporaryDatabase.url)
+            .candidates(for: request)
+
+        XCTAssertEqual(candidates.count, 601)
+        XCTAssertTrue(candidates.contains { $0.id == oldest.id })
+    }
+
+    func testCandidates_shouldIntersectIndexedRecallWithEveryStructuredFilterIncludingTag() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let detection = ContentDetectionResult(type: .json, confidence: 0.9, version: 1, detectedAt: now)
+        let target = try repository.saveText(
+            "indexed intersection needle target",
+            sourceApp: "Terminal",
+            sourceBundleID: "com.apple.Terminal",
+            detection: detection,
+            capturedAt: now.addingTimeInterval(-2 * 86_400)
+        )
+        try repository.setFavorite(true, id: target.id)
+        let wrongApp = try repository.saveText(
+            "indexed intersection needle wrong app",
+            sourceApp: "Notes",
+            sourceBundleID: "com.apple.Notes",
+            detection: detection,
+            capturedAt: now.addingTimeInterval(-2 * 86_400)
+        )
+        try repository.setFavorite(true, id: wrongApp.id)
+        let tagRepository = HistoryTagRepository(database: temporaryDatabase.connection)
+        let tag = try tagRepository.createOrReuseTag(named: "Work")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: target.id)
+        try tagRepository.attachTag(id: tag.id, toHistoryID: wrongApp.id)
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser(now: { now }).parse(
+                "indexed intersection needle type:json app:Terminal fav:true after:30d before:1d tag:Work"
+            ),
+            storageContentType: .text,
+            sourceFilter: HistoryQuery.SourceFilter(appName: "Terminal", bundleID: "com.apple.Terminal"),
+            timeRange: .all,
+            favoritesOnly: true,
+            limit: 500
+        )
+
+        let candidates = try await SearchCandidateProvider(databaseURL: temporaryDatabase.url)
+            .candidates(for: request)
+
+        XCTAssertEqual(candidates.map(\.id), [target.id])
+    }
 }

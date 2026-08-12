@@ -1,0 +1,213 @@
+import SQLite3
+import XCTest
+@testable import MacPasteHistory
+
+final class FTSIndexHealthServiceTests: XCTestCase {
+    private var temporary: TemporaryDatabase!
+    private var database: DatabaseConnection!
+    private var repository: ClipboardHistoryRepository!
+    private var service: FTSIndexHealthService!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        temporary = try TemporaryDatabase()
+        database = temporary.connection
+        try MigrationManager(database: database).migrate()
+        repository = ClipboardHistoryRepository(database: database)
+        service = FTSIndexHealthService(databaseURL: temporary.url)
+    }
+
+    override func tearDownWithError() throws {
+        service = nil
+        repository = nil
+        database = nil
+        temporary.remove()
+        temporary = nil
+        try super.tearDownWithError()
+    }
+
+    func testDiagnose_shouldDetectMissingStaleExtraAndCorruptDerivedStateWithoutPayloadLeak() async throws {
+        let missing = try repository.saveText("secret missing index payload", sourceApp: nil, sourceBundleID: nil)
+        let stale = try repository.saveText("secret stale base payload", sourceApp: nil, sourceBundleID: nil)
+        let healthy = try repository.saveText("healthy searchable payload", sourceApp: nil, sourceBundleID: nil)
+        try removeFTSRow(id: missing.id)
+        try replaceFTSRow(id: stale.id, text: "secret stale obsolete index payload")
+        try insertExtraFTSRow(id: 9_999, text: "secret extra orphan payload")
+        try corruptFTSIntegrityState()
+
+        let report = try await service.diagnose()
+
+        XCTAssertEqual(report.status, .recoverable)
+        XCTAssertEqual(
+            Set(report.issues.map(\.kind)),
+            [.missingRow, .staleRow, .extraRow, .corruptIndex]
+        )
+        XCTAssertEqual(Set(report.issues.flatMap(\.affectedHistoryIDs)), [missing.id, stale.id, 9_999])
+        XCTAssertEqual(report.baseHistoryCount, 3)
+        XCTAssertGreaterThanOrEqual(report.indexRowCount, 2)
+        XCTAssertFalse(report.redactedSummary.contains("secret"))
+        XCTAssertFalse(report.redactedSummary.contains("payload"))
+        XCTAssertEqual(try repository.historyItem(id: healthy.id)?.textContent, "healthy searchable payload")
+    }
+
+    func testRebuild_shouldBeIdempotentAndPreserveBaseHistoryWhileRepairingDerivedState() async throws {
+        let first = try repository.saveText("first rebuild target", sourceApp: nil, sourceBundleID: nil)
+        let second = try repository.saveText("second rebuild target", sourceApp: nil, sourceBundleID: nil)
+        try removeFTSRow(id: first.id)
+        try replaceFTSRow(id: second.id, text: "obsolete second text")
+        let baseBefore = try baseHistorySnapshot()
+
+        let firstRebuild = try await service.rebuild()
+        let secondRebuild = try await service.rebuild()
+
+        XCTAssertEqual(firstRebuild.status, .rebuilt)
+        XCTAssertEqual(secondRebuild.status, .alreadyHealthy)
+        XCTAssertEqual(try baseHistorySnapshot(), baseBefore)
+        XCTAssertEqual(try matchedRowIDs(for: "first"), [first.id])
+        XCTAssertEqual(try matchedRowIDs(for: "second"), [second.id])
+        let healthyReport = try await service.diagnose()
+        XCTAssertEqual(healthyReport.status, .healthy)
+    }
+
+    func testRebuildFailureAndCancellation_shouldRollbackFTSAndKeepBaseHistoryWithPayloadFreeError() async throws {
+        let stable = try repository.saveText("stable secret rebuild payload", sourceApp: nil, sourceBundleID: nil)
+        let ftsBefore = try ftsSnapshot()
+        let baseBefore = try baseHistorySnapshot()
+        let failingService = FTSIndexHealthService(
+            databaseURL: temporary.url,
+            rebuildHooks: FTSIndexRebuildHooks(
+                afterDeleteBeforeRebuild: {
+                    throw FTSIndexHealthServiceError.rebuildFailed(category: "fixture-write-failure")
+                }
+            )
+        )
+
+        do {
+            _ = try await failingService.rebuild()
+            XCTFail("Expected rebuild failure to be reported")
+        } catch {
+            let message = String(describing: error)
+            XCTAssertFalse(message.contains("secret"))
+            XCTAssertFalse(message.contains("payload"))
+        }
+        XCTAssertEqual(try baseHistorySnapshot(), baseBefore)
+        XCTAssertEqual(try ftsSnapshot(), ftsBefore)
+        XCTAssertEqual(try matchedRowIDs(for: "stable"), [stable.id])
+
+        let cancellingService = FTSIndexHealthService(
+            databaseURL: temporary.url,
+            rebuildHooks: FTSIndexRebuildHooks(afterDeleteBeforeRebuild: { throw CancellationError() })
+        )
+
+        await assertThrowsCancellation {
+            _ = try await cancellingService.rebuild()
+        }
+        XCTAssertEqual(try baseHistorySnapshot(), baseBefore)
+        XCTAssertEqual(try ftsSnapshot(), ftsBefore)
+        XCTAssertEqual(try matchedRowIDs(for: "stable"), [stable.id])
+    }
+
+    private func removeFTSRow(id: Int64) throws {
+        try database.execute(
+            """
+            INSERT INTO clipboard_history_fts(clipboard_history_fts, rowid, searchable_text)
+            VALUES('delete', \(id), '');
+            """
+        )
+    }
+
+    private func replaceFTSRow(id: Int64, text: String) throws {
+        try removeFTSRow(id: id)
+        let statement = try database.prepare(
+            "INSERT INTO clipboard_history_fts(rowid, searchable_text) VALUES (?, ?);"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindTestInt64(id, to: statement, index: 1)
+        try bindTestText(text, to: statement, index: 2)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func insertExtraFTSRow(id: Int64, text: String) throws {
+        let statement = try database.prepare(
+            "INSERT INTO clipboard_history_fts(rowid, searchable_text) VALUES (?, ?);"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindTestInt64(id, to: statement, index: 1)
+        try bindTestText(text, to: statement, index: 2)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func corruptFTSIntegrityState() throws {
+        try database.execute("DROP TABLE IF EXISTS clipboard_history_fts_config;")
+    }
+
+    private func matchedRowIDs(for literal: String) throws -> [Int64] {
+        let statement = try database.prepare(
+            "SELECT rowid FROM clipboard_history_fts WHERE searchable_text MATCH ? ORDER BY rowid ASC;"
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindTestText("\"\(literal)\"", to: statement, index: 1)
+        var ids: [Int64] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            ids.append(sqlite3_column_int64(statement, 0))
+        }
+        return ids
+    }
+
+    private func baseHistorySnapshot() throws -> [String] {
+        let statement = try database.prepare(
+            "SELECT CAST(id AS TEXT) || ':' || COALESCE(searchable_text, '<NULL>') FROM clipboard_history ORDER BY id ASC;"
+        )
+        defer { sqlite3_finalize(statement) }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append(String(cString: sqlite3_column_text(statement, 0)))
+        }
+        return rows
+    }
+
+    private func ftsSnapshot() throws -> [String] {
+        let statement = try database.prepare(
+            "SELECT CAST(rowid AS TEXT) || ':' || COALESCE(searchable_text, '<NULL>') FROM clipboard_history_fts ORDER BY rowid ASC;"
+        )
+        defer { sqlite3_finalize(statement) }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append(String(cString: sqlite3_column_text(statement, 0)))
+        }
+        return rows
+    }
+}
+
+private func bindTestText(_ value: String, to statement: OpaquePointer?, index: Int32) throws {
+    guard sqlite3_bind_text(statement, index, value, -1, SQLITE_TRANSIENT) == SQLITE_OK else {
+        throw DatabaseError.bindFailed("Failed to bind test text")
+    }
+}
+
+private func bindTestInt64(_ value: Int64, to statement: OpaquePointer?, index: Int32) throws {
+    guard sqlite3_bind_int64(statement, index, value) == SQLITE_OK else {
+        throw DatabaseError.bindFailed("Failed to bind test integer")
+    }
+}
+
+private func assertThrowsCancellation(
+    _ operation: () async throws -> Void,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) async {
+    do {
+        try await operation()
+        XCTFail("Expected CancellationError", file: file, line: line)
+    } catch is CancellationError {
+        return
+    } catch {
+        XCTFail("Expected CancellationError, got \(error)", file: file, line: line)
+    }
+}
+
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
