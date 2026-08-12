@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00262F7836BD920E39DE8FA4 /* PinnedSlotImageReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D8504812311001F24A6F156 /* PinnedSlotImageReconciliationTests.swift */; };
 		011094ABAC4009D12620CCA2 /* ClipboardHistoryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58DF15ADF1FC329CEEF688B7 /* ClipboardHistoryRepository.swift */; };
 		01C7F6957DC3CEC8BBD507D1 /* AccessibilityPermissionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8B7DF2950D64834EB69656 /* AccessibilityPermissionService.swift */; };
 		02603FDB9BBF03E5353FCCE6 /* AITextPolishingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BCD4935E53622E37DDD2035 /* AITextPolishingTests.swift */; };
@@ -249,6 +250,7 @@
 		0A9D73AC1F891D106A23CC61 /* UpdateServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateServiceTests.swift; sourceTree = "<group>"; };
 		0CE48E59FEF9C13008A8ECB0 /* HistoryDisplayFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryDisplayFormatter.swift; sourceTree = "<group>"; };
 		0CE7DB1CE989BD59355EF2DD /* ContentActionKeyboardPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentActionKeyboardPolicyTests.swift; sourceTree = "<group>"; };
+		0D8504812311001F24A6F156 /* PinnedSlotImageReconciliationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedSlotImageReconciliationTests.swift; sourceTree = "<group>"; };
 		0DA500F480D55C192BB3B9D6 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearance.swift; sourceTree = "<group>"; };
 		0E1070E8E8CDA4CBF8F4436D /* CaptureEventAggregationPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureEventAggregationPreferences.swift; sourceTree = "<group>"; };
 		0EA53E1BC5E318E294587637 /* AITextTranslationAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITextTranslationAction.swift; sourceTree = "<group>"; };
@@ -559,6 +561,7 @@
 				9A884DA48CF5CDE6783BE613 /* OCRViewModelTests.swift */,
 				1020A653220EFFBC5ACAA2E3 /* PasteCommandServiceTests.swift */,
 				E678B379A6D90DB05C44C829 /* PasteCoordinatorTests.swift */,
+				0D8504812311001F24A6F156 /* PinnedSlotImageReconciliationTests.swift */,
 				9C30FD51EBF091655480CA20 /* PinnedSlotImageStorageTests.swift */,
 				BC5AECCBE1C1CBC1FD1AC29E /* PinnedSlotRepositoryTests.swift */,
 				461FA6D3E05765C2526F8B0A /* PrivacyServiceTests.swift */,
@@ -1073,6 +1076,7 @@
 				9F00CA91B26DA0D2931558A9 /* OCRViewModelTests.swift in Sources */,
 				C31DD94AC6018F6598D13BDD /* PasteCommandServiceTests.swift in Sources */,
 				AEE4FA86BDE86F8AA616D901 /* PasteCoordinatorTests.swift in Sources */,
+				00262F7836BD920E39DE8FA4 /* PinnedSlotImageReconciliationTests.swift in Sources */,
 				531CB47C99C19F96D472D5C5 /* PinnedSlotImageStorageTests.swift in Sources */,
 				5936323581323BDE6281A76B /* PinnedSlotRepositoryTests.swift in Sources */,
 				DC928B5E52138B96A325BF61 /* PrivacyServiceTests.swift in Sources */,
