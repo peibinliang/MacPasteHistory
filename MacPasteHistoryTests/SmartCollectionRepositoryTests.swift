@@ -11,7 +11,7 @@ final class SmartCollectionRepositoryTests: XCTestCase {
         temporary = try TemporaryDatabase()
         try MigrationManager(database: temporary.connection).migrate()
         repository = SmartCollectionRepository(database: temporary.connection)
-}
+    }
     override func tearDown() {
         repository = nil
         temporary?.remove()
@@ -267,3 +267,5 @@ final class SmartCollectionRepositoryTests: XCTestCase {
         }
     }
 }
+
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
