@@ -23,6 +23,11 @@ final class MigrationManager {
         try applyMigration(version: 3, name: "enhanced_search_content_actions", sql: Self.enhancedHistorySQL)
         try applyMigration(version: 4, name: "create_ai_token_usage", sql: Self.createAITokenUsageSQL)
         try applyMigration(version: 5, name: "create_pinned_slots", sql: Self.createPinnedSlotsSQL)
+        try applyMigration(
+            version: 6,
+            name: "create_tags_and_smart_collections",
+            sql: Self.createTagsAndSmartCollectionsSQL
+        )
     }
 
     private func applyMigration(version: Int, name: String, sql: String) throws {
@@ -220,6 +225,44 @@ final class MigrationManager {
         last_pasted_at DATETIME,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    """
+
+    private static let createTagsAndSmartCollectionsSQL = """
+    CREATE TABLE tags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        normalized_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK(length(name) > 0),
+        CHECK(length(normalized_key) > 0)
+    );
+
+    CREATE TABLE history_tags (
+        history_id INTEGER NOT NULL REFERENCES clipboard_history(id) ON DELETE CASCADE,
+        tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (history_id, tag_id)
+    );
+
+    CREATE INDEX idx_history_tags_tag_history
+    ON history_tags(tag_id, history_id);
+
+    CREATE TABLE smart_collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        normalized_name_key TEXT NOT NULL UNIQUE,
+        query TEXT NOT NULL,
+        query_version INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK(length(name) > 0),
+        CHECK(length(normalized_name_key) > 0),
+        CHECK(length(query) > 0),
+        CHECK(query_version > 0),
+        CHECK(sort_order >= 0)
     );
     """
 }
