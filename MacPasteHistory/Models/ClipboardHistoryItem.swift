@@ -41,6 +41,7 @@ struct ClipboardHistoryItem: Identifiable, Equatable {
     let derivedAt: Date?
     let derivedSourcePreview: String?
     let derivedSourceHash: String?
+    let tags: [HistoryTag]
 
     init(
         id: Int64,
@@ -82,7 +83,8 @@ struct ClipboardHistoryItem: Identifiable, Equatable {
         derivedActionSummary: String? = nil,
         derivedAt: Date? = nil,
         derivedSourcePreview: String? = nil,
-        derivedSourceHash: String? = nil
+        derivedSourceHash: String? = nil,
+        tags: [HistoryTag] = []
     ) {
         self.id = id
         self.contentType = contentType
@@ -124,6 +126,7 @@ struct ClipboardHistoryItem: Identifiable, Equatable {
         self.derivedAt = derivedAt
         self.derivedSourcePreview = derivedSourcePreview
         self.derivedSourceHash = derivedSourceHash
+        self.tags = tags
     }
 
     var effectiveDetectedType: DetectedContentType {

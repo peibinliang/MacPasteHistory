@@ -55,6 +55,14 @@ actor SearchCoordinator: SearchCoordinating {
         let parsedQuery = parser.parse(input)
         let mergedFilters = merger.merge(parsedQuery: parsedQuery, controls: filters)
         generation += 1
+        if isInvalidTagOnly(parsedQuery) {
+            return SearchResponse(
+                parsedQuery: parsedQuery,
+                results: [],
+                isCurrent: true,
+                errorDescription: "Invalid tag filter"
+            )
+        }
         return SearchResponse(
             parsedQuery: parsedQuery,
             results: ranker.rank(
@@ -141,6 +149,10 @@ actor SearchCoordinator: SearchCoordinating {
         guard sourceMatches(item, filter: filters.sourceFilter) else {
             return false
         }
+        let itemTagKeys = Set(item.tags.map(\.normalizedKey))
+        guard parsedQuery.tags.allSatisfy({ itemTagKeys.contains($0.normalizedKey) }) else {
+            return false
+        }
 
         let capturedAt = item.lastCapturedAt ?? item.createdAt
         if let after = parsedQuery.after, capturedAt < after {
@@ -169,5 +181,20 @@ actor SearchCoordinator: SearchCoordinating {
             return false
         }
         return true
+    }
+
+    private func isInvalidTagOnly(_ query: ParsedSearchQuery) -> Bool {
+        let hasInvalidTag = query.tokens.contains { token in
+            guard case .invalid(prefix: "tag", value: _) = token.kind else { return false }
+            return true
+        }
+        return hasInvalidTag
+            && query.terms.isEmpty
+            && query.tags.isEmpty
+            && query.app == nil
+            && query.type == nil
+            && query.favorite == nil
+            && query.before == nil
+            && query.after == nil
     }
 }

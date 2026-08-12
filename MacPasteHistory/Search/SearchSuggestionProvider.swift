@@ -23,9 +23,18 @@ struct SearchSuggestionAcceptance: Equatable {
 struct SearchSuggestionProvider {
     private static let maximumVisibleSuggestions = 10
     private let sourceOptions: [HistorySourceOption]
+    private let tags: [UnicodeIdentity]
 
-    init(sourceOptions: [HistorySourceOption]) {
+    init(sourceOptions: [HistorySourceOption], tagNames: [String] = []) {
         self.sourceOptions = sourceOptions
+        var seenKeys: Set<String> = []
+        tags = tagNames.compactMap { name in
+            guard let identity = try? UnicodeIdentityNormalizer.tagName(name),
+                  seenKeys.insert(identity.normalizedKey).inserted else {
+                return nil
+            }
+            return identity
+        }
     }
 
     func suggestions(for input: String) -> [SearchSuggestion] {
@@ -36,11 +45,17 @@ struct SearchSuggestionProvider {
         if ["a", "ap", "app"].contains(normalizedText) {
             return [suggestion(title: "app:", replacement: "app:", range: activeRange)]
         }
+        if ["t", "ta", "tag"].contains(normalizedText) {
+            return [suggestion(title: "tag:", replacement: "tag:", range: activeRange)]
+        }
         if normalizedText.hasPrefix("type:") {
             return typeSuggestions(matching: String(normalizedText.dropFirst(5)), range: activeRange)
         }
         if normalizedText.hasPrefix("app:") {
             return sourceSuggestions(matching: String(normalizedText.dropFirst(4)), range: activeRange)
+        }
+        if normalizedText.hasPrefix("tag:") {
+            return tagSuggestions(matching: String(activeText.dropFirst(4)), range: activeRange)
         }
         if normalizedText.hasPrefix("fav:") {
             return favoriteSuggestions(matching: String(normalizedText.dropFirst(4)), range: activeRange)
@@ -80,6 +95,28 @@ struct SearchSuggestionProvider {
         ["true", "false"]
             .filter { value.isEmpty || $0.hasPrefix(value) }
             .map { suggestion(title: $0, replacement: "fav:\($0)", range: range) }
+    }
+
+    private func tagSuggestions(matching value: String, range: Range<String.Index>) -> [SearchSuggestion] {
+        let normalizedValue: String
+        if value.isEmpty {
+            normalizedValue = ""
+        } else if let identity = try? UnicodeIdentityNormalizer.tagName(value) {
+            normalizedValue = identity.normalizedKey
+        } else {
+            return []
+        }
+        return tags
+            .filter { normalizedValue.isEmpty || $0.normalizedKey.contains(normalizedValue) }
+            .sorted { $0.normalizedKey < $1.normalizedKey }
+            .prefix(Self.maximumVisibleSuggestions)
+            .map { identity in
+                suggestion(
+                    title: identity.displayValue,
+                    replacement: "tag:\(quotedFilterValue(identity.displayValue))",
+                    range: range
+                )
+            }
     }
 
     private func dateSuggestions(prefix: String, range: Range<String.Index>) -> [SearchSuggestion] {

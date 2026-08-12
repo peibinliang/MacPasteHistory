@@ -8,8 +8,33 @@ struct ParsedSearchQuery: Equatable {
     let favorite: Bool?
     let before: Date?
     let after: Date?
+    let tags: [UnicodeIdentity]
     let tokens: [SearchToken]
     let issues: [SearchParseIssue]
+
+    init(
+        rawInput: String,
+        terms: [String],
+        app: String?,
+        type: DetectedContentType?,
+        favorite: Bool?,
+        before: Date?,
+        after: Date?,
+        tags: [UnicodeIdentity] = [],
+        tokens: [SearchToken],
+        issues: [SearchParseIssue]
+    ) {
+        self.rawInput = rawInput
+        self.terms = terms
+        self.app = app
+        self.type = type
+        self.favorite = favorite
+        self.before = before
+        self.after = after
+        self.tags = tags
+        self.tokens = tokens
+        self.issues = issues
+    }
 }
 
 struct SearchToken: Equatable {
@@ -23,6 +48,7 @@ enum SearchTokenKind: Equatable {
     case favorite(Bool)
     case before(Date)
     case after(Date)
+    case tag(UnicodeIdentity)
     case invalid(prefix: String, value: String)
 
     var dimension: SearchTokenDimension? {
@@ -37,6 +63,8 @@ enum SearchTokenKind: Equatable {
             return .before
         case .after:
             return .after
+        case .tag:
+            return .tag
         case .invalid:
             return nil
         }
@@ -59,4 +87,5 @@ enum SearchTokenDimension: Equatable {
     case favorite
     case before
     case after
+    case tag
 }

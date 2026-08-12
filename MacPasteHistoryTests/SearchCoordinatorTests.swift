@@ -90,7 +90,8 @@ final class SearchCoordinatorTests: XCTestCase {
         await sleeper.waitForSleepCount(1)
         await sleeper.resumeNext()
         await provider.waitForRequestCount(1)
-        let request = try XCTUnwrap(await provider.request(for: input))
+        let capturedRequest = await provider.request(for: input)
+        let request = try XCTUnwrap(capturedRequest)
         await provider.resume(query: input, with: [both])
         let database = await databaseTask.value
 
@@ -112,7 +113,8 @@ final class SearchCoordinatorTests: XCTestCase {
 
         XCTAssertTrue(response.results.isEmpty)
         XCTAssertNotNil(response.errorDescription)
-        XCTAssertEqual(await provider.requestCount(), 0)
+        let requestCount = await provider.requestCount()
+        XCTAssertEqual(requestCount, 0)
     }
 
     private func item(
@@ -162,7 +164,7 @@ private actor ControlledCandidateProvider: SearchCandidateProviding {
 
     func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
         requests[request.parsedQuery.rawInput] = request
-        try await withCheckedThrowingContinuation { continuation in
+        return try await withCheckedThrowingContinuation { continuation in
             continuations[request.parsedQuery.rawInput] = continuation
         }
     }

@@ -55,6 +55,8 @@ struct SearchCandidateSQLBuilder {
         appendFavoriteCondition(for: request, to: &conditions)
         appendDateConditions(for: request, to: &conditions, bindings: &conditionBindings)
         appendSourceCondition(for: request, to: &conditions, bindings: &conditionBindings)
+        appendTagConditions(for: request.parsedQuery.tags, to: &conditions, bindings: &conditionBindings)
+        appendInvalidTagOnlyFailClosedCondition(for: request.parsedQuery, to: &conditions)
 
         var keywordBindings: [SearchCandidateSQLBinding] = []
         let keywordBucketExpression = keywordBucketExpression(for: request.parsedQuery.terms, bindings: &keywordBindings)
@@ -153,6 +155,47 @@ struct SearchCandidateSQLBuilder {
         }
         guard sourceConditions.isEmpty == false else { return }
         conditions.append("(\(sourceConditions.joined(separator: " OR ")))")
+    }
+
+    private func appendTagConditions(
+        for tags: [UnicodeIdentity],
+        to conditions: inout [String],
+        bindings: inout [SearchCandidateSQLBinding]
+    ) {
+        for tag in tags {
+            conditions.append(
+                """
+                EXISTS (
+                    SELECT 1
+                    FROM history_tags
+                    JOIN tags ON tags.id = history_tags.tag_id
+                    WHERE history_tags.history_id = clipboard_history.id
+                      AND tags.normalized_key = ?
+                )
+                """
+            )
+            bindings.append(.text(tag.normalizedKey))
+        }
+    }
+
+    private func appendInvalidTagOnlyFailClosedCondition(
+        for query: ParsedSearchQuery,
+        to conditions: inout [String]
+    ) {
+        let hasInvalidTag = query.tokens.contains { token in
+            guard case .invalid(prefix: "tag", value: _) = token.kind else { return false }
+            return true
+        }
+        let hasOtherEffectiveQuery = query.terms.isEmpty == false
+            || query.tags.isEmpty == false
+            || query.app != nil
+            || query.type != nil
+            || query.favorite != nil
+            || query.before != nil
+            || query.after != nil
+        if hasInvalidTag && hasOtherEffectiveQuery == false {
+            conditions.append("1 = 0")
+        }
     }
 
     private func keywordBucketExpression(
