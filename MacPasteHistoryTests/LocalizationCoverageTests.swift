@@ -40,7 +40,7 @@ final class LocalizationCoverageTests: XCTestCase {
             "Copy Slot", "Paste Slot", "Pinned slot saved.", "Pinned slot cleared.",
             "Enter non-empty text within the allowed limit.", "The pinned slot changed. Try again.",
             "Pinned slot operation failed.", "pinned.shortcut.conflict", "pinned.shortcut.invalid",
-            "pinned.shortcut.unregistered"
+            "pinned.shortcut.unregistered", "Pinned Slot Shortcuts"
         ]
         let localizations = ["en", "zh-Hans", "zh-Hant"]
 

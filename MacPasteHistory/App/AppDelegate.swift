@@ -58,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shortcutService: ShortcutService
     private var shortcutCancellable: AnyCancellable?
     private var pinnedSlotShortcutRuntime: PinnedSlotShortcutRuntime?
+    private lazy var pinnedSlotShortcutService = PinnedSlotShortcutService(
+        registrationManager: CarbonMultiShortcutRegistrationManager()
+    )
     private var workspaceActivationCancellable: AnyCancellable?
     private var lastExternalApplication: NSRunningApplication?
     private let sourceApplicationProvider = SourceApplicationProvider()
@@ -141,11 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.openMainPanel()
             }
 
-        let pinnedShortcutService = PinnedSlotShortcutService(
-            registrationManager: CarbonMultiShortcutRegistrationManager()
-        )
         let runtime = PinnedSlotShortcutRuntime(
-            shortcutService: pinnedShortcutService,
+            shortcutService: pinnedSlotShortcutService,
             reuseSlot: { [weak self] number in self?.reusePinnedSlotFromGlobalShortcut(number) }
         )
         runtime.start(preferences: UserDefaultsConfig().pinnedSlotShortcutPreferences)
@@ -417,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageManager: LanguageManager(defaults: config.backingDefaults),
             appearanceService: AppearanceService(config: config),
             shortcutService: makeSettingsShortcutService(config: config),
+            pinnedSlotShortcutService: pinnedSlotShortcutService,
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: LocalFileAICredentialStore(),

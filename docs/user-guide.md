@@ -49,9 +49,9 @@ When the History list owns keyboard focus, press an unmodified number key `1`–
 to reuse that slot. These panel-local actions are disabled while the search field
 or custom-text editor owns focus, and modified number keys remain available to
 other commands. The internal global-shortcut service also supports an independent
-configuration for each slot, but every slot global shortcut is disabled by
-default. Conflicts are detected and isolated internally but are not currently
-shown to the user, and this version does not expose a Settings shortcut editor.
+configuration for each slot in Settings; every slot global shortcut is disabled
+by default. Successful changes take effect immediately. A conflict is shown
+inline for only that slot while other shortcuts continue to work.
 
 Slot snapshots are independent from ordinary History ownership. Deleting their
 source History item—or running retention, count, image-storage, or reconciliation

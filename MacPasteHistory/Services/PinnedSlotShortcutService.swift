@@ -27,7 +27,8 @@ final class PinnedSlotShortcutService {
     init(registrationManager: any MultiShortcutRegistrationManaging) {
         self.registrationManager = registrationManager
         registrationManager.eventHandler = { [weak self] action in
-            guard case .pinnedSlot(let number) = action else { return }
+            guard case .pinnedSlot(let number) = action,
+                  self?.registeredSlots.contains(number) == true else { return }
             self?.onSlotShortcut?(number)
         }
     }
@@ -83,15 +84,11 @@ final class PinnedSlotShortcutService {
 final class PinnedSlotShortcutRuntime {
     private let shortcutService: PinnedSlotShortcutService
     private let reuseSlot: (PinnedSlotNumber) -> Void
-    private var enabledSlots: Set<PinnedSlotNumber> = []
 
     init(shortcutService: PinnedSlotShortcutService, reuseSlot: @escaping (PinnedSlotNumber) -> Void) {
         self.shortcutService = shortcutService
         self.reuseSlot = reuseSlot
-        shortcutService.onSlotShortcut = { [weak self] number in
-            guard let self, self.enabledSlots.contains(number) else { return }
-            self.reuseSlot(number)
-        }
+        shortcutService.onSlotShortcut = { [weak self] number in self?.reuseSlot(number) }
     }
 
     func start(preferences: [PinnedSlotShortcutPreference]) {
@@ -100,7 +97,6 @@ final class PinnedSlotShortcutRuntime {
             return (preference.number, configuration)
         }
         let configurations = Dictionary(uniqueKeysWithValues: pairs)
-        enabledSlots = Set(configurations.keys)
         shortcutService.register(configurations: configurations)
     }
 }

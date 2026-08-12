@@ -370,3 +370,4 @@
 "pinned.shortcut.conflict" = "此快捷鍵與系統或其他應用程式快捷鍵衝突，請為該槽位選擇其他快捷鍵。";
 "pinned.shortcut.invalid" = "請選擇至少包含一個修飾鍵且未被保留的快捷鍵。";
 "pinned.shortcut.unregistered" = "此槽位快捷鍵尚未註冊。";
+"Pinned Slot Shortcuts" = "固定槽位快捷鍵";

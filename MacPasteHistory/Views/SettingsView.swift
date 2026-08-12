@@ -371,6 +371,54 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
+            DisclosureGroup(L10n.string("Pinned Slot Shortcuts")) {
+                ForEach(viewModel.pinnedSlotShortcutPreferences, id: \.number) { preference in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Toggle(
+                                String(format: L10n.string("Slot %lld"), preference.number.rawValue),
+                                isOn: Binding(
+                                    get: { preference.isEnabled },
+                                    set: { enabled in
+                                        viewModel.updatePinnedSlotShortcut(
+                                            number: preference.number,
+                                            configuration: preference.configuration
+                                                ?? .pinnedSlotDefault(preference.number),
+                                            isEnabled: enabled
+                                        )
+                                    }
+                                )
+                            )
+                            Spacer()
+                            ShortcutRecorderView(
+                                shortcut: Binding(
+                                    get: {
+                                        preference.configuration ?? .pinnedSlotDefault(preference.number)
+                                    },
+                                    set: { shortcut in
+                                        viewModel.updatePinnedSlotShortcut(
+                                            number: preference.number,
+                                            configuration: shortcut,
+                                            isEnabled: true
+                                        )
+                                    }
+                                )
+                            ) { shortcut in
+                                viewModel.updatePinnedSlotShortcut(
+                                    number: preference.number,
+                                    configuration: shortcut,
+                                    isEnabled: true
+                                )
+                            }
+                        }
+                        if let message = viewModel.pinnedSlotShortcutMessages[preference.number] {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
         }
     }
 

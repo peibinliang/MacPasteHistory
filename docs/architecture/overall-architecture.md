@@ -91,9 +91,9 @@ Pinned requests carry `.pinnedSlot(number)` through the shared clipboard writer,
 restoration suppression, `PasteCoordinator`, Accessibility policy, fallback, and
 usage router. Copy never needs Accessibility; automatic paste keeps the existing
 permission. `PinnedSlotShortcutRuntime` registers only enabled, configured slots
-with independent Carbon identities and internally retained conflict states;
-`AppDelegate` does not currently present those states. Persisted defaults project
-nine disabled entries, and no Settings editor exists yet. Confirmed Clear All
+with independent Carbon identities. Settings shares the runtime service, applies
+successful edits immediately, and displays conflicts only for the affected slot.
+Persisted defaults project nine disabled entries. Confirmed Clear All
 uses `PinnedSlotDataClearService`; ordinary History deletion and cleanup never
 enumerate slot rows or `PinnedSlots` assets.
 

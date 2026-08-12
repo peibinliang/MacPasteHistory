@@ -6,7 +6,7 @@
 
 - Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
 - Added exactly nine Pinned Slots for independent History text/image snapshots and custom text, with main-panel previews, History assignment, replacement confirmation, clear controls, and panel-local `1`–`9` reuse.
-- Added typed Pinned Slot copy/paste routing, exact-once usage attribution, internal per-slot global-shortcut configuration and conflict isolation, and disabled-by-default shortcut preferences. Conflict presentation and a Settings shortcut editor are deferred.
+- Added typed Pinned Slot copy/paste routing, exact-once usage attribution, and a Settings editor for disabled-by-default per-slot global shortcuts with inline isolated conflict feedback.
 
 ### Changed
 

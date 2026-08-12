@@ -50,7 +50,7 @@
 - Reuses slots with local number keys `1`–`9` while the History list owns keyboard focus; number entry in search and custom-text editors remains ordinary text input
 - **Copy Slot** writes only to the clipboard and needs no Accessibility permission; **Paste Slot** follows Automatic Paste and keeps a manual `Command-V` fallback when disabled or unauthorized
 - Keeps slots and their owned image copies independent from ordinary History deletion, retention, count, and storage cleanup; **Clear All Data** also removes all slots and proven app-owned slot assets
-- Includes internal per-slot global-shortcut persistence, conflict detection, and isolation, with all nine disabled by default; conflict state is not currently presented and a Settings shortcut editor is not yet available
+- Configures each global slot shortcut independently in Settings, with all nine disabled by default and inline conflict feedback isolated to the affected slot
 
 ### Local content actions and OCR
 
