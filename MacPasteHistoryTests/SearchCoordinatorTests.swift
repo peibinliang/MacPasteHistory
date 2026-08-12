@@ -69,11 +69,58 @@ final class SearchCoordinatorTests: XCTestCase {
         XCTAssertEqual(requestCount, 0)
     }
 
+    func testTagFilters_useSameNormalizedDistinctANDContractForImmediateAndDatabasePaths() async throws {
+        let provider = ControlledCandidateProvider()
+        let sleeper = ControlledSearchSleeper()
+        let coordinator = SearchCoordinator(provider: provider, sleeper: sleeper)
+        let work = tag(id: 1, name: "Work", normalizedKey: "work")
+        let cafe = tag(id: 2, name: "Café", normalizedKey: "café")
+        let both = item(id: 1, text: "both", tags: [work, cafe])
+        let onlyWork = item(id: 2, text: "only work", tags: [work])
+        let input = "tag:WORK tag:Cafe\u{301} tag:ＣＡＦÉ"
+
+        let immediate = await coordinator.immediateResults(
+            input: input,
+            loadedItems: [both, onlyWork],
+            filters: SearchUIFilters()
+        )
+        let databaseTask = Task {
+            await coordinator.search(input: input, loadedItems: [both, onlyWork], filters: SearchUIFilters())
+        }
+        await sleeper.waitForSleepCount(1)
+        await sleeper.resumeNext()
+        await provider.waitForRequestCount(1)
+        let request = try XCTUnwrap(await provider.request(for: input))
+        await provider.resume(query: input, with: [both])
+        let database = await databaseTask.value
+
+        XCTAssertEqual(immediate.parsedQuery.tags.map(\.normalizedKey), ["work", "café"])
+        XCTAssertEqual(request.parsedQuery.tags.map(\.normalizedKey), ["work", "café"])
+        XCTAssertEqual(immediate.results.map(\.item.id), [both.id])
+        XCTAssertEqual(database.results.map(\.item.id), immediate.results.map(\.item.id))
+    }
+
+    func testImmediateResults_invalidTagOnlyShouldFailClosedWithNoHistory() async {
+        let provider = ControlledCandidateProvider()
+        let coordinator = SearchCoordinator(provider: provider)
+
+        let response = await coordinator.immediateResults(
+            input: "tag:",
+            loadedItems: [item(id: 1, text: "must not leak")],
+            filters: SearchUIFilters()
+        )
+
+        XCTAssertTrue(response.results.isEmpty)
+        XCTAssertNotNil(response.errorDescription)
+        XCTAssertEqual(await provider.requestCount(), 0)
+    }
+
     private func item(
         id: Int64,
         text: String,
         sourceApp: String? = nil,
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        tags: [HistoryTag] = []
     ) -> ClipboardHistoryItem {
         ClipboardHistoryItem(
             id: id,
@@ -93,15 +140,28 @@ final class SearchCoordinatorTests: XCTestCase {
             isSensitive: false,
             createdAt: Date(),
             updatedAt: Date(),
-            searchableText: text
+            searchableText: text,
+            tags: tags
+        )
+    }
+
+    private func tag(id: Int64, name: String, normalizedKey: String) -> HistoryTag {
+        HistoryTag(
+            id: id,
+            name: name,
+            normalizedKey: normalizedKey,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
     }
 }
 
 private actor ControlledCandidateProvider: SearchCandidateProviding {
     private var continuations: [String: CheckedContinuation<[ClipboardHistoryItem], Error>] = [:]
+    private var requests: [String: SearchCandidateRequest] = [:]
 
     func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        requests[request.parsedQuery.rawInput] = request
         try await withCheckedThrowingContinuation { continuation in
             continuations[request.parsedQuery.rawInput] = continuation
         }
@@ -119,6 +179,10 @@ private actor ControlledCandidateProvider: SearchCandidateProviding {
 
     func requestCount() -> Int {
         continuations.count
+    }
+
+    func request(for query: String) -> SearchCandidateRequest? {
+        requests[query]
     }
 }
 

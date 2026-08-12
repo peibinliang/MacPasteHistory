@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 import XCTest
 @testable import MacPasteHistory
 
@@ -13,6 +14,8 @@ final class ClipboardDataClearServiceTests: XCTestCase {
     private var pinnedRootURL: URL!
     private var pinnedRepository: PinnedSlotRepository!
     private var pinnedImageStorage: PinnedSlotImageStorage!
+    private var tagRepository: HistoryTagRepository!
+    private var collectionRepository: SmartCollectionRepository!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -35,9 +38,13 @@ final class ClipboardDataClearServiceTests: XCTestCase {
                 historyThumbnailsDirectory: thumbnailsURL
             )
         )
+        tagRepository = HistoryTagRepository(database: database)
+        collectionRepository = SmartCollectionRepository(database: database)
     }
 
     override func tearDownWithError() throws {
+        collectionRepository = nil
+        tagRepository = nil
         pinnedImageStorage = nil
         pinnedRepository = nil
         pinnedRootURL = nil
@@ -57,8 +64,11 @@ final class ClipboardDataClearServiceTests: XCTestCase {
     }
 
     func testClearAllData_shouldDeleteDatabaseRecordsAndImageFiles() throws {
-        _ = try repository.saveText("clear all text", sourceApp: nil, sourceBundleID: nil)
+        let textItem = try repository.saveText("clear all text", sourceApp: nil, sourceBundleID: nil)
         let imageItem = try saveImageRecord()
+        let tag = try tagRepository.createOrReuseTag(named: "Clear Me")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: textItem.id)
+        _ = try collectionRepository.create(name: "Clear Collection", query: "fav:true")
         let filePath = try XCTUnwrap(imageItem.filePath)
         let thumbnailPath = try XCTUnwrap(imageItem.thumbnailPath)
         let service = ClipboardDataClearService(
@@ -89,6 +99,40 @@ final class ClipboardDataClearServiceTests: XCTestCase {
         XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: imagesURL.path)).isEmpty)
         XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: thumbnailsURL.path)).isEmpty)
         XCTAssertEqual(try usageRepository.summary(), .zero)
+        XCTAssertEqual(try rowCount(in: "history_tags"), 0)
+        XCTAssertEqual(try rowCount(in: "tags"), 0)
+        XCTAssertEqual(try rowCount(in: "smart_collections"), 0)
+    }
+
+    func testClearAllData_whenOrganizationDeletionFails_shouldRollbackOrganizationAndHistoryButContinueFileCleanup() throws {
+        let imageItem = try saveImageRecord()
+        let filePath = try XCTUnwrap(imageItem.filePath)
+        let thumbnailPath = try XCTUnwrap(imageItem.thumbnailPath)
+        let tag = try tagRepository.createOrReuseTag(named: "Rollback")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: imageItem.id)
+        _ = try collectionRepository.create(name: "Rollback Collection", query: "fav:true")
+        try database.execute(
+            """
+            CREATE TRIGGER reject_tag_clear_for_atomicity_test
+            BEFORE DELETE ON tags
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture organization clear failure');
+            END;
+            """
+        )
+        let service = ClipboardDataClearService(
+            repository: repository,
+            imageStorageService: imageStorageService
+        )
+
+        XCTAssertThrowsError(try service.clearAllData())
+
+        XCTAssertEqual(try rowCount(in: "clipboard_history"), 1)
+        XCTAssertEqual(try rowCount(in: "history_tags"), 1)
+        XCTAssertEqual(try rowCount(in: "tags"), 1)
+        XCTAssertEqual(try rowCount(in: "smart_collections"), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: filePath))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: thumbnailPath))
     }
 
     func testClearAllData_whenTokenDeletionFails_shouldStillDeleteImageFiles() throws {
@@ -314,6 +358,15 @@ final class ClipboardDataClearServiceTests: XCTestCase {
             throw TestImageEncodingError.encodingFailed
         }
         return pngData
+    }
+
+    private func rowCount(in table: String) throws -> Int {
+        let statement = try database.prepare("SELECT COUNT(*) FROM \(table);")
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+        return Int(sqlite3_column_int64(statement, 0))
     }
 }
 

@@ -50,6 +50,27 @@ final class SearchCandidateSQLBuilderTests: XCTestCase {
         XCTAssertTrue(query.sql.contains("is_favorite = 0"))
     }
 
+    func testBuild_tagFiltersUseOneBoundExistencePredicatePerDistinctNormalizedKey() {
+        let query = SearchCandidateSQLBuilder().build(
+            request: request(input: "tag:Cafe\u{301} tag:ＣＡＦÉ tag:中文")
+        )
+
+        XCTAssertEqual(query.sql.components(separatedBy: "EXISTS (").count - 1, 2)
+        XCTAssertEqual(query.sql.components(separatedBy: "tags.normalized_key = ?").count - 1, 2)
+        XCTAssertTrue(query.sql.contains("history_tags.history_id = clipboard_history.id"))
+        XCTAssertTrue(query.bindings.contains(.text("café")))
+        XCTAssertTrue(query.bindings.contains(.text("中文")))
+        XCTAssertFalse(query.sql.contains("Café"))
+        XCTAssertFalse(query.sql.contains("中文"))
+    }
+
+    func testBuild_invalidTagOnlyShouldFailClosedInsteadOfReturningUnfilteredHistory() {
+        let query = SearchCandidateSQLBuilder().build(request: request(input: "tag:"))
+
+        XCTAssertTrue(query.sql.contains("1 = 0"))
+        XCTAssertEqual(query.bindings, [.integer(50)])
+    }
+
     private func request(
         input: String,
         now: Date = Date(timeIntervalSince1970: 1_750_000_000),

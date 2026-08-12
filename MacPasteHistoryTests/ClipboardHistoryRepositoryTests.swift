@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import MacPasteHistory
 
@@ -103,6 +104,59 @@ final class ClipboardHistoryRepositoryTests: XCTestCase {
         try repository.deleteItem(id: item.id)
 
         XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+    }
+
+    func testDeleteItem_whenHistoryHasTag_shouldCascadeOnlyAssociationAndKeepReusableTag() throws {
+        let item = try repository.saveText("delete tagged history", sourceApp: nil, sourceBundleID: nil)
+        let tagRepository = HistoryTagRepository(database: database)
+        let tag = try tagRepository.createOrReuseTag(named: "Reusable")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: item.id)
+
+        try repository.deleteItem(id: item.id)
+
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+        XCTAssertEqual(try rowCount(in: "history_tags"), 0)
+        XCTAssertEqual(try tagRepository.fetchAllTags(), [tag])
+    }
+
+    func testDeleteExpiredRecords_whenHistoryHasTag_shouldNotTreatTagAsRetentionProtection() throws {
+        let item = try repository.saveText("expired tagged history", sourceApp: nil, sourceBundleID: nil)
+        let tagRepository = HistoryTagRepository(database: database)
+        let tag = try tagRepository.createOrReuseTag(named: "Archive")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: item.id)
+        try database.execute(
+            "UPDATE clipboard_history SET created_at = datetime('now', '-31 days') WHERE id = \(item.id);"
+        )
+
+        try repository.deleteExpiredRecords(retentionDays: 30)
+
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+        XCTAssertEqual(try rowCount(in: "history_tags"), 0)
+        XCTAssertEqual(try tagRepository.fetchAllTags(), [tag])
+    }
+
+    func testTextRecordsExceeding_whenOldestHistoryHasTag_shouldStillReturnTaggedHistoryForCountCleanup() throws {
+        let taggedOldest = try repository.saveText("tagged oldest", sourceApp: nil, sourceBundleID: nil)
+        let newest = try repository.saveText("untagged newest", sourceApp: nil, sourceBundleID: nil)
+        let tagRepository = HistoryTagRepository(database: database)
+        let tag = try tagRepository.createOrReuseTag(named: "Frequently Used")
+        try tagRepository.attachTag(id: tag.id, toHistoryID: taggedOldest.id)
+        try database.execute(
+            """
+            UPDATE clipboard_history SET created_at = datetime('now', '-2 days') WHERE id = \(taggedOldest.id);
+            UPDATE clipboard_history SET created_at = datetime('now', '-1 day') WHERE id = \(newest.id);
+            """
+        )
+
+        let excessIDs = try repository.textRecordsExceeding(limit: 1)
+        for id in excessIDs {
+            try repository.deleteItem(id: id)
+        }
+
+        XCTAssertEqual(excessIDs, [taggedOldest.id])
+        XCTAssertEqual(try repository.fetchTextHistory(matching: nil).map(\.id), [newest.id])
+        XCTAssertEqual(try rowCount(in: "history_tags"), 0)
+        XCTAssertEqual(try tagRepository.fetchAllTags(), [tag])
     }
 
     func testSetFavorite_whenRecordExists_shouldPersistFavoriteState() throws {
@@ -424,6 +478,15 @@ final class ClipboardHistoryRepositoryTests: XCTestCase {
         XCTAssertNil(reloaded.detectionConfidence)
         XCTAssertNil(reloaded.detectedAt)
         XCTAssertEqual(reloaded.ocrStatus, .notStarted)
+    }
+
+    private func rowCount(in table: String) throws -> Int {
+        let statement = try database.prepare("SELECT COUNT(*) FROM \(table);")
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+        return Int(sqlite3_column_int64(statement, 0))
     }
 
     private static func date(_ value: String) -> Date? {
