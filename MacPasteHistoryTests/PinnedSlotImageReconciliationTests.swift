@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 import XCTest
 
 @testable import MacPasteHistory
@@ -44,12 +45,18 @@ final class PinnedSlotImageReconciliationTests: XCTestCase {
     func testPrepareDirectories_shouldCreateRootStagingAssetsAndTrashWithOwnerOnlyPermissions() throws {
         try storage.prepareDirectories()
 
-        for directory in [slotRootURL, stagingURL, assetsURL, trashURL] {
+        let directories = [
+            try XCTUnwrap(slotRootURL), stagingURL, assetsURL, trashURL
+        ]
+        for directory in directories {
             var isDirectory: ObjCBool = false
             XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory))
             XCTAssertTrue(isDirectory.boolValue)
             let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
-            XCTAssertEqual(attributes[.posixPermissions] as? NSNumber, NSNumber(value: 0o700))
+            XCTAssertEqual(
+                attributes[FileAttributeKey.posixPermissions] as? NSNumber,
+                NSNumber(value: 0o700)
+            )
         }
     }
 
@@ -170,6 +177,104 @@ final class PinnedSlotImageReconciliationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: assetsURL.path))
     }
 
+    func testReconcile_whenReferencedPathsAreOutsideDirectAssetOwnership_shouldOnlyReportUncertainOwnership() throws {
+        try FileManager.default.createDirectory(at: assetsURL, withIntermediateDirectories: true)
+        let outsideDirectory = rootURL.appendingPathComponent("external-valid", isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideDirectory, withIntermediateDirectories: true)
+        let outsideOriginal = outsideDirectory.appendingPathComponent("original.png")
+        let outsideThumbnail = outsideDirectory.appendingPathComponent("thumbnail.png")
+        let outsideData = try validPNGData()
+        try outsideData.write(to: outsideOriginal)
+        try outsideData.write(to: outsideThumbnail)
+
+        let nestedDirectory = assetsURL
+            .appendingPathComponent("nested", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDirectory, withIntermediateDirectories: true)
+        let nestedOriginal = nestedDirectory.appendingPathComponent("original.png")
+        let nestedThumbnail = nestedDirectory.appendingPathComponent("thumbnail.png")
+        try outsideData.write(to: nestedOriginal)
+        try outsideData.write(to: nestedThumbnail)
+
+        let symlinkDestination = rootURL.appendingPathComponent("symlink-target", isDirectory: true)
+        try FileManager.default.createDirectory(at: symlinkDestination, withIntermediateDirectories: true)
+        let symlinkOriginal = symlinkDestination.appendingPathComponent("original.png")
+        let symlinkThumbnail = symlinkDestination.appendingPathComponent("thumbnail.png")
+        try outsideData.write(to: symlinkOriginal)
+        try outsideData.write(to: symlinkThumbnail)
+        let symlinkDirectory = assetsURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: symlinkDirectory, withDestinationURL: symlinkDestination)
+
+        try insertImageSlot(number: 5, original: outsideOriginal, thumbnail: outsideThumbnail)
+        try insertImageSlot(number: 6, original: nestedOriginal, thumbnail: nestedThumbnail)
+        try insertImageSlot(
+            number: 7,
+            original: symlinkDirectory.appendingPathComponent("original.png"),
+            thumbnail: symlinkDirectory.appendingPathComponent("thumbnail.png")
+        )
+
+        let report = reconciliationService().reconcile()
+
+        for rawNumber in 5...7 {
+            let number = try PinnedSlotNumber(validating: rawNumber)
+            XCTAssertTrue(report.issues.contains {
+                $0.kind == .uncertainOwnership && $0.slotNumber == number && $0.safeDetails == nil
+            })
+            XCTAssertFalse(report.issues.contains {
+                [.missingOriginal, .missingThumbnail, .corruptedOriginal, .corruptedThumbnail]
+                    .contains($0.kind) && $0.slotNumber == number
+            })
+            XCTAssertNotNil(try repository.fetchSlot(number))
+        }
+        XCTAssertEqual(try Data(contentsOf: outsideOriginal), outsideData)
+        XCTAssertEqual(try Data(contentsOf: symlinkOriginal), outsideData)
+    }
+
+    func testReconcile_whenReferencedAssetIsQuarantined_shouldPreserveItAndDeleteOtherStaleTrash() throws {
+        let slot = try assignImageSlot(number: 8, sourceHistoryID: 71)
+        let snapshot = try imageSnapshot(from: slot)
+        let identifier = snapshot.fileURL.deletingLastPathComponent().lastPathComponent
+        try FileManager.default.createDirectory(at: trashURL, withIntermediateDirectories: true)
+        let recoverableTrash = trashURL.appendingPathComponent(identifier, isDirectory: true)
+        try FileManager.default.moveItem(
+            at: snapshot.fileURL.deletingLastPathComponent(),
+            to: recoverableTrash
+        )
+        try setModificationDate(now.addingTimeInterval(-49 * 60 * 60), for: recoverableTrash)
+        let unrelatedTrash = try makeWorkDirectory(
+            root: trashURL,
+            name: UUID().uuidString,
+            age: 49 * 60 * 60
+        )
+
+        let report = reconciliationService().reconcile()
+
+        XCTAssertTrue(report.issues.contains {
+            $0.kind == .recoverableQuarantine && $0.slotNumber == slot.number && $0.safeDetails == nil
+        })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recoverableTrash.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unrelatedTrash.path))
+        XCTAssertEqual(try repository.fetchSlot(slot.number), slot)
+    }
+
+    func testStorageUsage_whenAssetsRootIsSymlink_shouldNotEnumerateExternalDirectory() throws {
+        let outsideDirectory = rootURL.appendingPathComponent("external-assets", isDirectory: true)
+        let outsideAsset = outsideDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideAsset, withIntermediateDirectories: true)
+        let outsideOriginal = outsideAsset.appendingPathComponent("original.png")
+        let outsideThumbnail = outsideAsset.appendingPathComponent("thumbnail.png")
+        try validPNGData().write(to: outsideOriginal)
+        try validPNGData().write(to: outsideThumbnail)
+        try FileManager.default.createDirectory(at: slotRootURL, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: assetsURL, withDestinationURL: outsideDirectory)
+
+        XCTAssertThrowsError(try storage.storageUsage()) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .invalidManagedPath)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outsideOriginal.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outsideThumbnail.path))
+    }
+
     private func makeStorage(
         maxImageSizeInBytesProvider: @escaping () -> Int = { DefaultSettings.maxImageSizeInBytes }
     ) -> PinnedSlotImageStorage {
@@ -276,6 +381,27 @@ final class PinnedSlotImageReconciliationTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
     }
 
+    private func insertImageSlot(number: Int, original: URL, thumbnail: URL) throws {
+        let statement = try temporaryDatabase.connection.prepare(
+            """
+            INSERT INTO pinned_slots (
+                slot_number, snapshot_kind, source_kind, file_path, thumbnail_path,
+                image_format, file_size, image_width, image_height
+            ) VALUES (?, 'image', 'history', ?, ?, 'png', ?, 12, 8);
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_bind_int(statement, 1, Int32(number)) == SQLITE_OK,
+              sqlite3_bind_text(statement, 2, original.path, -1, SQLITE_TRANSIENT) == SQLITE_OK,
+              sqlite3_bind_text(statement, 3, thumbnail.path, -1, SQLITE_TRANSIENT) == SQLITE_OK,
+              sqlite3_bind_int64(statement, 4, sqlite3_int64(try fileSize(at: original))) == SQLITE_OK else {
+            throw DatabaseError.bindFailed(temporaryDatabase.connection.lastErrorMessage)
+        }
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw DatabaseError.stepFailed(temporaryDatabase.connection.lastErrorMessage)
+        }
+    }
+
     private var stagingURL: URL {
         slotRootURL.appendingPathComponent("staging", isDirectory: true)
     }
@@ -293,3 +419,5 @@ private enum PinnedSlotImageReconciliationTestError: Error {
     case encodingFailed
     case missingImageSnapshot
 }
+
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)

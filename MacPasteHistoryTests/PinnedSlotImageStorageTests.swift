@@ -186,7 +186,9 @@ final class PinnedSlotImageStorageTests: XCTestCase {
     func testPromote_whenFinalAssetDestinationCannotBeCreated_shouldCleanStagedFiles() throws {
         let source = try makeStoredHistoryImage(width: 17, height: 11)
         let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: 121)
-        let blockingURL = slotAssetsURL.appendingPathComponent("assets", isDirectory: false)
+        let blockingURL = slotAssetsURL
+            .appendingPathComponent("assets", isDirectory: true)
+            .appendingPathComponent(staged.identifier.uuidString, isDirectory: false)
         try Data("not a directory".utf8).write(to: blockingURL, options: .atomic)
 
         XCTAssertThrowsError(try imageStorage.promote(staged))
@@ -312,6 +314,27 @@ final class PinnedSlotImageStorageTests: XCTestCase {
 
         XCTAssertThrowsError(try imageStorage.stageCopy(of: mismatched, sourceHistoryID: 144))
         XCTAssertTrue(try managedRegularFiles().isEmpty)
+    }
+
+    func testStageCopy_whenSourceChangesAfterValidation_shouldStageOnlyTheValidatedBytes() throws {
+        let source = try makeStoredHistoryImage(width: 22, height: 13)
+        let validatedOriginal = try Data(contentsOf: source.fileURL)
+        let invalidReplacement = Data("replacement after validation".utf8)
+        imageStorage = PinnedSlotImageStorage(
+            rootDirectory: slotAssetsURL,
+            sourcePolicy: PinnedSlotImageSourcePolicy(
+                historyImagesDirectory: historyImagesURL,
+                historyThumbnailsDirectory: historyThumbnailsURL
+            ),
+            afterSourceValidation: {
+                try invalidReplacement.write(to: source.fileURL, options: .atomic)
+            }
+        )
+
+        let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: 145)
+
+        XCTAssertEqual(try Data(contentsOf: staged.fileURL), validatedOriginal)
+        XCTAssertNotEqual(try Data(contentsOf: staged.fileURL), invalidReplacement)
     }
 
     private func makeStoredHistoryImage(width: Int, height: Int) throws -> StoredClipboardImage {
