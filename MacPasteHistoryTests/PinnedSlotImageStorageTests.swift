@@ -228,6 +228,32 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: secondSnapshot.thumbnailURL.path))
     }
 
+    func testClear_whenDatabaseDeleteFails_shouldRestoreRowAndQuarantinedAssets() throws {
+        let number = try PinnedSlotNumber(validating: 3)
+        let assigned = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 14, height: 9),
+            sourceHistoryID: 133,
+            to: number,
+            expecting: .empty
+        )
+        let snapshot = try imageSnapshot(from: assigned)
+        try temporaryDatabase.connection.execute(
+            """
+            CREATE TRIGGER reject_pinned_slot_delete
+            BEFORE DELETE ON pinned_slots
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture database delete failure');
+            END;
+            """
+        )
+
+        XCTAssertThrowsError(try assignmentService.clear(number))
+
+        XCTAssertEqual(try repository.fetchSlot(number), assigned)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
+    }
+
     func testStageCopy_whenSourceEscapesDeclaredHistoryRootsOrIsNotRegularFile_shouldRejectWithoutAssets() throws {
         let source = try makeStoredHistoryImage(width: 15, height: 15)
         let outsideURL = rootURL.appendingPathComponent("outside.png")
@@ -252,6 +278,39 @@ final class PinnedSlotImageStorageTests: XCTestCase {
             of: source,
             sourceHistoryID: 142
         ))
+
+        let symlinkURL = historyImagesURL.appendingPathComponent("escaped-link.png")
+        try FileManager.default.removeItem(at: source.fileURL)
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: outsideURL)
+        let symlinkSource = StoredClipboardImage(
+            fileURL: symlinkURL,
+            thumbnailURL: source.thumbnailURL,
+            contentHash: source.contentHash,
+            fileSize: try Data(contentsOf: outsideURL).count,
+            width: source.width,
+            height: source.height,
+            format: source.format
+        )
+        XCTAssertThrowsError(try imageStorage.stageCopy(
+            of: symlinkSource,
+            sourceHistoryID: 143
+        ))
+        XCTAssertTrue(try managedRegularFiles().isEmpty)
+    }
+
+    func testStageCopy_whenDeclaredSizeDoesNotMatchSource_shouldRejectWithoutAssets() throws {
+        let source = try makeStoredHistoryImage(width: 16, height: 12)
+        let mismatched = StoredClipboardImage(
+            fileURL: source.fileURL,
+            thumbnailURL: source.thumbnailURL,
+            contentHash: source.contentHash,
+            fileSize: source.fileSize + 1,
+            width: source.width,
+            height: source.height,
+            format: source.format
+        )
+
+        XCTAssertThrowsError(try imageStorage.stageCopy(of: mismatched, sourceHistoryID: 144))
         XCTAssertTrue(try managedRegularFiles().isEmpty)
     }
 

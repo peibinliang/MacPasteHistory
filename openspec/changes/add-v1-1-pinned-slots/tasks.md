@@ -10,15 +10,15 @@
 
 - [x] 2.1 Add append-only migration V5 for `pinned_slots` with `slot_number` as the 1–9 primary key, snapshot kind/content, provenance-only source fields, slot-owned image metadata and paths, usage timestamps, and created/updated timestamps; leave V1–V4 immutable
 - [x] 2.2 Add migration tests for a fresh database, V4-to-V5 upgrade, the shipped V1.0.2 build-4 fixture, failed-migration rollback/version recording, schema constraints, and reopen persistence
-- [ ] 2.3 Add typed slot number, snapshot-kind, snapshot payload, provenance, expected-state/replacement-authorization, and repository error models with bounded non-blank custom-text validation and no forced unwraps
-- [ ] 2.4 Implement the slot repository behind parameter-bound SQL so it projects nine ordered logical slots, rejects invalid numbers, supports read/assign/clear/clear-all operations, and never allows an occupied row to change without a matching explicit replacement precondition
-- [ ] 2.5 Make assign/replace compare-and-swap operations transactional, preserve the old row on validation or database failure, expose actionable errors without logging content, and run the V5/model/repository focused suite to GREEN
-- [ ] 2.6 Commit the schema, migration, model, and repository GREEN checkpoint after reviewing the focused diff and test evidence
+- [x] 2.3 Add typed slot number, snapshot-kind, snapshot payload, provenance, expected-state/replacement-authorization, and repository error models with bounded non-blank custom-text validation and no forced unwraps
+- [x] 2.4 Implement the slot repository behind parameter-bound SQL so it projects nine ordered logical slots, rejects invalid numbers, supports read/assign/clear/clear-all operations, and never allows an occupied row to change without a matching explicit replacement precondition
+- [x] 2.5 Make assign/replace compare-and-swap operations transactional, preserve the old row on validation or database failure, expose actionable errors without logging content, and run the V5/model/repository focused suite to GREEN
+- [x] 2.6 Commit the schema, migration, model, and repository GREEN checkpoint after reviewing the focused diff and test evidence
 
 ## 3. Slot-Owned Image Snapshot Storage
 
 - [ ] 3.1 Add a dedicated `PinnedSlots` Application Support storage boundary with canonical-root checks, restrictive directory creation, deterministic unique asset naming, configured per-image limits, and separate original/thumbnail handling; do not store image blobs in SQLite
-- [ ] 3.2 Implement validated staging and atomic promotion for image assignment so a slot owns copies independent of History paths, failed validation/transactions remove staged files, and old assets are deleted only after the new row commits
+- [x] 3.2 Implement validated staging and atomic promotion for image assignment so a slot owns copies independent of History paths, failed validation/transactions remove staged files, and old assets are deleted only after the new row commits
 - [ ] 3.3 Implement clear, replace, clear-all, and conservative orphan-reconciliation cleanup that deletes only proven canonical children of the slot root, preserves uncertain paths, reports per-item failures without sensitive values, and remains idempotent
 - [ ] 3.4 Verify text snapshots create no files, image snapshots survive source History deletion and ordinary retention/count/storage cleanup, missing/corrupt assets fail safely, and slot storage is reported separately from History storage
 - [ ] 3.5 Run image-store, repository rollback, History cleanup, and reconciliation focused tests to GREEN and commit the slot-image-storage checkpoint

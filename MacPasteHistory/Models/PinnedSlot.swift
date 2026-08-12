@@ -28,6 +28,17 @@ enum PinnedSlotSnapshot: Equatable, Sendable {
 
     case text(String, sourceHistoryID: Int64?)
     case customText(String)
+    case image(PinnedSlotImageSnapshot)
+}
+
+struct PinnedSlotImageSnapshot: Equatable, Sendable {
+    let fileURL: URL
+    let thumbnailURL: URL
+    let fileSize: Int
+    let width: Int
+    let height: Int
+    let format: ClipboardImageFormat
+    let sourceHistoryID: Int64?
 }
 
 struct PinnedSlot: Equatable, Sendable {

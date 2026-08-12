@@ -14,7 +14,8 @@ final class PinnedSlotRepository {
         let statement = try database.prepare(
             """
             SELECT slot_number, snapshot_kind, text_content, source_history_id,
-                   revision, created_at, updated_at
+                   file_path, thumbnail_path, image_format, file_size,
+                   image_width, image_height, revision, created_at, updated_at
             FROM pinned_slots ORDER BY slot_number ASC;
             """
         )
@@ -45,7 +46,8 @@ final class PinnedSlotRepository {
         let statement = try database.prepare(
             """
             SELECT slot_number, snapshot_kind, text_content, source_history_id,
-                   revision, created_at, updated_at
+                   file_path, thumbnail_path, image_format, file_size,
+                   image_width, image_height, revision, created_at, updated_at
             FROM pinned_slots WHERE slot_number = ? LIMIT 1;
             """
         )
@@ -124,6 +126,15 @@ final class PinnedSlotRepository {
                 throw PinnedSlotRepositoryError.invalidSnapshot
             }
             return .customText(value)
+        case .image(let image):
+            guard image.fileURL.isFileURL,
+                  image.thumbnailURL.isFileURL,
+                  image.fileSize >= 0,
+                  image.width > 0,
+                  image.height > 0 else {
+                throw PinnedSlotRepositoryError.invalidSnapshot
+            }
+            return .image(image)
         }
     }
 
@@ -138,48 +149,57 @@ final class PinnedSlotRepository {
             """
             INSERT INTO pinned_slots (
                 slot_number, snapshot_kind, text_content, source_kind, source_history_id,
+                file_path, thumbnail_path, image_format, file_size, image_width, image_height,
                 revision, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(slot_number) DO UPDATE SET
                 snapshot_kind = excluded.snapshot_kind,
                 text_content = excluded.text_content,
                 source_kind = excluded.source_kind,
                 source_history_id = excluded.source_history_id,
-                file_path = NULL,
-                thumbnail_path = NULL,
-                image_format = NULL,
-                file_size = NULL,
-                image_width = NULL,
-                image_height = NULL,
+                file_path = excluded.file_path,
+                thumbnail_path = excluded.thumbnail_path,
+                image_format = excluded.image_format,
+                file_size = excluded.file_size,
+                image_width = excluded.image_width,
+                image_height = excluded.image_height,
                 revision = excluded.revision,
                 updated_at = excluded.updated_at;
             """
         )
         defer { sqlite3_finalize(statement) }
 
-        let stored: (kind: String, text: String, sourceKind: String, historyID: Int64?)
+        let stored: (
+            kind: String, text: String?, sourceKind: String, historyID: Int64?,
+            filePath: String?, thumbnailPath: String?, format: String?,
+            fileSize: Int?, width: Int?, height: Int?
+        )
         switch snapshot {
         case .text(let text, let sourceHistoryID):
-            stored = ("text", text, "history", sourceHistoryID)
+            stored = ("text", text, "history", sourceHistoryID, nil, nil, nil, nil, nil, nil)
         case .customText(let text):
-            stored = ("customText", text, "custom", nil)
+            stored = ("customText", text, "custom", nil, nil, nil, nil, nil, nil, nil)
+        case .image(let image):
+            stored = (
+                "image", nil, "history", image.sourceHistoryID,
+                image.fileURL.path, image.thumbnailURL.path, image.format.rawValue,
+                image.fileSize, image.width, image.height
+            )
         }
         try bindInt(number.rawValue, to: statement, index: 1)
         try bindText(stored.kind, to: statement, index: 2)
-        try bindText(stored.text, to: statement, index: 3)
+        try bindNullableText(stored.text, to: statement, index: 3)
         try bindText(stored.sourceKind, to: statement, index: 4)
-        if let historyID = stored.historyID {
-            guard sqlite3_bind_int64(statement, 5, historyID) == SQLITE_OK else {
-                throw DatabaseError.bindFailed(database.lastErrorMessage)
-            }
-        } else {
-            guard sqlite3_bind_null(statement, 5) == SQLITE_OK else {
-                throw DatabaseError.bindFailed(database.lastErrorMessage)
-            }
-        }
-        try bindInt(revision, to: statement, index: 6)
-        try bindText(dateCodec.string(from: createdAt), to: statement, index: 7)
-        try bindText(dateCodec.string(from: updatedAt), to: statement, index: 8)
+        try bindNullableInt64(stored.historyID, to: statement, index: 5)
+        try bindNullableText(stored.filePath, to: statement, index: 6)
+        try bindNullableText(stored.thumbnailPath, to: statement, index: 7)
+        try bindNullableText(stored.format, to: statement, index: 8)
+        try bindNullableInt(stored.fileSize, to: statement, index: 9)
+        try bindNullableInt(stored.width, to: statement, index: 10)
+        try bindNullableInt(stored.height, to: statement, index: 11)
+        try bindInt(revision, to: statement, index: 12)
+        try bindText(dateCodec.string(from: createdAt), to: statement, index: 13)
+        try bindText(dateCodec.string(from: updatedAt), to: statement, index: 14)
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw DatabaseError.stepFailed(database.lastErrorMessage)
         }
@@ -187,30 +207,56 @@ final class PinnedSlotRepository {
 
     private func decodeSlot(_ statement: OpaquePointer?) throws -> PinnedSlot {
         let number = try PinnedSlotNumber(validating: Int(sqlite3_column_int(statement, 0)))
-        guard let kindText = sqlite3_column_text(statement, 1),
-              let contentText = sqlite3_column_text(statement, 2) else {
+        guard let kindText = sqlite3_column_text(statement, 1) else {
             throw PinnedSlotRepositoryError.invalidSnapshot
         }
         let kind = String(cString: kindText)
-        let content = String(cString: contentText)
         let snapshot: PinnedSlotSnapshot
         switch kind {
         case "text":
+            guard let contentText = sqlite3_column_text(statement, 2) else {
+                throw PinnedSlotRepositoryError.invalidSnapshot
+            }
             let historyID = sqlite3_column_type(statement, 3) == SQLITE_NULL
                 ? nil
                 : sqlite3_column_int64(statement, 3)
-            snapshot = .text(content, sourceHistoryID: historyID)
+            snapshot = .text(String(cString: contentText), sourceHistoryID: historyID)
         case "customText":
-            snapshot = .customText(content)
+            guard let contentText = sqlite3_column_text(statement, 2) else {
+                throw PinnedSlotRepositoryError.invalidSnapshot
+            }
+            snapshot = .customText(String(cString: contentText))
+        case "image":
+            guard let filePath = stringValue(statement, column: 4),
+                  let thumbnailPath = stringValue(statement, column: 5),
+                  let rawFormat = stringValue(statement, column: 6),
+                  let format = ClipboardImageFormat(rawValue: rawFormat),
+                  sqlite3_column_type(statement, 7) != SQLITE_NULL,
+                  sqlite3_column_type(statement, 8) != SQLITE_NULL,
+                  sqlite3_column_type(statement, 9) != SQLITE_NULL else {
+                throw PinnedSlotRepositoryError.invalidSnapshot
+            }
+            let historyID = sqlite3_column_type(statement, 3) == SQLITE_NULL
+                ? nil
+                : sqlite3_column_int64(statement, 3)
+            snapshot = .image(PinnedSlotImageSnapshot(
+                fileURL: URL(fileURLWithPath: filePath),
+                thumbnailURL: URL(fileURLWithPath: thumbnailPath),
+                fileSize: Int(sqlite3_column_int64(statement, 7)),
+                width: Int(sqlite3_column_int64(statement, 8)),
+                height: Int(sqlite3_column_int64(statement, 9)),
+                format: format,
+                sourceHistoryID: historyID
+            ))
         default:
             throw PinnedSlotRepositoryError.invalidSnapshot
         }
         return PinnedSlot(
             number: number,
             snapshot: snapshot,
-            revision: Int(sqlite3_column_int64(statement, 4)),
-            createdAt: decodeDate(statement, column: 5),
-            updatedAt: decodeDate(statement, column: 6)
+            revision: Int(sqlite3_column_int64(statement, 10)),
+            createdAt: decodeDate(statement, column: 11),
+            updatedAt: decodeDate(statement, column: 12)
         )
     }
 
@@ -223,6 +269,38 @@ final class PinnedSlotRepository {
         guard sqlite3_bind_text(statement, index, value, -1, SQLITE_TRANSIENT) == SQLITE_OK else {
             throw DatabaseError.bindFailed(database.lastErrorMessage)
         }
+    }
+
+    private func bindNullableText(_ value: String?, to statement: OpaquePointer?, index: Int32) throws {
+        guard let value else {
+            guard sqlite3_bind_null(statement, index) == SQLITE_OK else {
+                throw DatabaseError.bindFailed(database.lastErrorMessage)
+            }
+            return
+        }
+        try bindText(value, to: statement, index: index)
+    }
+
+    private func bindNullableInt(_ value: Int?, to statement: OpaquePointer?, index: Int32) throws {
+        guard let value else {
+            guard sqlite3_bind_null(statement, index) == SQLITE_OK else {
+                throw DatabaseError.bindFailed(database.lastErrorMessage)
+            }
+            return
+        }
+        try bindInt(value, to: statement, index: index)
+    }
+
+    private func bindNullableInt64(_ value: Int64?, to statement: OpaquePointer?, index: Int32) throws {
+        let result = value.map { sqlite3_bind_int64(statement, index, $0) }
+            ?? sqlite3_bind_null(statement, index)
+        guard result == SQLITE_OK else {
+            throw DatabaseError.bindFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func stringValue(_ statement: OpaquePointer?, column: Int32) -> String? {
+        sqlite3_column_text(statement, column).map { String(cString: $0) }
     }
 
     private func bindInt(_ value: Int, to statement: OpaquePointer?, index: Int32) throws {
