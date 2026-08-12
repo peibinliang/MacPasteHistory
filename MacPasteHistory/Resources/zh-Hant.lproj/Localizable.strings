@@ -367,3 +367,6 @@
 "Enter non-empty text within the allowed limit." = "請輸入非空白且未超出長度限制的文字。";
 "The pinned slot changed. Try again." = "固定槽位已變更，請再試一次。";
 "Pinned slot operation failed." = "固定槽位操作失敗。";
+"pinned.shortcut.conflict" = "此快捷鍵與系統或其他應用程式快捷鍵衝突，請為該槽位選擇其他快捷鍵。";
+"pinned.shortcut.invalid" = "請選擇至少包含一個修飾鍵且未被保留的快捷鍵。";
+"pinned.shortcut.unregistered" = "此槽位快捷鍵尚未註冊。";

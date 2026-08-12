@@ -367,3 +367,6 @@
 "Enter non-empty text within the allowed limit." = "Enter non-empty text within the allowed limit.";
 "The pinned slot changed. Try again." = "The pinned slot changed. Try again.";
 "Pinned slot operation failed." = "Pinned slot operation failed.";
+"pinned.shortcut.conflict" = "This shortcut conflicts with another system or app shortcut. Choose a different shortcut for this slot.";
+"pinned.shortcut.invalid" = "Choose a shortcut with at least one modifier and a non-reserved key.";
+"pinned.shortcut.unregistered" = "This slot shortcut is not registered.";

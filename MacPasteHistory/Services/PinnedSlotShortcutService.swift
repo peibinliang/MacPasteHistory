@@ -72,6 +72,12 @@ final class PinnedSlotShortcutService {
         states[number] = state
         return state
     }
+
+    func unregister(_ number: PinnedSlotNumber) {
+        registrationManager.unregister(action: .pinnedSlot(number))
+        registeredSlots.remove(number)
+        states[number] = .unregistered
+    }
 }
 
 final class PinnedSlotShortcutRuntime {

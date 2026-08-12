@@ -32,6 +32,9 @@ final class SettingsViewModel: ObservableObject {
     @Published private(set) var editingApplicationRuleID: String?
     @Published var shortcutConfiguration: ShortcutConfiguration
     @Published var shortcutMessage: String?
+    @Published private(set) var pinnedSlotShortcutPreferences: [PinnedSlotShortcutPreference] = []
+    @Published private(set) var pinnedSlotShortcutStates: [PinnedSlotNumber: ShortcutRegistrationState] = [:]
+    @Published private(set) var pinnedSlotShortcutMessages: [PinnedSlotNumber: String] = [:]
     @Published var automaticPasteEnabled = DefaultSettings.automaticPasteEnabled
     @Published private(set) var isAutomaticPastePermissionRequired = false
     @Published var aiModelIdentifier = DefaultSettings.aiModelIdentifier {
@@ -56,6 +59,7 @@ final class SettingsViewModel: ObservableObject {
     private let appPreferencesService: AppPreferencesService
     private let appearanceService: AppearanceService
     let shortcutService: ShortcutService
+    private let pinnedSlotShortcutService: PinnedSlotShortcutService
     private let sourceApplicationProvider: SourceApplicationProviding
     private let accessibilityPermissionService: any AccessibilityPermissionServing
     private let aiCredentialStore: any AICredentialStoring
@@ -69,6 +73,7 @@ final class SettingsViewModel: ObservableObject {
         appPreferencesService: AppPreferencesService? = nil,
         appearanceService: AppearanceService? = nil,
         shortcutService: ShortcutService? = nil,
+        pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,
         sourceApplicationProvider: SourceApplicationProviding = SourceApplicationProvider(),
         accessibilityPermissionService: any AccessibilityPermissionServing = AccessibilityPermissionService(),
         aiCredentialStore: any AICredentialStoring = LocalFileAICredentialStore(),
@@ -80,6 +85,9 @@ final class SettingsViewModel: ObservableObject {
         self.appPreferencesService = appPreferencesService ?? AppPreferencesService(config: config)
         self.appearanceService = appearanceService ?? AppearanceService(config: config)
         self.shortcutService = shortcutService ?? ShortcutService(config: config)
+        self.pinnedSlotShortcutService = pinnedSlotShortcutService ?? PinnedSlotShortcutService(
+            registrationManager: CarbonMultiShortcutRegistrationManager()
+        )
         self.sourceApplicationProvider = sourceApplicationProvider
         self.accessibilityPermissionService = accessibilityPermissionService
         self.aiCredentialStore = aiCredentialStore
@@ -109,6 +117,7 @@ final class SettingsViewModel: ObservableObject {
         blockedApps = config.blockedApps
         applicationRules = config.applicationRules
         shortcutConfiguration = config.shortcutConfiguration
+        pinnedSlotShortcutPreferences = config.pinnedSlotShortcutPreferences
         selectedAppearance = config.appAppearance
         automaticPasteEnabled = config.automaticPasteEnabled
         aiModelIdentifier = config.aiModelIdentifier
@@ -397,6 +406,44 @@ final class SettingsViewModel: ObservableObject {
 
     func resetShortcut() {
         updateShortcut(.default)
+    }
+
+    func updatePinnedSlotShortcut(
+        number: PinnedSlotNumber,
+        configuration: ShortcutConfiguration,
+        isEnabled: Bool
+    ) {
+        var preferences = config.pinnedSlotShortcutPreferences
+        guard let index = preferences.firstIndex(where: { $0.number == number }) else { return }
+        preferences[index] = PinnedSlotShortcutPreference(
+            number: number,
+            configuration: configuration,
+            isEnabled: isEnabled
+        )
+
+        if isEnabled == false {
+            pinnedSlotShortcutService.unregister(number)
+            pinnedSlotShortcutStates[number] = .unregistered
+            pinnedSlotShortcutMessages[number] = nil
+            config.pinnedSlotShortcutPreferences = preferences
+            pinnedSlotShortcutPreferences = preferences
+            return
+        }
+
+        let state = pinnedSlotShortcutService.register(configuration: configuration, for: number)
+        pinnedSlotShortcutStates[number] = state
+        switch state {
+        case .registered:
+            pinnedSlotShortcutMessages[number] = nil
+            config.pinnedSlotShortcutPreferences = preferences
+            pinnedSlotShortcutPreferences = preferences
+        case .invalid:
+            pinnedSlotShortcutMessages[number] = L10n.string("pinned.shortcut.invalid")
+        case .conflict:
+            pinnedSlotShortcutMessages[number] = L10n.string("pinned.shortcut.conflict")
+        case .unregistered:
+            pinnedSlotShortcutMessages[number] = L10n.string("pinned.shortcut.unregistered")
+        }
     }
 
     private func addBlockedApp(bundleID: String, displayName: String) {
