@@ -53,6 +53,55 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         XCTAssertEqual(try repository.historyItem(id: healthy.id)?.textContent, "healthy searchable payload")
     }
 
+    func testDiagnoseAndRebuild_shouldTreatEmptyNullAndShortTextRowsAsHealthySupportedState() async throws {
+        let emptyImage = try repository.saveImage(
+            StoredClipboardImage(
+                fileURL: URL(fileURLWithPath: "/tmp/fts-health-empty-original.png"),
+                thumbnailURL: URL(fileURLWithPath: "/tmp/fts-health-empty-thumbnail.png"),
+                contentHash: "fts-health-empty-image-hash",
+                fileSize: 8,
+                width: 2,
+                height: 2,
+                format: .png
+            ),
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let nullable = try repository.saveText("nullable searchable text", sourceApp: nil, sourceBundleID: nil)
+        try database.execute("UPDATE clipboard_history SET searchable_text = NULL WHERE id = \(nullable.id);")
+        let oneCharacter = try repository.saveText("a", sourceApp: nil, sourceBundleID: nil)
+        let twoCharacters = try repository.saveText("OK", sourceApp: nil, sourceBundleID: nil)
+
+        let report = try await service.diagnose()
+        let rebuild = try await service.rebuild()
+
+        XCTAssertEqual(report.status, .healthy)
+        XCTAssertEqual(report.issues, [])
+        XCTAssertEqual(rebuild.status, .alreadyHealthy)
+        XCTAssertEqual(rebuild.report.status, .healthy)
+        XCTAssertNotNil(try repository.historyItem(id: emptyImage.id))
+        XCTAssertEqual(try repository.historyItem(id: nullable.id)?.textContent, "nullable searchable text")
+        XCTAssertEqual(try repository.historyItem(id: oneCharacter.id)?.textContent, "a")
+        XCTAssertEqual(try repository.historyItem(id: twoCharacters.id)?.textContent, "ok")
+    }
+
+    func testDiagnose_whenSQLiteStepFailsDuringPhraseMatch_shouldThrowPayloadFreeErrorInsteadOfReturningStaleOrEmpty() async throws {
+        _ = try repository.saveText("secret sqlite step failure payload", sourceApp: nil, sourceBundleID: nil)
+        service = FTSIndexHealthService(
+            databaseURL: temporary.url,
+            diagnosticHooks: FTSIndexDiagnosticHooks(forcePhraseMatchStepError: true)
+        )
+
+        do {
+            _ = try await service.diagnose()
+            XCTFail("Expected phrase-match step failure to throw")
+        } catch {
+            let message = String(describing: error)
+            XCTAssertFalse(message.contains("secret"))
+            XCTAssertFalse(message.contains("payload"))
+        }
+    }
+
     func testRebuild_shouldBeIdempotentAndPreserveBaseHistoryWhileRepairingDerivedState() async throws {
         let first = try repository.saveText("first rebuild target", sourceApp: nil, sourceBundleID: nil)
         let second = try repository.saveText("second rebuild target", sourceApp: nil, sourceBundleID: nil)
@@ -106,6 +155,27 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         await assertThrowsCancellation {
             _ = try await cancellingService.rebuild()
         }
+        XCTAssertEqual(try baseHistorySnapshot(), baseBefore)
+        XCTAssertEqual(try ftsSnapshot(), ftsBefore)
+        XCTAssertEqual(try matchedRowIDs(for: "stable"), [stable.id])
+    }
+
+    func testRebuildCancellationAfterRebuildBeforeCommit_shouldRollbackFTSAndKeepBaseHistory() async throws {
+        let stable = try repository.saveText("stable secret post rebuild payload", sourceApp: nil, sourceBundleID: nil)
+        try insertExtraFTSRow(id: 9_999, text: "secret extra orphan payload")
+        let ftsBefore = try ftsSnapshot()
+        let baseBefore = try baseHistorySnapshot()
+        let cancellingService = FTSIndexHealthService(
+            databaseURL: temporary.url,
+            rebuildHooks: FTSIndexRebuildHooks(
+                afterRebuildBeforeCommit: { throw CancellationError() }
+            )
+        )
+
+        await assertThrowsCancellation {
+            _ = try await cancellingService.rebuild()
+        }
+
         XCTAssertEqual(try baseHistorySnapshot(), baseBefore)
         XCTAssertEqual(try ftsSnapshot(), ftsBefore)
         XCTAssertEqual(try matchedRowIDs(for: "stable"), [stable.id])
