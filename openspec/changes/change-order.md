@@ -18,6 +18,10 @@ The order starts with the original 9 project phases and adds follow-up changes t
 | 8 | `optimize-data-cleanup-and-performance` | Add cleanup rules, indexes, pagination, thumbnail caching, polling tuning, and stability checks. | `add-text-clipboard-history`, `improve-history-experience`, `add-image-clipboard-history`, `add-settings-center`, `add-privacy-and-security-controls` | Core capture, listing, settings, favorites, and privacy gates are implemented. | 1000 text records search acceptably, 100 image records scroll smoothly, cleanup bounds data and file growth, CPU/memory are stable. |
 | 9 | `prepare-release-testing-and-store-assets` | Configure release packaging, sandboxing, signing, compatibility testing, QA, docs, privacy policy, and screenshots. | All implementation changes | Feature scope is frozen and previous completion gates pass. | Signed Release build launches and passes compatibility, common-app, large-content, cleanup, documentation, privacy, and screenshot checks. |
 | 10 | `add-v1-0-1-sensitive-filter-and-updates` | Deliver V1.0.1's user-controlled sensitive filtering, runtime version display, and secure GitHub Releases updates. | V1.0.0 feature and release foundations; `complete-user-controls-and-release-readiness` where its remaining release evidence applies | V1.0.0 behavior and release configuration are available for regression and upgrade testing. | V1.0.1 (build 2) preserves safe filtering by default, displays runtime bundle information, and completes a verified V1.0.0-to-V1.0.1 Sparkle upgrade without data loss. |
+| 11 | `add-v1-1-pinned-slots` | Add nine durable text/image snapshot slots for immediate reuse. | V1.0.x `PasteCoordinator`, image storage, and clear-data foundations | V1.0.5 is published and the V1.1 migration allocation is frozen. | Slot 1–9 persistence, confirmed replacement, independent image snapshots, cleanup boundaries, main-panel access, and copy/paste behavior pass. |
+| 12 | `add-v1-1-tags-and-smart-collections` | Add normalized history Tags, `tag:` search, and saved dynamic queries. | Existing structured-search pipeline and V1.1 migration allocation | Slot migration number is reserved; Tag/query semantics are frozen before FTS integration. | Tag lifecycle/cascade, dynamic collection membership, fail-closed invalid queries, clear-data behavior, and three-language UI pass. |
+| 13 | `add-v1-1-application-rules` | Upgrade Blocked Apps to compatible Record / Don't Record rules. | V1.0.x capture-source and privacy ordering foundations | Legacy Blocked Apps fixtures and best-effort attribution boundary are documented. | Lossless/idempotent preference migration, complete precedence matrix, Privacy UI, and payload-safe diagnostics pass. |
+| 14 | `add-v1-1-fts5-search-v2` | Replace fixed 500-row recall with indexed Search V2 while preserving search semantics. | `add-v1-1-tags-and-smart-collections`; V1.0.x search lifecycle and SQLite governance | Tag filtering contract and V7 migration allocation are stable. | Backfill/triggers/rebuild, Unicode/short/fuzzy compatibility, structured filters, 10k/50k/100k performance gates, concurrency, and upgrade fixtures pass. |
 
 ## Dependency Shape
 
@@ -41,6 +45,10 @@ flowchart TD
   G --> H
   H --> I["9 prepare-release-testing-and-store-assets"]
   I --> J["10 add-v1-0-1-sensitive-filter-and-updates"]
+  J --> K["11 add-v1-1-pinned-slots"]
+  K --> L["12 add-v1-1-tags-and-smart-collections"]
+  J --> M["13 add-v1-1-application-rules"]
+  L --> N["14 add-v1-1-fts5-search-v2"]
 ```
 
 ## Parallelization Notes
@@ -51,6 +59,8 @@ flowchart TD
 - `optimize-data-cleanup-and-performance` should wait until the main data-producing features exist; otherwise performance work risks optimizing incomplete query and storage paths.
 - `prepare-release-testing-and-store-assets` should be last because sandboxing, signing, and release QA can expose regressions across all earlier features.
 - `add-v1-0-1-sensitive-filter-and-updates` follows the V1.0.0 release foundation because it changes release metadata, entitlements, and the installed-app upgrade path; its V1.0.0-to-V1.0.1 test requires an installed baseline app.
+- V1.1 uses one `release/v1.1` branch with four independently reviewed changes. Reserve migrations V5 for Slots, V6 for Tags/Collections, and V7 for FTS5 before implementation; Application Rules uses a backward-compatible preference migration.
+- Application Rules can proceed independently after its legacy preference fixtures exist. FTS5 must follow the stable `tag:` query contract. Smart Collections may be built on the shared search abstraction before FTS5, but final V1.1 integration must prove that saved queries behave identically after the recall layer changes.
 
 ## Archive Recommendation
 
@@ -66,5 +76,9 @@ Archive changes in the same order after each completion gate passes:
 8. `optimize-data-cleanup-and-performance`
 9. `prepare-release-testing-and-store-assets`
 10. `add-v1-0-1-sensitive-filter-and-updates`
+11. `add-v1-1-pinned-slots`
+12. `add-v1-1-tags-and-smart-collections`
+13. `add-v1-1-application-rules`
+14. `add-v1-1-fts5-search-v2`
 
 Do not archive a later change before its dependencies unless the spec deltas have been reviewed and the dependency relationship has changed.
