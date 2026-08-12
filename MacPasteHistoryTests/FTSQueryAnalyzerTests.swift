@@ -58,6 +58,18 @@ final class FTSQueryAnalyzerTests: XCTestCase {
             XCTAssertTrue(analysis.requiresCompatibilityFallback, term)
             XCTAssertTrue(analysis.reasons.contains(.normalizationSensitive), term)
             XCTAssertFalse(analysis.normalizedTerms.first?.isEmpty ?? true, term)
+            XCTAssertTrue(analysis.indexedTerms.isEmpty, term)
+            XCTAssertFalse(analysis.canUseIndexedRecall, term)
+        }
+    }
+
+    func testNormalizationSensitiveTermAlongsideSafeTerm_shouldIndexOnlySafeTerm() {
+        for sensitiveTerm in ["Cafe\u{301}", "Café", "Ａlpha"] {
+            let analysis = analyzer.analyze(terms: [sensitiveTerm, "archive"])
+
+            XCTAssertEqual(analysis.indexedTerms, ["archive"], sensitiveTerm)
+            XCTAssertTrue(analysis.canUseIndexedRecall, sensitiveTerm)
+            XCTAssertTrue(analysis.requiresCompatibilityFallback, sensitiveTerm)
         }
     }
 

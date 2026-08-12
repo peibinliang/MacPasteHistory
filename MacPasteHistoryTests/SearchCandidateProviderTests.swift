@@ -230,6 +230,58 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertNil(response.errorDescription)
         XCTAssertEqual(response.results.map(\.item.id), [target.id])
     }
+
+    func testCoordinatorWithRealProvider_shouldUseOnlySafeIndexedTermBeyondCompatibilityWindow() async throws {
+        let cafeTarget = try repository.saveText(
+            "Café archive oldest",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: Date(timeIntervalSince1970: 1_600_000_000)
+        )
+        let fullwidthTarget = try repository.saveText(
+            "Ａlpha archive oldest",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: Date(timeIntervalSince1970: 1_600_000_001)
+        )
+        for index in 1...500 {
+            _ = try repository.saveText(
+                "Café archive newer \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: Date(timeIntervalSince1970: 1_600_001_000 + Double(index))
+            )
+            _ = try repository.saveText(
+                "Ａlpha archive newer \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: Date(timeIntervalSince1970: 1_600_002_000 + Double(index))
+            )
+        }
+        let provider = RecordingRealRecallProvider(databaseURL: temporaryDatabase.url)
+        let coordinator = SearchCoordinator(
+            recallProvider: provider,
+            sleeper: ImmediateProviderTestSleeper()
+        )
+
+        let cafeResponse = await coordinator.search(
+            input: "Café archive",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let fullwidthResponse = await coordinator.search(
+            input: "Ａlpha archive",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let cafeIndexedTerms = await provider.indexedTerms(for: "Café archive")
+        let fullwidthIndexedTerms = await provider.indexedTerms(for: "Ａlpha archive")
+
+        XCTAssertEqual(cafeIndexedTerms, ["archive"])
+        XCTAssertEqual(fullwidthIndexedTerms, ["archive"])
+        XCTAssertTrue(cafeResponse.results.contains { $0.item.id == cafeTarget.id })
+        XCTAssertTrue(fullwidthResponse.results.contains { $0.item.id == fullwidthTarget.id })
+    }
 }
 
 private actor RealIndexedOnlyRecallProvider: SearchRecallCandidateProviding {
@@ -248,6 +300,31 @@ private actor RealIndexedOnlyRecallProvider: SearchRecallCandidateProviding {
         limit: Int
     ) async throws -> [ClipboardHistoryItem] {
         []
+    }
+}
+
+private actor RecordingRealRecallProvider: SearchRecallCandidateProviding {
+    private let provider: SearchCandidateProvider
+    private var termsByRawInput: [String: [String]] = [:]
+
+    init(databaseURL: URL) {
+        provider = SearchCandidateProvider(databaseURL: databaseURL)
+    }
+
+    func indexedCandidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        termsByRawInput[request.parsedQuery.rawInput] = request.parsedQuery.terms
+        return try await provider.indexedCandidates(for: request)
+    }
+
+    func compatibilityCandidates(
+        for request: SearchCandidateRequest,
+        limit: Int
+    ) async throws -> [ClipboardHistoryItem] {
+        try await provider.compatibilityCandidates(for: request, limit: limit)
+    }
+
+    func indexedTerms(for rawInput: String) -> [String]? {
+        termsByRawInput[rawInput]
     }
 }
 
