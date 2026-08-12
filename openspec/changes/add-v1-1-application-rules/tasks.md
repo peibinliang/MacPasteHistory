@@ -36,9 +36,9 @@
 ## 5. Localization And Documentation
 
 - [x] 5.1 Add matching English, Simplified Chinese, and Traditional Chinese localization keys for Application Rules titles, actions, enabled state, add/edit/remove flows, validation/errors, manual entry, and source-attribution/privacy explanations; verify all three catalogs have identical key sets.
-- [ ] 5.2 Update README/README_EN and the user guide with rule setup, action semantics, default Record behavior, precedence, migration behavior, and the best-effort attribution limitation.
-- [ ] 5.3 Update the privacy policy to document local UserDefaults storage, foreground-source inference, payload-free policy diagnostics, legacy fail-safe retention through v1.1, and the absence of network transmission.
-- [ ] 5.4 Update architecture/configuration/development documentation and changelog with the central policy boundary, versioned UserDefaults envelope, legacy migration/rollback behavior, `lastExternalApplication`, and explicitly deferred future rule actions.
+- [x] 5.2 Update README/README_EN and the user guide with rule setup, action semantics, default Record behavior, precedence, migration behavior, and the best-effort attribution limitation.
+- [x] 5.3 Update the privacy policy to document local UserDefaults storage, foreground-source inference, payload-free policy diagnostics, legacy fail-safe retention through v1.1, and the absence of network transmission.
+- [x] 5.4 Update architecture/configuration/development documentation and changelog with the central policy boundary, versioned UserDefaults envelope, legacy migration/rollback behavior, `lastExternalApplication`, and explicitly deferred future rule actions.
 
 ## 6. GREEN Checkpoint And Focused Verification
 

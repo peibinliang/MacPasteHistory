@@ -34,9 +34,17 @@ The app enables sensitive-text filtering by default. Detection runs entirely on 
 
 Users may disable the filter under **Settings → Privacy → Filter sensitive content**. The first disable request requires confirmation that matching sensitive text may then be saved to the local, unencrypted SQLite history database. Cancelling keeps filtering enabled. Re-enabling the same switch takes effect immediately and does not remove sensitive records that were already saved; those records can be deleted individually or through the clear-data controls.
 
-## App Blocking And Pause Controls
+## Application Rules And Pause Controls
 
-The capture pipeline supports paused recording and blocked application checks. For each observed pasteboard change, the app resolves the current foreground application once and reuses that immutable snapshot for the blocked-app decision, history metadata, and capture event. Switching to another foreground app after processing begins does not replace that snapshot. macOS pasteboard data does not identify which process performed the copy, so switching apps before the polling loop observes the change can cause the later foreground app to be used; blocked-app filtering is best-effort and is not an absolute security boundary. When recording is paused or the captured source app is blocked, matching clipboard changes are skipped.
+Application Rules are stored only in a versioned Codable envelope under the local `config.applicationRules` UserDefaults preference. Each enabled rule selects **Record** or **Don't Record** for one normalized application Bundle ID; an application without an enabled matching rule defaults to **Record**. Rules are configuration metadata and do not contain copied text, image bytes, or file contents.
+
+The capture pipeline evaluates **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. Pause always rejects capture. **Don't Record** rejects text and images for the observed application before payload inspection where possible. **Record** only permits evaluation to continue and never bypasses sensitive-content filtering, content-type settings, validation, deduplication, or other normal gates.
+
+For each observed pasteboard change, the app resolves the current foreground application once and reuses that immutable snapshot for the rule decision and persisted source metadata. The source provider retains `lastExternalApplication` only as a best-effort convenience for Settings and excludes 粘易 itself. macOS pasteboard data does not identify which process performed the copy, so a focus change before the polling loop observes the change can associate it with the later foreground app. Application Rules are therefore not an absolute privacy boundary.
+
+On upgrade, valid legacy `config.blockedApps` entries are migrated once and idempotently into matching **Don't Record** rules, preserving enabled state and available display/timestamp metadata. V1.1 leaves the legacy preference unchanged for downgrade compatibility. If the new envelope is malformed, enabled valid legacy entries remain a deny fail-safe instead of silently broadening capture; malformed identities are ignored. Policy and migration diagnostics may include a decision category or normalized Bundle ID, but never a clipboard payload.
+
+Application Rules add no network transmission, analytics, cloud storage, new entitlement, or new system permission. Retention, preferred content type, temporary history, encryption, and other future per-application actions are not implemented in V1.1.
 
 ## User Controls
 

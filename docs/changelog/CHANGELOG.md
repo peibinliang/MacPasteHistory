@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
+
+### Changed
+
+- Replaced the Blocked Apps settings UI with an ordered capture policy: **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. A Record rule does not bypass sensitive or normal content gates.
+- Migrated valid legacy blocked-app entries idempotently into versioned UserDefaults rules while retaining the legacy key through V1.1 for downgrade compatibility and malformed-new-data deny fallback.
+- Reused one foreground-application snapshot for each clipboard change's rule lookup and stored metadata; attribution remains best-effort because the pasteboard does not identify its producer.
+
+### Security
+
+- Kept Application Rules and migration local and payload-free, with no new network access, system permission, entitlement, or SQLite migration. Future retention, preferred-content, temporary, encrypted, and other rule actions remain out of scope.
+
 ## 1.0.5 - 2026-08-12
 
 ### Added

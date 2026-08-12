@@ -18,6 +18,16 @@ The first request to turn filtering off shows a warning that the local SQLite hi
 
 To restore the safer default, return to **Settings → Privacy** and enable **Filter sensitive content** again. Re-enabling takes effect immediately for future captures and does not require another confirmation. It does not automatically remove records saved while filtering was off; delete those records individually or use the clear-data controls if needed.
 
+## Application Rules
+
+Open **Settings → Privacy → Application Rules** to control capture by application. Enter an application name and Bundle ID, choose **Record** or **Don't Record**, and add the rule. Existing rows can be edited, enabled or disabled, changed to the other action, or removed. Bundle IDs are matched after trimming and case normalization, so equivalent spellings cannot create duplicate rules. If no enabled rule matches—or the source cannot be identified—the effective action is **Record**.
+
+Capture decisions use the fixed order **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. Global pause always wins. **Don't Record** skips both text and image capture for the observed application before payload inspection where possible. **Record** means only “continue”: sensitive-text filtering, text/image recording toggles, validation, deduplication, and other normal gates still apply.
+
+Use **Use Last External App** to propose the most recently observed valid foreground app other than 粘易. If none is available, no rule is created and manual Bundle-ID entry remains available. macOS pasteboard data does not identify the process that produced its contents, so this is best-effort foreground attribution rather than guaranteed copy origin. Rapid focus changes can associate a clipboard change with the later foreground app.
+
+On the first V1.1 read after an upgrade, every valid legacy Blocked Apps entry is migrated to a matching **Don't Record** rule, including its enabled or disabled state. Migration is idempotent and later edits to the new rule win. V1.1 retains the legacy preference unchanged for downgrade compatibility and as a deny fail-safe if the new rule envelope is malformed; it is not a second editable rule list.
+
 ## Browse, Search, And Filter
 
 The history overlay groups records into **Just Now**, **Today**, and **Earlier** sections. Use the recent-source ribbon to focus on an application, the search field to filter text history, and the filter menu to choose all/text/image records, a time range, or favorites. Long text opens in the detail view; image records show thumbnails and an image detail preview.
@@ -56,7 +66,7 @@ Use row actions to favorite, restore, or delete individual records. **Clear Text
 
 ## Settings
 
-Settings are organized into **General**, **Privacy**, **AI Text Tools**, **Storage and Data**, and **About & Updates**. They include text/image recording toggles, sensitive-content filtering, launch-at-login preference backed by macOS Login Items, Dock icon preference, history retention days, text/image count limits, single-image size limit, total storage cap, DeepSeek model, translation target and credential controls, token statistics, and software update controls. The single-image size limit applies to new image captures, while cleanup runs on startup and uses the count and storage limits to bound local data growth.
+Settings are organized into **General**, **Privacy**, **AI Text Tools**, **Storage and Data**, and **About & Updates**. They include text/image recording toggles, Application Rules, sensitive-content filtering, launch-at-login preference backed by macOS Login Items, Dock icon preference, history retention days, text/image count limits, single-image size limit, total storage cap, DeepSeek model, translation target and credential controls, token statistics, and software update controls. The single-image size limit applies to new image captures, while cleanup runs on startup and uses the count and storage limits to bound local data growth.
 
 General settings also include **Appearance** with **Follow System**, **Light**, and **Dark** options. Appearance changes apply immediately and persist across launches; following the system remains the default.
 
@@ -68,6 +78,6 @@ Automatic and manual checks request the fixed GitHub Pages appcast and may downl
 
 ## Privacy Notes
 
-Clipboard content stays on this Mac and is not uploaded by update checks, except for text you explicitly submit through AI Polishing or AI Translation, which is sent to DeepSeek after disclosure. Keep sensitive-content filtering enabled if you do not want recognized sensitive patterns stored locally, use blocked-app controls for applications whose clipboard changes should always be skipped, and do not submit sensitive data remotely if you do not want it processed. Sensitive detection is best-effort, so release behavior should still be verified against your actual workflow before distribution.
+Clipboard content stays on this Mac and is not uploaded by update checks, except for text you explicitly submit through AI Polishing or AI Translation, which is sent to DeepSeek after disclosure. Application Rules are local UserDefaults configuration; rule decisions and diagnostics do not include clipboard payloads and introduce no network request. Keep sensitive-content filtering enabled if you do not want recognized sensitive patterns stored locally, use **Don't Record** rules for applications whose observed clipboard changes should be skipped, and do not submit sensitive data remotely if you do not want it processed. Source attribution and sensitive detection are both best-effort, so release behavior should still be verified against your actual workflow before distribution.
 
 The current release does not encrypt the local history database or app-managed image files. Use macOS account security and disk encryption such as FileVault if you need device-level protection for local files.

@@ -413,3 +413,11 @@
 - Local API-key storage intentionally avoids Keychain prompts but is plaintext and weaker than Keychain; users relying on stronger at-rest secret protection should avoid saving the key locally.
 - Existing historical Keychain entries are not migrated or deleted automatically.
 - Universal Automatic Paste still cannot be implemented without Accessibility permission using public macOS APIs.
+
+## 2026-08-12 — V1.1 Application Rules
+
+- Replaced the Privacy Blocked Apps editor with local Application Rules supporting exactly Record and Don't Record, normalized Bundle-ID matching, enabled state, default Record, and add/edit/remove flows.
+- Consolidated clipboard capture ordering in `ClipboardMonitor.pollOnce()`: Global Pause, one foreground snapshot, Application Rule, sensitive filtering, then existing normal text/image gates. Record continues evaluation and never bypasses later privacy or content controls.
+- Added a versioned `config.applicationRules` Codable envelope in UserDefaults and an additive, idempotent migration from `config.blockedApps`. The legacy key remains unchanged through V1.1 for downgrade and malformed-envelope enabled-deny fallback; no SQLite version changed.
+- Added best-effort `lastExternalApplication` tracking that excludes 粘易 and supplies the Settings shortcut while documenting that pasteboard producer identity is unavailable and focus races can misattribute a copy.
+- Kept rule decisions and diagnostics payload-free and local. The change adds no network access, entitlement, or permission; Retention, Preferred Content Type, Temporary, Encrypted, and other future rule actions remain deferred.

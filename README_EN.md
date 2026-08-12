@@ -72,7 +72,10 @@
 ### Privacy and security controls
 
 - Enables text and image recording independently, with an option to pause all recording
-- Blocks the current foreground app in one click, or manages blocked apps by name and bundle identifier
+- Manages per-application **Record** or **Don't Record** rules under **Settings → Privacy → Application Rules**, including add, edit, enable/disable, and remove controls; applications without an enabled matching rule default to **Record**
+- Evaluates capture in the fixed order **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. **Record** only continues to later gates and never bypasses sensitive-content or text/image recording settings
+- Migrates legacy blocked apps once into **Don't Record** rules while retaining the V1.1 legacy preference as a downgrade and malformed-new-data deny fail-safe
+- Offers the last valid external foreground app for quick setup. Because macOS pasteboard data does not identify the process that copied it, attribution is best-effort and can be wrong around focus changes
 - Enables sensitive-content filtering by default, skipping common password, token, identity, and payment-card patterns
 - V1.0.3 uses structured categories, confidence, and safe reason codes to avoid treating developer IDs, hashes, and ordinary long text as secrets
 - Allows filtering to be disabled under **Settings → Privacy**; the first disable request warns that sensitive text may be written to the local unencrypted SQLite history database. Re-enable the same switch at any time for immediate protection
@@ -125,7 +128,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 
 ## Privacy
 
-Clipboard history, images, and preferences stay on the device by default. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing is an explicit remote feature that sends only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
+Clipboard history, images, Application Rules, and preferences stay on the device by default. Application Rules are stored in local UserDefaults, policy diagnostics exclude clipboard payloads, and this feature adds no network request or system permission. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing and AI Translation are explicit remote features that send only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
 
 ## Documentation
 

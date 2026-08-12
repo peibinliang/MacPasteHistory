@@ -5,7 +5,10 @@
 ```mermaid
 flowchart LR
     PB[NSPasteboard] --> MON[ClipboardMonitor]
-    MON --> REP[ClipboardHistoryRepository]
+    CFG[Versioned Application Rules in UserDefaults] --> POLICY[Capture policy path]
+    SRC[Foreground snapshot + lastExternalApplication] --> POLICY
+    MON --> POLICY
+    POLICY --> REP[ClipboardHistoryRepository]
     REP --> DB[(SQLite + image files)]
     DB --> SEARCH[Read-only SearchCandidateProvider]
     DB --> RECON[Read-only Storage Reconciliation]
@@ -25,11 +28,11 @@ flowchart LR
 | Module | Responsibility |
 |---|---|
 | `App` | App lifecycle, status item and fullscreen-safe `HistoryPanelWindow`. |
-| `Clipboard` | Pasteboard observation, capture filtering, writes and restoration suppression. |
+| `Clipboard` | Pasteboard observation, single-snapshot source attribution, ordered capture-policy orchestration, writes and restoration suppression. |
 | `Database` | Schema migration, transactional writes, local history metadata and capture events. |
 | `Search` | Parse structured input, merge controls, issue read-only candidate queries and rank results. |
 | `ContentActions` | Classification, deterministic local transforms, session history and syntax tokens. |
-| `Services` | Automatic-paste policy, local AI credential boundary, and explicit DeepSeek text-processing client. |
+| `Services` | Application Rules/configuration, foreground-source provider, privacy checks, automatic-paste policy, local AI credential boundary, and explicit DeepSeek text-processing client. |
 | `OCR` | Explicit user-triggered Vision request for one managed image at a time. |
 | `Services` | Shared application services, including the testable Sparkle update boundary. |
 | `ViewModels` / `Views` | Main-actor state and SwiftUI/AppKit presentation. |
@@ -39,6 +42,14 @@ flowchart LR
 `DatabaseInitializer` opens the writer connection. `SearchCandidateProvider` is an actor that opens, uses and closes a read-only connection per request. SQLite remains in default `DELETE` journal mode with a 1,000 ms busy timeout and `BEGIN IMMEDIATE` write transactions; WAL was tested with the same correctness matrix but rejected for V1.0.3 because its sidecars remained after the tested shutdown lifecycle. After synchronous retention cleanup, startup dispatches storage reconciliation to a utility queue with its own read-only SQLite connection, so history opening and clipboard monitoring do not wait for image decoding. Reconciliation inventories canonical `images`, `thumbnails`, and `temporary` roots, reports drift using counts, retains ordinary orphaned or uncertain files, and mutates only a safely referenced missing thumbnail or an unreferenced `mph-image-*.tmp` file older than 24 hours. Clipboard capture, search, deterministic actions, OCR, and reconciliation remain local. The sole network path is an explicitly selected AI polishing or translation action: after first-use disclosure, the current action text is sent over HTTPS to DeepSeek. The API key is stored in an owner-only plaintext file under Application Support instead of the default Keychain runtime path, trading weaker at-rest protection for no Keychain access after relaunch. SQLite stores provider/model/token counts only, never prompts, source text, responses, or credentials.
 
 Automatic paste is controlled by a persisted default-off preference and live Accessibility trust. `PasteCoordinator` is the single MainActor orchestration boundary for history items and content-action output: it writes the clipboard, evaluates the shared policy, prepares the panel for dispatch, activates the captured target app, waits for focus transfer, sends `Command-V`, and records exactly one paste or reuse outcome. The policy returns clipboard-only, permission-required, or ready; every path writes the clipboard first, while only ready may activate and dispatch. Cancellation and target/command failure keep a typed clipboard-available fallback instead of retrying or double-counting.
+
+## Application Rules capture policy
+
+`ClipboardMonitor.pollOnce()` is the single capture-policy path. It consumes an internal-restore suppression marker, applies global pause, snapshots the foreground application exactly once through `SourceApplicationProvider`, resolves the normalized **Record** / **Don't Record** action through `PrivacyService`, and only then reads eligible image or text payloads. Sensitive-text filtering and the existing content-type/validation/deduplication path remain mandatory after **Record**. This enforces **Global Pause → Application Rule → Sensitive Filter → Normal Capture** without allowing **Record** to force persistence.
+
+Application Rules use a versioned Codable envelope under `config.applicationRules` in `UserDefaults`; they do not use SQLite. Bundle IDs are trimmed and lowercased at configuration and lookup boundaries. The first read migrates valid `config.blockedApps` entries additively to **Don't Record**, including disabled entries, without overwriting later new-rule edits. V1.1 retains the legacy key unchanged for downgrade and malformed-envelope deny fallback; a malformed new envelope is not overwritten with an empty list. `SourceApplicationProvider.lastExternalApplication` remembers only valid external foreground identities and excludes this app so Settings can offer a useful best-effort candidate while it is frontmost.
+
+The pasteboard provides no producer identity, so the foreground snapshot can race with focus changes and must not be represented as guaranteed origin. Rules, migration, and policy diagnostics are payload-free and remain local. This feature adds no network path, entitlement, system permission, or SQLite migration. Retention, preferred content type, temporary, encrypted, and other future rule actions remain outside V1.1.
 
 ## Search, action and OCR lifecycle
 
