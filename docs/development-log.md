@@ -439,3 +439,15 @@
 - Integrated slot deletion into confirmed Clear All Data with deterministic best-effort component failure reporting, while regression fixtures prove ordinary History deletion, retention/count/storage cleanup, and reconciliation do not own slot rows or assets.
 - Added matching English, Simplified Chinese, and Traditional Chinese Pinned Slot presentation strings plus automated ViewModel behavior, panel keyboard policy, shortcut service/runtime, cleanup, migration, paste integration, and Clear All Data coverage.
 - Final Pinned Slots automated verification passed 517/517 tests. Layout, accessibility-label, relaunch, manual running-app QA, and external shortcut interaction evidence remain open and are not substituted by the automated result.
+
+## 2026-08-12 — V1.1 Tags And Smart Collections
+
+- Added one shared Unicode identity normalizer for Tag names, Collection names, and Collection queries, covering trimming, canonical/compatibility normalization, POSIX case folding, control-character rejection, and user-perceived length bounds.
+- Added immutable transactional migration V6 with `tags`, `history_tags`, and `smart_collections`, verified parent-directed cascades, non-redundant indexes, fresh/V4/V5 upgrades, failure rollback/retry, and reopen behavior.
+- Added bounded race-safe Tag CRUD and association repositories, ordered Smart Collection CRUD/reorder/compaction, batch History Tag hydration, and a monotonic mutation revision.
+- Extended the public parser, suggestions, immediate filter, and bound database provider with quoted/escaped `tag:` syntax, Unicode-key deduplication, repeated-Tag AND semantics, stale-snapshot suppression, and generation ownership.
+- Added Tag-management ViewModel operations for text/image History and dynamic Smart Collection execution through the ordinary search pipeline. Malformed queries, unsupported versions, and provider failures fail closed; deleted referenced Tags produce zero matches.
+- Extended confirmed Clear All so Collections, associations, Tags, and History delete in one SQLite transaction before existing best-effort file cleanup. Ordinary cleanup ignores Tags and preserves unused reusable Tags.
+- Added matching English, Simplified Chinese, and Traditional Chinese controls, bounds, confirmation, fail-closed, empty-state, accessibility, retry, and Clear All messages. Documentation records the V6 schema, rollback, search, cleanup, privacy, and V7 consumer contract.
+- Organization metadata remains local and payload-free in public logs, with no new network path, Keychain access, Accessibility request, automation permission, entitlement, analytics, or external storage.
+- History row/detail Tag controls and Collection navigation remain unconnected. Manual macOS UI, accessibility, keyboard, relaunch, compact/light/dark, cleanup, and Clear All QA remain open; no automated evidence substitutes for those gates.

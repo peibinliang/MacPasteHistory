@@ -10,6 +10,8 @@ The app initializes a SQLite database file at:
 
 The database is migrated on startup by `MigrationManager`.
 
+Published V1–V4 migrations remain immutable, V5 owns Pinned Slots, and additive V6 owns Tags and Smart Collections. V7 remains reserved for FTS5 Search V2.
+
 ## Tables
 
 ### `schema_migrations`
@@ -98,6 +100,45 @@ deletion. Assignment cleans failed staging/promotion, removes the previous asset
 only after row commit, and uses quarantine restoration when a clear/delete rolls
 back. Ordinary History rows and image files do not own slot snapshots.
 
+### `tags`
+
+Migration V6 stores reusable local Tag identity. The application—not SQLite `NOCASE`—generates `normalized_key` through the shared Unicode normalizer.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | INTEGER | Yes | Auto increment | Primary key. |
+| `name` | TEXT | Yes | None | Display name validated to 1–32 user-perceived characters. |
+| `normalized_key` | TEXT | Yes | None | Unique compatibility-normalized locale-independent case-folded identity. |
+| `created_at` | TEXT | Yes | None | Canonical SQLite timestamp. |
+| `updated_at` | TEXT | Yes | None | Canonical SQLite timestamp. |
+
+### `history_tags`
+
+Stores the many-to-many association only. Each History item has at most 20 distinct Tags, enforced inside the repository write transaction.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `history_id` | INTEGER | Yes | None | References `clipboard_history(id) ON DELETE CASCADE`. |
+| `tag_id` | INTEGER | Yes | None | References `tags(id) ON DELETE CASCADE`. |
+| `created_at` | TEXT | Yes | None | Association creation time. |
+
+The composite primary key is `(history_id, tag_id)`. Foreign keys point from associations to their parents: deleting History or a Tag removes association rows only; deleting a Tag cannot delete History.
+
+### `smart_collections`
+
+Stores dynamic saved-query definitions, never membership rows or History payload copies.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | INTEGER | Yes | Auto increment | Primary key. |
+| `name` | TEXT | Yes | None | Display name validated to 1–64 characters. |
+| `normalized_name_key` | TEXT | Yes | None | Unique shared-normalizer identity. |
+| `query` | TEXT | Yes | None | Original query validated to 1–512 characters and zero parser issues. |
+| `query_version` | INTEGER | Yes | None | Public query contract version; current value is `1`. |
+| `sort_order` | INTEGER | Yes | None | Unique contiguous zero-based order. |
+| `created_at` | TEXT | Yes | None | Canonical SQLite timestamp. |
+| `updated_at` | TEXT | Yes | None | Canonical SQLite timestamp. |
+
 ## Indexes
 
 | Index | Fields | Purpose |
@@ -109,6 +150,15 @@ back. Ordinary History rows and image files do not own slot snapshots.
 | `idx_clipboard_text_content` | `text_content` | Keyword search support. |
 | `idx_ai_token_usage_model_created_at` | `model_identifier`, `created_at` | Per-model aggregation. |
 | `idx_ai_token_usage_created_at` | `created_at` | Time-ordered aggregation. |
+| `idx_history_tags_tag_history` | `tag_id`, `history_id` | Tag filtering and reverse association lookup. |
+
+The `history_tags` composite primary key already supplies the `(history_id, tag_id)` lookup/uniqueness contract, so V6 does not add a redundant second index.
+
+## V6 Migration And Cleanup
+
+Fresh databases and tested V4/V5 upgrades create the same three V6 tables without changing existing History or Pinned Slot rows. V6 runs transactionally; injected failure leaves no partial table or migration record and a later startup can retry. Reopen preserves organization rows and a single V6 record. Rollback is non-destructive: an older compatible binary ignores the additive V6 tables rather than deleting them or marking the schema down.
+
+Confirmed Clear All deletes `smart_collections`, `history_tags`, `tags`, and `clipboard_history` in one transaction before existing best-effort file cleanup. A database failure rolls back all organization and History rows. Ordinary retention/count/storage cleanup ignores Tags, deletes eligible History and cascading associations, and keeps unused reusable Tags.
 
 ## Planned Tables
 

@@ -24,6 +24,9 @@ flowchart LR
     SLOTREP[PinnedSlotRepository CAS] --> SLOTDB[(pinned_slots V5)]
     SLOTREP --> SLOTIMG[PinnedSlotImageStorage]
     SLOTIMG --> SLOTFILES[PinnedSlots staging/assets/trash]
+    TAGREP[HistoryTagRepository + revision] --> ORGDB[(Tags / associations V6)]
+    COLREP[SmartCollectionRepository] --> ORGDB
+    ORGDB --> SEARCH
 ```
 
 ## Module boundaries
@@ -32,8 +35,8 @@ flowchart LR
 |---|---|
 | `App` | App lifecycle, status item and fullscreen-safe `HistoryPanelWindow`. |
 | `Clipboard` | Pasteboard observation, single-snapshot source attribution, ordered capture-policy orchestration, writes and restoration suppression. |
-| `Database` | Schema migration, transactional writes, local history metadata and capture events. |
-| `Search` | Parse structured input, merge controls, issue read-only candidate queries and rank results. |
+| `Database` | Schema migration, transactional writes, local history metadata/capture events, Tags, associations, and Smart Collection definitions. |
+| `Search` | Parse structured input including public `tag:` conditions, merge controls, issue bound read-only candidate queries, and rank results. |
 | `ContentActions` | Classification, deterministic local transforms, session history and syntax tokens. |
 | `Services` | Application Rules/configuration, foreground-source provider, privacy checks, automatic-paste policy, local AI credential boundary, and explicit DeepSeek text-processing client. |
 | `OCR` | Explicit user-triggered Vision request for one managed image at a time. |
@@ -96,6 +99,18 @@ successful edits immediately, and displays conflicts only for the affected slot.
 Persisted defaults project nine disabled entries. Confirmed Clear All
 uses `PinnedSlotDataClearService`; ordinary History deletion and cleanup never
 enumerate slot rows or `PinnedSlots` assets.
+
+## Tags And Smart Collections architecture
+
+Additive migration V6 creates `tags`, `history_tags`, and `smart_collections`. `UnicodeIdentityNormalizer` is the single application-level identity boundary: it trims Unicode whitespace/newlines, rejects control characters, canonically composes display text, and derives compatibility-normalized locale-independent case-folded keys. Tag names accept 1–32 user-perceived characters, Collection names 1–64, Collection queries 1–512, each History at most 20 Tags, and the database at most 100 Collections. SQLite `NOCASE` is not part of this identity contract.
+
+`ClipboardHistoryRepository` batch-hydrates loaded text and image rows with deterministic Tag display/key snapshots. `HistoryTagRepository` advances a process-local monotonic revision after effective attach, detach, rename, or delete mutations. `HistoryTagManagementViewModel` refreshes the affected snapshot, while `ClipboardHistoryViewModel.applyTagMutation` replaces loaded rows, invalidates search ownership, and re-executes an active query. Immediate Tag results are suppressed when a loaded revision is stale; database filtering binds normalized keys and requires every distinct requested Tag. Existing request/generation ownership prevents older asynchronous responses from replacing newer state.
+
+`SmartCollectionRepository` stores only a normalized unique name, original query, `query_version = 1`, contiguous zero-based `sort_order`, and timestamps. Append, reorder, and delete compaction use `BEGIN IMMEDIATE` plus collision-safe temporary ordering. There are no membership rows or payload copies. Opening or refreshing a Collection uses the same public parser, filter merger, candidate provider, and ranker as ordinary search. Malformed saved queries, unsupported versions, and provider failures publish zero History while preserving the definition; a valid reference to a deleted Tag also yields zero matches.
+
+Confirmed Clear All deletes Collections, associations, Tags, and History in one database transaction before existing best-effort file cleanup. Ordinary retention/count/storage cleanup ignores Tags, deleting eligible History and its associations while retaining reusable Tags. All organization metadata stays in local Application Support SQLite, is excluded from public logs, and adds no network path, Keychain access, entitlement, Accessibility request, or automation permission. The later V7 FTS5 change must consume this public parser/filter contract rather than reinterpret saved queries.
+
+The persistence, search, Tag-management ViewModel, dynamic Collection execution, and App repository wiring are implemented. History row/detail Tag controls and Collection navigation are not yet connected, so accessibility and running-app manual QA remain open.
 
 ## Search, action and OCR lifecycle
 

@@ -50,6 +50,14 @@ Application Rules add no network transmission, analytics, cloud storage, new ent
 
 Users can disable text recording, disable image recording, delete individual records, clear text history, or clear all local data. Clear-all removes database history records and app-managed image files. Standard macOS backups or external copies outside the app's control may retain older data.
 
+## Tags And Smart Collections
+
+V1.1 organization metadata stays inside `clipboard.db` under Application Support. It includes Tag display names and normalized identity keys, History-to-Tag associations, and Smart Collection names, original structured queries, query versions, ordering, and timestamps. Smart Collections store no membership rows, History IDs, clipboard payload copies, images, prompts, or AI output.
+
+Tag and Collection names, saved queries, normalized keys, and clipboard payloads are excluded from public logs and diagnostics. This feature adds no analytics, external storage, network request, Keychain access, Accessibility request, automation permission, entitlement, or third-party service.
+
+Tags are organization metadata, not retention protection. Ordinary History retention, count, and storage cleanup continues to delete eligible History and cascades only its associations; unused reusable Tags remain. Confirmed **Clear All Data** deletes Smart Collections, associations, Tags, and History in one SQLite transaction before the existing best-effort payload-file cleanup. A failed database transaction rolls back all of those rows.
+
 ## Pinned Slot Storage Boundary
 
 The V1.1 Pinned Slots feature stores occupied slot metadata and text

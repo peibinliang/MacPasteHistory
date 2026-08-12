@@ -39,9 +39,18 @@
 
 - Organizes history into **Just Now**, **Today**, and **Earlier**, with quick filters for recently used source apps
 - Supports text search, text/image filters, time-range filters, and a favorites-only view
-- Supports structured `app:`, `type:`, `fav:`, `before:`, and `after:` queries, with suggestions and removable filter tokens
+- Supports structured `app:`, `type:`, `fav:`, `before:`, `after:`, and `tag:` queries, with suggestions and removable filter tokens
+- Quotes Tag names containing spaces as `tag:"Design System"`; distinct repeated `tag:` conditions use AND semantics, Unicode-equivalent names share one identity, and invalid Tag conditions never broaden to all History
 - Ranks results using text relevance, fuzzy matching, recency, usage, favorites, and source application signals
 - Includes long-text details, image previews, pagination, favorites, and per-item deletion
+
+### Tags and Smart Collections (V1.1 internal capability)
+
+- Implements data and ViewModel operations to create or reuse, attach, detach, rename, and confirm deletion of Tags for text and image History; Tag names contain 1–32 user-perceived characters and each History item accepts at most 20 distinct Tags
+- Uses one Unicode trimming, normalization, and locale-independent case-folding contract; deleting a Tag removes only the Tag and its associations, never History payloads
+- Stores each Smart Collection as a unique name, original structured query, and stable order without membership rows or History payload copies; names contain 1–64 characters, queries 1–512, and the app permits at most 100 Collections
+- Dynamically executes every open or refresh through the same parser, filter, candidate-provider, and ranking pipeline as ordinary search; deleted referenced Tags produce zero matches and malformed queries, unknown query versions, or provider failures fail closed
+- Persistence, search, the Tag-management ViewModel, dynamic Collection execution, and app dependency wiring are implemented. History row/detail Tag controls and Collection navigation remain unconnected, so internal APIs are not presented as completed manual UI evidence
 
 ### Pinned Slots
 
@@ -101,7 +110,8 @@
 - Configures retention days, text/image count limits, per-image size limits, and a total storage cap
 - Cleans up expired or excess records on startup and removes their local image files
 - Reconciles database/image storage asynchronously after startup, rebuilding only provably safe thumbnails and removing app-owned temporary files older than 24 hours
-- Clears text history separately or deletes all local history, images, token usage, Pinned Slots, and slot-owned images at once
+- Clears text history separately or deletes all local history, Tags and associations, Smart Collections, images, token usage, Pinned Slots, and slot-owned images at once
+- Does not let Tags protect History from ordinary retention, count, or storage cleanup; deleting History cascades only its associations and leaves reusable Tags available
 - Supports launch at login and showing or hiding the Dock icon
 - Supports Follow System, Light, and Dark appearances with immediate updates
 - Provides Simplified Chinese, Traditional Chinese, and English interfaces
@@ -137,7 +147,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 
 ## Privacy
 
-Clipboard history, images, Application Rules, and preferences stay on the device by default. Application Rules are stored in local UserDefaults, policy diagnostics exclude clipboard payloads, and this feature adds no network request or system permission. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing and AI Translation are explicit remote features that send only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
+Clipboard history, images, Tags, Smart Collections, Application Rules, and preferences stay on the device by default. Tag and Collection definitions live in local SQLite, copy no History payload, and add no network request or system permission. Application Rules are stored in local UserDefaults and policy diagnostics exclude clipboard payloads. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing and AI Translation are explicit remote features that send only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
 
 ## Documentation
 

@@ -7,6 +7,9 @@
 - Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
 - Added exactly nine Pinned Slots for independent History text/image snapshots and custom text, with main-panel previews, History assignment, replacement confirmation, clear controls, and panel-local `1`–`9` reuse.
 - Added typed Pinned Slot copy/paste routing, exact-once usage attribution, and a Settings editor for disabled-by-default per-slot global shortcuts with inline isolated conflict feedback.
+- Added immutable SQLite migration V6, Unicode-normalized reusable Tags, batch-hydrated revisioned Tag snapshots, and safe quoted/repeated `tag:` search with identical immediate/database AND semantics.
+- Added ordered Smart Collection definitions and dynamic fail-closed execution through the existing parser, filter, candidate-provider, and ranker pipeline without membership rows or History payload copies.
+- Added Tag-management and Smart Collection execution ViewModel APIs plus App repository wiring; user-visible History Tag controls and Collection navigation remain pending and are not claimed as completed UI.
 
 ### Changed
 
@@ -14,10 +17,12 @@
 - Migrated valid legacy blocked-app entries idempotently into versioned UserDefaults rules while retaining the legacy key through V1.1 for downgrade compatibility and malformed-new-data deny fallback.
 - Reused one foreground-application snapshot for each clipboard change's rule lookup and stored metadata; attribution remains best-effort because the pasteboard does not identify its producer.
 - Kept Pinned Slots independent from ordinary History deletion and cleanup, while confirmed Clear All Data removes slot rows and proven slot-owned assets. Copy needs no Accessibility permission; Automatic Paste continues to use the existing permission gate and manual fallback.
+- Kept Tags from protecting History during ordinary retention/count/storage cleanup, while confirmed Clear All Data now deletes Smart Collections, associations, Tags, and History atomically before existing best-effort file cleanup.
 
 ### Security
 
 - Kept Application Rules and migration local and payload-free, with no new network access, system permission, entitlement, or SQLite migration. Future retention, preferred-content, temporary, encrypted, and other rule actions remain out of scope.
+- Kept Tag/Collection names, normalized keys, saved queries, and clipboard payloads out of public logs. V6 organization metadata stays in local Application Support SQLite and adds no network, Keychain, Accessibility, automation permission, entitlement, analytics, or external storage.
 
 ## 1.0.5 - 2026-08-12
 

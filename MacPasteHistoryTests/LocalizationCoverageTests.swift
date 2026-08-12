@@ -40,7 +40,27 @@ final class LocalizationCoverageTests: XCTestCase {
             "Copy Slot", "Paste Slot", "Pinned slot saved.", "Pinned slot cleared.",
             "Enter non-empty text within the allowed limit.", "The pinned slot changed. Try again.",
             "Pinned slot operation failed.", "pinned.shortcut.conflict", "pinned.shortcut.invalid",
-            "pinned.shortcut.unregistered", "Pinned Slot Shortcuts"
+            "pinned.shortcut.unregistered", "Pinned Slot Shortcuts",
+            "Tags", "Manage Tags", "Assign Tag", "Create and Attach Tag", "Rename Tag", "Remove Tag from History",
+            "Delete Tag", "Tag Name", "Enter a tag name", "No tags assigned.", "No reusable tags yet.", "Delete Tag?",
+            "Deleting this tag removes it from every history item but does not delete clipboard history or its payloads.",
+            "Existing tag attached.", "Tag created and attached.", "Tag removed from history.", "Tag renamed.",
+            "Tag deleted.", "Tag deletion cancelled.", "Tag name cannot be empty.", "Tag name is too long.",
+            "Tag name contains unsupported characters.", "This history item has reached its tag limit.",
+            "A tag with the same name already exists.", "This history item no longer exists.", "This tag no longer exists.",
+            "Tag operation failed. Please try again.", "Tag list", "Attached tags", "Add or remove tags",
+            "Smart Collections", "New Smart Collection", "Edit Smart Collection", "Delete Smart Collection",
+            "Move Smart Collection Up", "Move Smart Collection Down", "Refresh Smart Collection", "Smart Collection Name",
+            "Search Query", "Enter a collection name", "Enter a structured search query", "No Smart Collections yet.",
+            "No history matches this Smart Collection.", "Delete Smart Collection?",
+            "Deleting this Smart Collection removes only its saved definition. History and Tags are unchanged.",
+            "Smart Collection name is invalid.", "Smart Collection query must be edited.",
+            "A Smart Collection with the same name already exists.", "Smart Collection limit reached.",
+            "Smart Collection query format is unsupported.", "Smart Collection no longer exists.",
+            "Smart Collection order could not be saved.", "Smart Collection search is unavailable.",
+            "Smart Collection operation failed. Please try again.", "Smart Collection list", "Saved query: %@",
+            "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag.",
+            "Invalid tag search condition.", "Unterminated tag search quote."
         ]
         let localizations = ["en", "zh-Hans", "zh-Hant"]
 

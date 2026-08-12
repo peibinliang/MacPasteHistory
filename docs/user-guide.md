@@ -64,7 +64,18 @@ unsafe or external paths are never followed.
 
 The history overlay groups records into **Just Now**, **Today**, and **Earlier** sections. Use the recent-source ribbon to focus on an application, the search field to filter text history, and the filter menu to choose all/text/image records, a time range, or favorites. Long text opens in the detail view; image records show thumbnails and an image detail preview.
 
-Structured search is available in the same field. Examples include `app:terminal type:shell docker`, `fav:true`, and `before:7d`. Tokens can be removed individually and ordinary terms remain highlighted in matching results.
+Structured search is available in the same field. Examples include `app:terminal type:shell docker`, `fav:true`, `before:7d`, `tag:Work`, and `tag:"Design System"`. Distinct repeated Tag conditions use AND semantics, so `tag:Work tag:Urgent` requires both Tags; Unicode-equivalent names share one identity. Blank, oversized, malformed, control-character, or unterminated Tag conditions remain removable issues and never broaden into an unfiltered result. Tokens can be removed individually and ordinary terms remain highlighted in matching results.
+
+## Tags And Smart Collections
+
+V1.1 now has the local data, search, mutation, and dynamic-execution boundaries for Tags and Smart Collections. User-facing History row/detail Tag controls and Collection navigation are not connected on the current branch, so this section describes the implemented contract rather than completed manual UI evidence.
+
+- A Tag name contains 1–32 user-perceived characters after trimming, cannot contain control characters, and is reused when its Unicode-normalized identity already exists.
+- Each text or image History item accepts at most 20 distinct Tags. Attach, detach, rename, and confirmed Tag deletion preserve the History payload.
+- Deleting a Tag removes its associations everywhere. Deleting History removes only its associations and leaves reusable Tags available.
+- A Smart Collection stores a unique 1–64 character name and the original 1–512 character structured query. At most 100 definitions are stored in stable user order.
+- Collections never store membership rows or payload copies. Opening or refreshing one dynamically executes its query through the ordinary search pipeline.
+- A valid Collection that references a deleted Tag returns zero matches. A malformed stored query, unsupported query version, or candidate-provider failure returns no History and preserves the definition for edit/retry.
 
 ## Content Actions And OCR
 
@@ -94,7 +105,7 @@ macOS does not provide a public, permission-free API that inserts pasteboard con
 
 ## Manage Data
 
-Use row actions to favorite, restore, or delete individual records. **Clear Text** removes text history from the main window without clearing Pinned Slots. **Settings → Clear All Data** asks for confirmation and then removes local history records, stored History images, token usage, all Pinned Slots, and proven slot-owned files.
+Use row actions to favorite, restore, or delete individual records. Tags do not protect History from retention, count, or storage cleanup; deleting History cascades only its Tag associations and leaves reusable Tags available. **Clear Text** removes text history from the main window without clearing Pinned Slots. **Settings → Clear All Data** asks for confirmation, atomically removes Smart Collections, History–Tag associations, Tags, and History from SQLite, then performs the existing best-effort cleanup of stored History images, token usage, all Pinned Slots, and proven slot-owned files.
 
 ## Settings
 
@@ -111,5 +122,7 @@ Automatic and manual checks request the fixed GitHub Pages appcast and may downl
 ## Privacy Notes
 
 Clipboard content stays on this Mac and is not uploaded by update checks, except for text you explicitly submit through AI Polishing or AI Translation, which is sent to DeepSeek after disclosure. Application Rules are local UserDefaults configuration; rule decisions and diagnostics do not include clipboard payloads and introduce no network request. Keep sensitive-content filtering enabled if you do not want recognized sensitive patterns stored locally, use **Don't Record** rules for applications whose observed clipboard changes should be skipped, and do not submit sensitive data remotely if you do not want it processed. Source attribution and sensitive detection are both best-effort, so release behavior should still be verified against your actual workflow before distribution.
+
+Tag names, normalized identity keys, History associations, Smart Collection names, original queries, versions, and ordering stay in the local Application Support SQLite database. Collections contain no History payload copies or membership cache. This organization feature adds no network request, analytics, Keychain use, Accessibility request, automation permission, entitlement, or external storage.
 
 The current release does not encrypt the local history database or app-managed image files. Use macOS account security and disk encryption such as FileVault if you need device-level protection for local files.
