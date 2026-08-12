@@ -27,6 +27,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     private let pageSize: Int
     private let searchCoordinator: (any SearchCoordinating)?
     private let smartCollectionRepository: SmartCollectionRepository?
+    private let tagRepository: HistoryTagRepository?
     private let listCoordinator: any HistoryListCoordinating
     private let searchLifecycle: any SearchTaskLifecycleManaging
     private let selectionState: any HistorySelectionManaging
@@ -41,6 +42,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         pageSize: Int = 50,
         searchCoordinator: (any SearchCoordinating)? = nil,
         smartCollectionRepository: SmartCollectionRepository? = nil,
+        tagRepository: HistoryTagRepository? = nil,
         listCoordinator: (any HistoryListCoordinating)? = nil,
         searchLifecycle: (any SearchTaskLifecycleManaging)? = nil,
         selectionState: (any HistorySelectionManaging)? = nil
@@ -51,6 +53,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         self.pageSize = pageSize
         self.searchCoordinator = searchCoordinator
         self.smartCollectionRepository = smartCollectionRepository
+        self.tagRepository = tagRepository
         self.listCoordinator = listCoordinator ?? HistoryListCoordinator(provider: repository, pageSize: pageSize)
         self.searchLifecycle = searchLifecycle ?? SearchTaskLifecycle()
         self.selectionState = selectionState ?? HistorySelectionState()
@@ -199,7 +202,11 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         parsedSearchQuery = parsed
         searchTokens = parsed.tokens
         highlightedTerms = parsed.terms
-        searchSuggestions = SearchSuggestionProvider(sourceOptions: sourceOptions).suggestions(for: text)
+        let tagNames = (try? tagRepository?.fetchAllTags().map(\.name)) ?? []
+        searchSuggestions = SearchSuggestionProvider(
+            sourceOptions: sourceOptions,
+            tagNames: tagNames
+        ).suggestions(for: text)
         guard let searchCoordinator else { loadHistory(); return }
         let filters = SearchUIFilters(selectedSourceOption: selectedSourceOption, selectedContentType: selectedContentType, isFavoritesOnly: isFavoritesOnly, selectedTimeRange: selectedTimeRange)
         let loadedItems = items
