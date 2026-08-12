@@ -6,6 +6,10 @@ final class ClipboardHistoryRepository {
     private let hashService: TextHashService
     private let dateFormatter: SQLiteDateCodec
 
+    var currentTagRevision: UInt64 {
+        TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
+    }
+
     init(database: DatabaseConnection, hashService: TextHashService = TextHashService()) {
         self.database = database
         self.hashService = hashService
@@ -565,6 +569,15 @@ final class ClipboardHistoryRepository {
         try database.execute("DELETE FROM clipboard_history;")
     }
 
+    func clearAllHistoryAndOrganizationData() throws {
+        try database.inTransaction {
+            try database.execute("DELETE FROM smart_collections;")
+            try database.execute("DELETE FROM history_tags;")
+            try database.execute("DELETE FROM tags;")
+            try database.execute("DELETE FROM clipboard_history;")
+        }
+    }
+
     // MARK: - Data Cleanup
 
     /// Removes records older than `retentionDays`. Favorite records are preserved.
@@ -982,14 +995,60 @@ final class ClipboardHistoryRepository {
         while sqlite3_step(statement) == SQLITE_ROW {
             items.append(try item(from: statement))
         }
-        return items
+        return try hydrateTags(for: items)
     }
 
     private func nextItem(from statement: OpaquePointer?) throws -> ClipboardHistoryItem? {
         guard sqlite3_step(statement) == SQLITE_ROW else {
             return nil
         }
-        return try item(from: statement)
+        return try hydrateTags(for: [item(from: statement)]).first
+    }
+
+    private func hydrateTags(for items: [ClipboardHistoryItem]) throws -> [ClipboardHistoryItem] {
+        guard items.isEmpty == false else { return [] }
+
+        let placeholders = Array(repeating: "?", count: items.count).joined(separator: ", ")
+        let statement = try database.prepare(
+            """
+            SELECT ht.history_id,
+                   t.id, t.name, t.normalized_key, t.created_at, t.updated_at
+            FROM history_tags ht
+            INNER JOIN tags t ON t.id = ht.tag_id
+            WHERE ht.history_id IN (\(placeholders))
+            ORDER BY ht.history_id ASC, t.id ASC;
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+
+        for (offset, item) in items.enumerated() {
+            try bindInt64(item.id, to: statement, index: Int32(offset + 1))
+        }
+
+        var tagsByHistoryID: [Int64: [HistoryTag]] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let historyID = sqlite3_column_int64(statement, 0)
+            guard let name = nullableStringValue(statement, index: 2),
+                  let normalizedKey = nullableStringValue(statement, index: 3),
+                  let createdValue = nullableStringValue(statement, index: 4),
+                  let updatedValue = nullableStringValue(statement, index: 5),
+                  let createdAt = dateFormatter.date(from: createdValue),
+                  let updatedAt = dateFormatter.date(from: updatedValue) else {
+                throw DatabaseError.invalidInput("Tag row contains invalid persisted metadata")
+            }
+            tagsByHistoryID[historyID, default: []].append(HistoryTag(
+                id: sqlite3_column_int64(statement, 1),
+                name: name,
+                normalizedKey: normalizedKey,
+                createdAt: createdAt,
+                updatedAt: updatedAt
+            ))
+        }
+
+        let revision = currentTagRevision
+        return items.map { item in
+            item.withTagSnapshot(tags: tagsByHistoryID[item.id, default: []], revision: revision)
+        }
     }
 
     private func item(from statement: OpaquePointer?) throws -> ClipboardHistoryItem {

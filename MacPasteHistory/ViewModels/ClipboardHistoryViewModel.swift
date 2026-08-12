@@ -28,6 +28,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     private let searchLifecycle: any SearchTaskLifecycleManaging
     private let selectionState: any HistorySelectionManaging
     private var historyDidChangeCancellable: AnyCancellable?
+    private var currentTagRevision: UInt64 = 0
 
     init(
         repository: ClipboardHistoryRepository,
@@ -60,6 +61,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         do {
             let snapshot = try listCoordinator.load(query: currentQuery(offset: 0))
             items = snapshot.items
+            currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
             sourceOptions = snapshot.sourceOptions
             if let selectedSourceOption, sourceOptions.contains(selectedSourceOption) == false {
                 self.selectedSourceOption = nil
@@ -96,6 +98,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             let immediate = await searchCoordinator.immediateResults(
                 input: text,
                 loadedItems: loadedItems,
+                currentTagRevision: self?.currentTagRevision ?? 0,
                 filters: filters
             )
             guard self?.isCurrentSearchRequest(requestID) == true, immediate.isCurrent else { return }
@@ -114,6 +117,24 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             }
         }
         searchLifecycle.retain(task, for: requestID)
+    }
+
+    func applyTagMutation(
+        affectedHistoryItems: [ClipboardHistoryItem],
+        revision: UInt64
+    ) {
+        guard revision >= currentTagRevision else { return }
+        currentTagRevision = revision
+
+        let affectedByID = Dictionary(uniqueKeysWithValues: affectedHistoryItems.map { item in
+            (item.id, item.withTagSnapshot(tags: item.tags, revision: revision))
+        })
+        items = items.map { affectedByID[$0.id] ?? $0 }
+
+        guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            return
+        }
+        updateSearchText(searchText)
     }
 
     private func isCurrentSearchRequest(_ requestID: Int) -> Bool {

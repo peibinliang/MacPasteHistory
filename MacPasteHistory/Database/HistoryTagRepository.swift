@@ -8,6 +8,10 @@ final class HistoryTagRepository {
     private let dateCodec = SQLiteDateCodec()
     private let now: () -> Date
 
+    var currentTagRevision: UInt64 {
+        TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
+    }
+
     init(
         database: DatabaseConnection,
         now: @escaping () -> Date = Date.init
@@ -47,12 +51,16 @@ final class HistoryTagRepository {
 
     func renameTag(id: Int64, to name: String) throws -> HistoryTag {
         let identity = try UnicodeIdentityNormalizer.tagName(name)
-        return try database.inTransaction {
-            guard try fetchTag(id: id) != nil else {
+        let result: (tag: HistoryTag, changed: Bool) = try database.inTransaction {
+            guard let existing = try fetchTag(id: id) else {
                 throw HistoryTagRepositoryError.tagNotFound
             }
             if let owner = try fetchTag(normalizedKey: identity.normalizedKey), owner.id != id {
                 throw HistoryTagRepositoryError.nameConflict
+            }
+            guard existing.name != identity.displayValue
+                    || existing.normalizedKey != identity.normalizedKey else {
+                return (existing, false)
             }
 
             let statement = try database.prepare(
@@ -73,8 +81,12 @@ final class HistoryTagRepository {
             guard let renamed = try fetchTag(id: id) else {
                 throw HistoryTagRepositoryError.tagNotFound
             }
-            return renamed
+            return (renamed, true)
         }
+        if result.changed {
+            TagRevisionRegistry.shared.advance(for: database.databaseURL)
+        }
+        return result.tag
     }
 
     func deleteTag(id: Int64) throws {
@@ -89,10 +101,11 @@ final class HistoryTagRepository {
                 throw DatabaseError.stepFailed(database.lastErrorMessage)
             }
         }
+        TagRevisionRegistry.shared.advance(for: database.databaseURL)
     }
 
     func attachTag(id tagID: Int64, toHistoryID historyID: Int64) throws {
-        try database.inTransaction {
+        let changed: Bool = try database.inTransaction {
             guard try historyExists(id: historyID) else {
                 throw HistoryTagRepositoryError.historyNotFound
             }
@@ -100,7 +113,7 @@ final class HistoryTagRepository {
                 throw HistoryTagRepositoryError.tagNotFound
             }
             guard try associationExists(historyID: historyID, tagID: tagID) == false else {
-                return
+                return false
             }
             guard try associationCount(historyID: historyID) < Self.maximumTagsPerHistory else {
                 throw HistoryTagRepositoryError.associationLimitExceeded(
@@ -121,11 +134,15 @@ final class HistoryTagRepository {
             guard sqlite3_step(statement) == SQLITE_DONE else {
                 throw DatabaseError.stepFailed(database.lastErrorMessage)
             }
+            return true
+        }
+        if changed {
+            TagRevisionRegistry.shared.advance(for: database.databaseURL)
         }
     }
 
     func detachTag(id tagID: Int64, fromHistoryID historyID: Int64) throws {
-        try database.inTransaction {
+        let changed: Bool = try database.inTransaction {
             guard try historyExists(id: historyID) else {
                 throw HistoryTagRepositoryError.historyNotFound
             }
@@ -142,6 +159,10 @@ final class HistoryTagRepository {
             guard sqlite3_step(statement) == SQLITE_DONE else {
                 throw DatabaseError.stepFailed(database.lastErrorMessage)
             }
+            return sqlite3_changes(database.handle) > 0
+        }
+        if changed {
+            TagRevisionRegistry.shared.advance(for: database.databaseURL)
         }
     }
 
@@ -305,6 +326,35 @@ final class HistoryTagRepository {
         guard sqlite3_bind_int64(statement, index, value) == SQLITE_OK else {
             throw DatabaseError.bindFailed(database.lastErrorMessage)
         }
+    }
+}
+
+final class TagRevisionRegistry: @unchecked Sendable {
+    static let shared = TagRevisionRegistry()
+
+    private let lock = NSLock()
+    private var revisions: [String: UInt64] = [:]
+
+    private init() {}
+
+    func currentRevision(for databaseURL: URL) -> UInt64 {
+        lock.withLock {
+            revisions[key(for: databaseURL), default: 0]
+        }
+    }
+
+    @discardableResult
+    func advance(for databaseURL: URL) -> UInt64 {
+        lock.withLock {
+            let databaseKey = key(for: databaseURL)
+            let next = revisions[databaseKey, default: 0] &+ 1
+            revisions[databaseKey] = next
+            return next
+        }
+    }
+
+    private func key(for databaseURL: URL) -> String {
+        databaseURL.standardizedFileURL.path
     }
 }
 

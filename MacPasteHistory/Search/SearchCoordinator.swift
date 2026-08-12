@@ -2,8 +2,25 @@ import Foundation
 
 protocol SearchCoordinating: Sendable {
     func immediateResults(input: String, loadedItems: [ClipboardHistoryItem], filters: SearchUIFilters) async -> SearchResponse
+    func immediateResults(
+        input: String,
+        loadedItems: [ClipboardHistoryItem],
+        currentTagRevision: UInt64,
+        filters: SearchUIFilters
+    ) async -> SearchResponse
     func search(input: String, loadedItems: [ClipboardHistoryItem], filters: SearchUIFilters) async -> SearchResponse
     func cancelCurrentSearch() async
+}
+
+extension SearchCoordinating {
+    func immediateResults(
+        input: String,
+        loadedItems: [ClipboardHistoryItem],
+        currentTagRevision: UInt64,
+        filters: SearchUIFilters
+    ) async -> SearchResponse {
+        await immediateResults(input: input, loadedItems: loadedItems, filters: filters)
+    }
 }
 
 protocol SearchSleeping: Sendable {
@@ -52,6 +69,34 @@ actor SearchCoordinator: SearchCoordinating {
         loadedItems: [ClipboardHistoryItem],
         filters: SearchUIFilters
     ) -> SearchResponse {
+        immediateResults(
+            input: input,
+            loadedItems: loadedItems,
+            currentTagRevision: nil,
+            filters: filters
+        )
+    }
+
+    func immediateResults(
+        input: String,
+        loadedItems: [ClipboardHistoryItem],
+        currentTagRevision: UInt64,
+        filters: SearchUIFilters
+    ) async -> SearchResponse {
+        immediateResults(
+            input: input,
+            loadedItems: loadedItems,
+            currentTagRevision: Optional(currentTagRevision),
+            filters: filters
+        )
+    }
+
+    private func immediateResults(
+        input: String,
+        loadedItems: [ClipboardHistoryItem],
+        currentTagRevision: UInt64?,
+        filters: SearchUIFilters
+    ) -> SearchResponse {
         let parsedQuery = parser.parse(input)
         let mergedFilters = merger.merge(parsedQuery: parsedQuery, controls: filters)
         generation += 1
@@ -61,6 +106,16 @@ actor SearchCoordinator: SearchCoordinating {
                 results: [],
                 isCurrent: true,
                 errorDescription: "Invalid tag filter"
+            )
+        }
+        if parsedQuery.tags.isEmpty == false,
+           let currentTagRevision,
+           loadedItems.contains(where: { $0.tagRevision != currentTagRevision }) {
+            return SearchResponse(
+                parsedQuery: parsedQuery,
+                results: [],
+                isCurrent: true,
+                errorDescription: nil
             )
         }
         return SearchResponse(

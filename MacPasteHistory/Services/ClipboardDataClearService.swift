@@ -59,7 +59,7 @@ struct ClipboardDataClearService {
         }
 
         do {
-            try repository.clearAllHistory()
+            try repository.clearAllHistoryAndOrganizationData()
         } catch {
             firstError = error
         }
