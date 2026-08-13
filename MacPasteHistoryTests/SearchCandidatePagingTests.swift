@@ -115,6 +115,24 @@ final class SearchCandidatePagingTests: XCTestCase {
         XCTAssertEqual(pageRequestCount, 1)
     }
 
+    func testCoordinator_shouldUseBoundedMaximumPageSizeForDefaultIndexedRecall() async {
+        let provider = ControlledPagingRecallProvider()
+        let coordinator = SearchCoordinator(
+            recallProvider: provider,
+            sleeper: ImmediatePagingTestSleeper()
+        )
+
+        let response = await coordinator.search(
+            input: "bounded paging",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let requestedPageSizes = await provider.requestedPageSizes(query: "bounded paging")
+
+        XCTAssertTrue(response.isCurrent)
+        XCTAssertEqual(requestedPageSizes, [SearchCandidatePage.maximumPageSize])
+    }
+
     func testCoordinator_shouldPublishLatestGenerationWhenOlderPagedDependencyIgnoresCancellation() async {
         let provider = ControlledPagingRecallProvider()
         let coordinator = SearchCoordinator(
@@ -223,6 +241,7 @@ private enum PagingTestError: Error {
 
 private actor ControlledPagingRecallProvider: SearchRecallCandidateProviding {
     private var requestCounts: [String: Int] = [:]
+    private var pageSizes: [String: [Int]] = [:]
     private var blockedContinuations: [String: CheckedContinuation<SearchCandidatePage, Error>] = [:]
 
     func indexedCandidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
@@ -236,8 +255,12 @@ private actor ControlledPagingRecallProvider: SearchRecallCandidateProviding {
     ) async throws -> SearchCandidatePage {
         let query = request.parsedQuery.rawInput
         requestCounts[query, default: 0] += 1
+        pageSizes[query, default: []].append(pageSize)
         if query == "latest paging" {
             return SearchCandidatePage(items: [pagingItem(id: 2, text: query)], nextCursor: nil)
+        }
+        if query == "bounded paging" {
+            return SearchCandidatePage(items: [], nextCursor: nil)
         }
         return try await withCheckedThrowingContinuation { continuation in
             blockedContinuations[query] = continuation
@@ -265,6 +288,10 @@ private actor ControlledPagingRecallProvider: SearchRecallCandidateProviding {
 
     func pageRequestCount(query: String) -> Int {
         requestCounts[query, default: 0]
+    }
+
+    func requestedPageSizes(query: String) -> [Int] {
+        pageSizes[query, default: []]
     }
 
     private func pagingItem(id: Int64, text: String) -> ClipboardHistoryItem {
