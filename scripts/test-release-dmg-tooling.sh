@@ -281,6 +281,21 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
             --expected-app-digest "$(app_digest "$package_app")" \
             "$package_dmg"
     fi
+    package_manifest="$package_output/release-candidate-manifest.md"
+    if [[ -s "$package_manifest" ]]; then
+        tampered_manifest="$package_output/tampered-dmg-manifest.md"
+        cp "$package_manifest" "$tampered_manifest"
+        perl -pi -e 's/^\| DMG app SHA-256 \| `[^`]+` \|$/| DMG app SHA-256 | `0000000000000000000000000000000000000000000000000000000000000000` |/' \
+            "$tampered_manifest"
+        expect_failure \
+            "RC manifest rejects mismatched DMG app digest" \
+            "$package_repo/scripts/verify-release-qa-manifest.sh" \
+            --candidate-name "$package_candidate" \
+            --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
+            "$tampered_manifest"
+    else
+        add_failure "RC orchestration: candidate manifest is missing"
+    fi
 fi
 
 if [[ "${#FAILURES[@]}" -gt 0 ]]; then
