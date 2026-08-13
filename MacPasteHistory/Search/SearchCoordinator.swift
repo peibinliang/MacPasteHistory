@@ -1,5 +1,62 @@
 import Foundation
 
+enum SearchError: LocalizedError, Equatable, Sendable {
+    case invalidQuery
+    case databasePrepare
+    case databaseBind
+    case databaseExecution
+    case cancelled
+    case unknown
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidQuery:
+            return "Invalid search query."
+        case .databasePrepare:
+            return "Search database preparation failed."
+        case .databaseBind:
+            return "Search database binding failed."
+        case .databaseExecution:
+            return "Search index execution failed."
+        case .cancelled:
+            return "Search was cancelled."
+        case .unknown:
+            return "Search is temporarily unavailable."
+        }
+    }
+
+    fileprivate var logCategory: String {
+        switch self {
+        case .invalidQuery:
+            return "invalid_query"
+        case .databasePrepare:
+            return "database_prepare"
+        case .databaseBind:
+            return "database_bind"
+        case .databaseExecution:
+            return "database_execution"
+        case .cancelled:
+            return "cancelled"
+        case .unknown:
+            return "unknown"
+        }
+    }
+}
+
+protocol SearchErrorLogging: Sendable {
+    func log(category: SearchError, candidateCount: Int) async
+}
+
+actor DefaultSearchErrorLogger: SearchErrorLogging {
+    private let logger = Logger(category: "Search")
+
+    func log(category: SearchError, candidateCount: Int) {
+        logger.error(
+            "Search failed, category: \(category.logCategory), candidate count: \(max(candidateCount, 0))"
+        )
+    }
+}
+
 private enum SearchCoordinatorCandidateSource: Sendable {
     case legacy(any SearchCandidateProviding)
     case phased(any SearchRecallCandidateProviding)
@@ -49,44 +106,49 @@ actor SearchCoordinator: SearchCoordinating {
     private static let debounceDelay: TimeInterval = 0.15
 
     private let candidateSource: SearchCoordinatorCandidateSource
-    private let parser: SearchQueryParser
+    private let parser: any SearchQueryParsing
     private let merger: SearchFilterMerger
     private let ranker: SearchRanker
     private let sleeper: any SearchSleeping
+    private let errorLogger: any SearchErrorLogging
     private let queryAnalyzer: FTSQueryAnalyzer
     private let recallPlanner: SearchRecallPlanner
     private var generation = 0
 
     init(
         provider: any SearchCandidateProviding,
-        parser: SearchQueryParser = SearchQueryParser(),
+        parser: any SearchQueryParsing = SearchQueryParser(),
         merger: SearchFilterMerger = SearchFilterMerger(),
         ranker: SearchRanker = SearchRanker(),
-        sleeper: any SearchSleeping = DefaultSearchSleeper()
+        sleeper: any SearchSleeping = DefaultSearchSleeper(),
+        errorLogger: any SearchErrorLogging = DefaultSearchErrorLogger()
     ) {
         self.candidateSource = .legacy(provider)
         self.parser = parser
         self.merger = merger
         self.ranker = ranker
         self.sleeper = sleeper
+        self.errorLogger = errorLogger
         self.queryAnalyzer = FTSQueryAnalyzer()
         self.recallPlanner = SearchRecallPlanner()
     }
 
     init(
         recallProvider: any SearchRecallCandidateProviding,
-        parser: SearchQueryParser = SearchQueryParser(),
+        parser: any SearchQueryParsing = SearchQueryParser(),
         merger: SearchFilterMerger = SearchFilterMerger(),
         ranker: SearchRanker = SearchRanker(),
         sleeper: any SearchSleeping = DefaultSearchSleeper(),
         queryAnalyzer: FTSQueryAnalyzer = FTSQueryAnalyzer(),
-        recallPlanner: SearchRecallPlanner = SearchRecallPlanner()
+        recallPlanner: SearchRecallPlanner = SearchRecallPlanner(),
+        errorLogger: any SearchErrorLogging = DefaultSearchErrorLogger()
     ) {
         self.candidateSource = .phased(recallProvider)
         self.parser = parser
         self.merger = merger
         self.ranker = ranker
         self.sleeper = sleeper
+        self.errorLogger = errorLogger
         self.queryAnalyzer = queryAnalyzer
         self.recallPlanner = recallPlanner
     }
@@ -95,8 +157,8 @@ actor SearchCoordinator: SearchCoordinating {
         input: String,
         loadedItems: [ClipboardHistoryItem],
         filters: SearchUIFilters
-    ) -> SearchResponse {
-        immediateResults(
+    ) async -> SearchResponse {
+        await immediateResults(
             input: input,
             loadedItems: loadedItems,
             currentTagRevision: nil,
@@ -110,7 +172,7 @@ actor SearchCoordinator: SearchCoordinating {
         currentTagRevision: UInt64,
         filters: SearchUIFilters
     ) async -> SearchResponse {
-        immediateResults(
+        await immediateResults(
             input: input,
             loadedItems: loadedItems,
             currentTagRevision: Optional(currentTagRevision),
@@ -123,10 +185,16 @@ actor SearchCoordinator: SearchCoordinating {
         loadedItems: [ClipboardHistoryItem],
         currentTagRevision: UInt64?,
         filters: SearchUIFilters
-    ) -> SearchResponse {
-        let parsedQuery = parser.parse(input)
-        let mergedFilters = merger.merge(parsedQuery: parsedQuery, controls: filters)
+    ) async -> SearchResponse {
         generation += 1
+        let capturedGeneration = generation
+        let parsedQuery: ParsedSearchQuery
+        do {
+            parsedQuery = try parser.parse(input)
+        } catch {
+            return await parserFailureResponse(error: error, generation: capturedGeneration)
+        }
+        let mergedFilters = merger.merge(parsedQuery: parsedQuery, controls: filters)
         if isInvalidTagOnly(parsedQuery) {
             return SearchResponse(
                 parsedQuery: parsedQuery,
@@ -161,9 +229,14 @@ actor SearchCoordinator: SearchCoordinating {
         loadedItems: [ClipboardHistoryItem],
         filters: SearchUIFilters
     ) async -> SearchResponse {
-        let parsedQuery = parser.parse(input)
         generation += 1
         let capturedGeneration = generation
+        let parsedQuery: ParsedSearchQuery
+        do {
+            parsedQuery = try parser.parse(input)
+        } catch {
+            return await parserFailureResponse(error: error, generation: capturedGeneration)
+        }
 
         do {
             try await sleeper.sleep(for: Self.debounceDelay)
@@ -225,11 +298,16 @@ actor SearchCoordinator: SearchCoordinating {
             guard isCurrent(capturedGeneration) else {
                 return staleResponse(for: parsedQuery)
             }
+            let searchError = mappedProviderError(error)
+            await errorLogger.log(category: searchError, candidateCount: 0)
+            guard isCurrent(capturedGeneration) else {
+                return staleResponse(for: parsedQuery)
+            }
             return SearchResponse(
                 parsedQuery: parsedQuery,
                 results: [],
                 isCurrent: true,
-                errorDescription: error.localizedDescription
+                errorDescription: searchError.errorDescription
             )
         }
     }
@@ -333,6 +411,57 @@ actor SearchCoordinator: SearchCoordinating {
 
     private func staleResponse(for parsedQuery: ParsedSearchQuery) -> SearchResponse {
         SearchResponse(parsedQuery: parsedQuery, results: [], isCurrent: false, errorDescription: nil)
+    }
+
+    private func parserFailureResponse(error: Error, generation capturedGeneration: Int) async -> SearchResponse {
+        let parsedQuery = emptyParsedQuery()
+        guard isCurrent(capturedGeneration) else {
+            return staleResponse(for: parsedQuery)
+        }
+        let searchError: SearchError = error is CancellationError ? .cancelled : .invalidQuery
+        await errorLogger.log(category: searchError, candidateCount: 0)
+        guard isCurrent(capturedGeneration) else {
+            return staleResponse(for: parsedQuery)
+        }
+        return SearchResponse(
+            parsedQuery: parsedQuery,
+            results: [],
+            isCurrent: true,
+            errorDescription: searchError.errorDescription
+        )
+    }
+
+    private func mappedProviderError(_ error: Error) -> SearchError {
+        if error is CancellationError {
+            return .cancelled
+        }
+        guard let databaseError = error as? DatabaseError else {
+            return .unknown
+        }
+        switch databaseError {
+        case .prepareFailed:
+            return .databasePrepare
+        case .bindFailed:
+            return .databaseBind
+        case .executeFailed, .stepFailed:
+            return .databaseExecution
+        case .openFailed, .invalidDate, .invalidInput:
+            return .unknown
+        }
+    }
+
+    private func emptyParsedQuery() -> ParsedSearchQuery {
+        ParsedSearchQuery(
+            rawInput: "",
+            terms: [],
+            app: nil,
+            type: nil,
+            favorite: nil,
+            before: nil,
+            after: nil,
+            tokens: [],
+            issues: []
+        )
     }
 
     private func matches(

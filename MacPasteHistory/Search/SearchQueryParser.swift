@@ -1,6 +1,10 @@
 import Foundation
 
-struct SearchQueryParser {
+protocol SearchQueryParsing: Sendable {
+    func parse(_ input: String) throws -> ParsedSearchQuery
+}
+
+struct SearchQueryParser: SearchQueryParsing, @unchecked Sendable {
     private let calendar: Calendar
     private let now: () -> Date
 
