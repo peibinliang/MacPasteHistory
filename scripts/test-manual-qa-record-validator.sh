@@ -42,6 +42,22 @@ grep -vF '| Application Rules privacy gate |' "$TEMPLATE" >"$missing_privacy_rec
 run_validator "$baseline_record" "$baseline_output"
 run_validator "$missing_privacy_record" "$missing_privacy_output"
 
+for required in \
+    'V1.1 Application Rules|Fresh install default Record' \
+    'V1.1 Tags And Smart Collections|Tag entry points' \
+    'V1.1 FTS5 Search V2|Old-record indexed recall' \
+    'Release App Workflow|Pinned Slots empty state' \
+    'V1.0.5 → V1.1.0 Upgrade Evidence|V1.0.5 baseline captured'; do
+    section="${required%%|*}"
+    row="${required#*|}"
+    fixture="$TEST_ROOT/missing-${row// /-}.md"
+    output="$fixture.out"
+    grep -vF "| $row |" "$TEMPLATE" >"$fixture"
+    run_validator "$fixture" "$output"
+    grep -Fq "Missing required $section row: $row" "$output" \
+        || add_failure "validator did not reject missing V1.1 row: $section / $row"
+done
+
 if grep -Fq 'Missing required Privacy And Safety Checks row: Blocked app' "$baseline_output"; then
     add_failure "Current V1.1 Application Rules privacy row was rejected in favor of the legacy Blocked app row."
 fi

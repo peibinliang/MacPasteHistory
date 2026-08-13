@@ -24,9 +24,45 @@ for option in \
     --upgrade-evidence \
     --supported-macos-evidence \
     --coverage-evidence \
-    --scale-evidence; do
+    --scale-evidence \
+    --full-xctest-evidence \
+    --debug-build-evidence \
+    --universal-release-evidence; do
     grep -Fq -- "$option" "$help_output" \
         || add_failure "help is missing explicit input $option"
+done
+
+for stale in 'V1.0.4 baseline captured' 'V1.0.4 → V1.0.5'; do
+    if grep -Fq "$stale" "$REPORT"; then
+        add_failure "readiness retains stale upgrade scenario: $stale"
+    fi
+done
+
+unsafe_output="$REPO_ROOT/.task6-unsafe-output.json"
+set +e
+"$REPORT" --json-output "$unsafe_output" --skip-xcodegen --skip-release-smoke --skip-install-preflight \
+    >"$TEST_ROOT/unsafe-output.txt" 2>&1
+unsafe_status=$?
+set -e
+[[ "$unsafe_status" -ne 0 && ! -e "$unsafe_output" ]] \
+    || add_failure "readiness accepted an output inside the repository"
+
+handwritten_xcresult="$TEST_ROOT/empty.xcresult"
+mkdir "$handwritten_xcresult"
+for evidence in supported coverage scale full debug universal; do
+    cat >"$TEST_ROOT/$evidence.md" <<EOF
+| Candidate commit | \`$(git -C "$REPO_ROOT" rev-parse HEAD)\` |
+| Status | \`PASS\` |
+| macOS 14 status | \`PASS\` |
+| macOS 15 status | \`PASS\` |
+| macOS 14 xcresult | \`$handwritten_xcresult\` |
+| macOS 15 xcresult | \`$handwritten_xcresult\` |
+| Differential coverage | \`100%\` |
+| Retained xcresult | \`$handwritten_xcresult\` |
+| Tiers | \`10k, 50k, 100k\` |
+| Journal mode | \`DELETE\` |
+| Retained results | \`$TEST_ROOT\` |
+EOF
 done
 
 missing_json="$TEST_ROOT/missing.json"
@@ -47,6 +83,9 @@ env PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     --supported-macos-evidence "$TEST_ROOT/missing-supported-macos.md" \
     --coverage-evidence "$TEST_ROOT/missing-coverage.md" \
     --scale-evidence "$TEST_ROOT/missing-scale.md" \
+    --full-xctest-evidence "$TEST_ROOT/missing-full-tests" \
+    --debug-build-evidence "$TEST_ROOT/missing-debug-build" \
+    --universal-release-evidence "$TEST_ROOT/missing-universal-build" \
     >"$TEST_ROOT/missing.out" 2>&1
 missing_status=$?
 set -e
@@ -74,6 +113,9 @@ expected_checks = {
     "Supported macOS 15 evidence",
     "Differential coverage",
     "Search V2 scale evidence",
+    "Complete XCTest evidence",
+    "Debug arm64 build evidence",
+    "Universal Release build evidence",
     "OpenSpec add-v1-1-pinned-slots",
     "OpenSpec add-v1-1-tags-and-smart-collections",
     "OpenSpec add-v1-1-application-rules",
