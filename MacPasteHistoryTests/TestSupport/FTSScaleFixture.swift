@@ -196,11 +196,11 @@ struct FTSScaleFixtureGenerator {
         workTagIDs: Set<Int64>,
         reviewTagIDs: Set<Int64>
     ) -> [FTSScaleExpectedQuery] {
-        let parsedDate = SearchQueryParser().parse("after:2020-07-01").after
+        let parser = SearchQueryParser()
+        let parsedDate = parser.parse("after:2020-07-01").after
         let afterDateIDs = Set(commonIDs.filter { id in
             guard let parsedDate else { return false }
-            let date = Date(timeIntervalSince1970: Self.baseEpoch + Double(id - 1) * 3_600)
-            return date >= parsedDate
+            return fixtureDate(id: id) >= parsedDate
         })
         let dimensions: [(name: String, token: String, ids: Set<Int64>)] = [
             ("app", "app:Terminal", terminalIDs),
@@ -236,7 +236,51 @@ struct FTSScaleFixtureGenerator {
             matchIDs: fullMultipleTagMatches,
             rankedIDs: expectedRankedIDs(matching: fullMultipleTagMatches, favorite: favoriteIDs)
         ))
+        let before = parser.parse("before:2020-07-01").before
+        let window = parser.parse("after:2020-03-01 before:2020-07-01")
+        let beforeIDs = dateFilteredIDs(commonIDs, after: nil, before: before)
+        let windowIDs = dateFilteredIDs(commonIDs, after: window.after, before: window.before)
+        let favoriteFalseIDs = commonIDs.subtracting(favoriteIDs)
+        let variants: [(String, String, Set<Int64>)] = [
+            ("favorite-false", "commonneedle fav:false", favoriteFalseIDs),
+            ("before", "commonneedle before:2020-07-01", beforeIDs),
+            ("date-window", "commonneedle after:2020-03-01 before:2020-07-01", windowIDs),
+            (
+                "favorite-false+date-window",
+                "commonneedle fav:false after:2020-03-01 before:2020-07-01",
+                favoriteFalseIDs.intersection(windowIDs)
+            ),
+            (
+                "unicode-equivalent-tag",
+                "commonneedle tag:\"ＳＣＡＬＥ ＷＯＲＫ\"",
+                commonIDs.intersection(workTagIDs)
+            )
+        ]
+        cases.append(contentsOf: variants.map { name, query, matches in
+            FTSScaleExpectedQuery(
+                name: name,
+                query: query,
+                matchIDs: matches,
+                rankedIDs: expectedRankedIDs(matching: matches, favorite: favoriteIDs)
+            )
+        })
         return cases
+    }
+
+    private func dateFilteredIDs(
+        _ ids: Set<Int64>,
+        after: Date?,
+        before: Date?
+    ) -> Set<Int64> {
+        Set(ids.filter { id in
+            let date = fixtureDate(id: id)
+            return (after.map { date >= $0 } ?? true)
+                && (before.map { date <= $0 } ?? true)
+        })
+    }
+
+    private func fixtureDate(id: Int64) -> Date {
+        Date(timeIntervalSince1970: Self.baseEpoch + Double(id - 1) * 3_600)
     }
 
     private func expectedCompatibilityCases(
