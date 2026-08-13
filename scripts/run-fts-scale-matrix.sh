@@ -24,6 +24,7 @@ for tier in "${TIERS[@]}"; do
     xcodebuild \
         -project MacPasteHistory.xcodeproj \
         -scheme "$SCHEME" \
+        -configuration Release \
         -destination "$DESTINATION" \
         -only-testing:MacPasteHistoryTests/FTSScaleFixtureTests \
         -only-testing:MacPasteHistoryTests/FTSScalePerformanceTests \
