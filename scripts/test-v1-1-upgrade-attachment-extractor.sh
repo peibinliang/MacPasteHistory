@@ -39,5 +39,16 @@ rm -rf "$ROOT/output"
 if /usr/bin/python3 "$EXTRACTOR" "$ROOT/source" "$ROOT/output" >/dev/null 2>&1; then
     failures+=("accepted parent/symlink escape")
 fi
+write_manifest safe-0.plist
+printf x >"$ROOT/source/safe-0.plist"
+/usr/bin/python3 - "$ROOT/source/manifest.json" <<'PY'
+import json, sys
+p=sys.argv[1]; rows=json.load(open(p)); rows.append(rows[0])
+json.dump(rows, open(p,"w"))
+PY
+rm -rf "$ROOT/output"
+if /usr/bin/python3 "$EXTRACTOR" "$ROOT/source" "$ROOT/output" >/dev/null 2>&1; then
+    failures+=("accepted duplicate testIdentifier rows")
+fi
 [[ ${#failures[@]} -eq 0 ]] || { printf 'FAIL: %s\n' "${failures[@]}" >&2; exit 1; }
 echo "PASS: V1.1 upgrade attachment extraction containment contract"

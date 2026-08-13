@@ -87,6 +87,7 @@ create_fixture() {
     /usr/bin/plutil -insert historyPreserved -bool true "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/plutil -insert settingsPreserved -bool true "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/plutil -insert credentialPresencePreserved -bool true "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert integrityCheck -string ok "$FIXTURE/supported-capability-summary.plist"
 
     /usr/bin/plutil -create xml1 "$FIXTURE/unavailable-capability-summary.plist"
     /usr/bin/plutil -insert capability -string unavailable "$FIXTURE/unavailable-capability-summary.plist"
@@ -146,6 +147,13 @@ if [[ ! -x "$VERIFIER" ]]; then
 else
     [[ -x "$PRODUCER" ]] || add_failure "missing producer: $PRODUCER is not executable."
     expect_success "valid upgrade evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace integrityCheck -string corrupt "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "rehashed substantive summary tampering" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
 
     create_fixture
     expect_unrelated_xcresult_failure "unrelated one-test xcresult cannot validate self-reported evidence" \

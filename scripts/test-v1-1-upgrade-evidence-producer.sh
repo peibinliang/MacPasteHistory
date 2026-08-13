@@ -113,6 +113,9 @@ PY
     if rg -q 'plutil -insert (candidateCommit|evidenceRunID)' "$PRODUCER"; then
         failures+=("producer can relabel old xcresult attachments after the run")
     fi
+    if [[ "$(rg -c 'verify_candidate_source' "$PRODUCER" || true)" -lt 4 ]]; then
+        failures+=("collector does not recheck exact clean source after run/export/before publish")
+    fi
 
     rm -rf "$OUTPUT"
     /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
