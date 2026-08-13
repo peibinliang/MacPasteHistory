@@ -80,17 +80,14 @@ final class PinnedSlotPresentationAcceptanceTests: XCTestCase {
         return collectAccessibilityLabels(from: hostingView)
     }
 
-    private func collectAccessibilityLabels(from element: Any) -> [String] {
+    private func collectAccessibilityLabels(from view: NSView) -> [String] {
         var labels: [String] = []
-        if let accessible = element as? NSObject,
-           let label = accessible.accessibilityAttributeValue(.description) as? String,
+        if view is any NSAccessibilityGroup,
+           let label = view.accessibilityLabel(),
            label.isEmpty == false {
             labels.append(label)
         }
-        if let accessible = element as? NSObject,
-           let children = accessible.accessibilityAttributeValue(.children) as? [Any] {
-            labels.append(contentsOf: children.flatMap(collectAccessibilityLabels))
-        }
+        labels.append(contentsOf: view.subviews.flatMap(collectAccessibilityLabels))
         return labels
     }
 }
