@@ -93,6 +93,15 @@ append_stale_scoped_workflow_wording() {
         "$fixture/docs/release/manual-qa-record.md"
 }
 
+append_long_stale_scoped_workflow_section() {
+    local fixture="$1"
+    append_stale_scoped_workflow_wording "$fixture" "no V1.1 version/build assigned"
+    perl -0pi -e '
+        my $padding = ("| Pipeline regression padding | Still in Release App Workflow |\n" x 200000);
+        s/\n## Common App Copy Matrix/\n$padding\n## Common App Copy Matrix/;
+    ' "$fixture/docs/release/manual-qa-record.md"
+}
+
 copy_fixture
 expect_success "current V1.1 target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 replace_current_bundle_version "$FIXTURE" 1.0.5 7
@@ -128,5 +137,10 @@ for stale_workflow_variant in "${stale_workflow_variants[@]}"; do
         "stale scoped workflow wording is rejected: $stale_workflow_variant" \
         "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 done
+restore_fixture
+append_long_stale_scoped_workflow_section "$FIXTURE"
+expect_failure \
+    "long stale scoped workflow wording is rejected without a pipeline false pass" \
+    "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 
 echo "Status: PASS"
