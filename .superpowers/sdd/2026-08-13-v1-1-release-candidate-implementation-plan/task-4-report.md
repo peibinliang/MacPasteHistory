@@ -9,11 +9,12 @@ the shared application-tree digest in the candidate manifest, and publishes
 the staged artifact set with no-clobber rollback semantics.
 
 Candidate verification mounts each DMG read-only and non-browsable at a unique
-private mountpoint, derives the exact attached device from `hdiutil` plist
-output, verifies the physical mounted layout and application, and confirms
-that exact device is detached before returning success. Ad-hoc candidates are
-reported only as `Internal RC only`; formal mode still requires a Developer ID
-Application identity and notarized Gatekeeper acceptance.
+private mountpoint, derives the exact associated device set only from
+structured `hdiutil` plist entities, verifies the physical mounted layout and
+application, and confirms that every associated image and mount is gone before
+returning success. Ad-hoc candidates are reported only as `Internal RC only`;
+formal mode still requires a Developer ID Application identity and notarized
+Gatekeeper acceptance.
 
 ## TDD Evidence
 
@@ -41,18 +42,33 @@ Application identity and notarized Gatekeeper acceptance.
     before semantic parsing, detaches that set on every later failure, binds
     the manifest checksum to the adjacent DMG checksum path and strict single
     line content, and replaces shared candidate-DMG logs with private files.
+- `0cbb8d8` — Fix Round 2 RED: `test: tighten dmg checksum and detach completion`
+  - six contract cases failed: the DMG and manifest verifiers accepted checksum
+    files with extra physical lines, and the DMG verifier reported success when
+    all detach attempts failed or the verified image remained associated.
+  - the contract also proves that an unrelated `/dev/disk*` string outside
+    structured `system-entities` is never detached.
+- `63c661c` — Fix Round 2 GREEN:
+  `fix: require exact dmg checksum and detach completion`
+  - a shared verifier now requires exactly 64 lowercase hexadecimal bytes, two
+    ASCII spaces, the exact adjacent DMG basename, and one terminal LF, with no
+    other bytes; it also directly verifies the DMG digest.
+  - before/after `hdiutil info -plist` snapshots constrain recovery to
+    structured devices associated with the exact image or private mountpoint.
+    Verification tries ordinary and forced detach for every associated device,
+    then fails closed unless the image and mountpoint have both disappeared.
 
 ## Final Verification Evidence
 
 All commands below were run against the committed implementation through
-`bef5920`.
+`63c661c`.
 
 | Verification | Result |
 |---|---|
-| `scripts/test-release-dmg-tooling.sh` | PASS; includes malformed, multiple-mounted-entity, and invalid-field post-attach failures with zero residual mounts, strict adjacent checksum binding, and all prior positive/negative contracts |
+| `scripts/test-release-dmg-tooling.sh` | PASS; includes exact checksum bytes, malformed/multiple/invalid post-attach failures with zero residual mounts, detach-failure and stale-state rejection, unrelated-device protection, and all prior contracts |
 | `scripts/test-v1-1-release-candidate-packaging.sh` | PASS; 21 contract cases, 0 failures |
 | `scripts/test-sparkle-release-artifact-tooling.sh` | PASS; 0 failures |
-| `bash -n` for all modified shell scripts | PASS |
+| `bash -n` for all modified shell scripts and no-write Python compilation | PASS |
 | `git diff --check 150b7f5..HEAD` | PASS |
 | `git status --short docs/appcast.xml` | empty; public appcast unchanged |
 
@@ -69,6 +85,7 @@ device identifier. The final zero-residual-mount assertion passes.
 
 - Added `scripts/build-release-dmg.sh`.
 - Added `scripts/verify-release-dmg.sh`.
+- Added `scripts/verify-exact-sha256-file.py`.
 - Added `scripts/test-release-dmg-tooling.sh`.
 - Updated `scripts/package-v1-1-release-candidate.sh`.
 - Updated `scripts/verify-release-qa-manifest.sh` so later QA cannot accept a
