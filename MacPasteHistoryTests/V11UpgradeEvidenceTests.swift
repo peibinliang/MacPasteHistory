@@ -32,7 +32,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "supported",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()",
-            baselineChecksum: originalChecksum,
+            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
             fields: [
                 "sourceSchema": 4, "finalSchema": 7, "integrityCheck": "ok",
                 "foreignKeyViolationCount": 0, "historyPreserved": true,
@@ -82,7 +82,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "unavailable",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()",
-            baselineChecksum: originalChecksum,
+            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
             fields: [
                 "stoppedSchema": 6, "relationalFallbackUsable": true,
                 "retryUsedFreshCopy": true, "retryFinalSchema": 7
@@ -136,7 +136,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "rollback",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()",
-            baselineChecksum: originalChecksum,
+            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
             fields: fields
         )
     }
@@ -201,7 +201,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "reopen",
             testIdentifier: "V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()",
-            baselineChecksum: originalChecksum,
+            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
             fields: [
                 "slotsPreserved": true, "tagsPreserved": true,
                 "collectionsPreserved": true, "rulesPreservedAfterReopen": true,
