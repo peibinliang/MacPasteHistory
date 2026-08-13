@@ -17,7 +17,7 @@
 
 ## 3. V7 Schema And Migration
 
-- [x] 3.1 Implement a testable capability probe that verifies both FTS5 and the selected trigram tokenizer before any V7 schema mutation and returns a recoverable non-destructive failure when unsupported.
+- [x] 3.1 Implement a testable capability/readiness probe that verifies FTS5 and the selected trigram tokenizer before V7 mutation and, for recorded V7, verifies the canonical external-content table plus exact three-trigger schema; unsupported or stale installed state returns a recoverable unavailable capability without automatic repair or History mutation.
 - [x] 3.2 Implement migration V7 with `clipboard_history_fts` as a trigram external-content table whose authoritative source is `clipboard_history.searchable_text` and whose row identity maps to the base history ID.
 - [x] 3.3 Add `AFTER INSERT`, `AFTER DELETE`, and `AFTER UPDATE OF searchable_text` triggers using the required external-content delete protocol so base and index mutations share the caller transaction.
 - [x] 3.4 Backfill pre-V7 rows with the FTS5 external-content rebuild command, verify FTS integrity plus deterministic base/index coverage, and advance `user_version` only after every check succeeds.
@@ -36,7 +36,7 @@
 
 ## 5. Compatibility Recall And Result Ownership
 
-- [x] 5.1 Implement the bounded newest-first compatibility query under the same structured filters for short, Unicode-uncertain, Emoji, mixed-script, normalization, and fuzzy-only cases.
+- [x] 5.1 Implement the bounded newest-first compatibility query under the same structured filters for short, Unicode-uncertain, Emoji, mixed-script, normalization, fuzzy-only, and unavailable/stale-V7 cases; cap the relational set at 500 and page only within that fixed set without duplicates.
 - [x] 5.2 Union indexed and compatibility candidate IDs, deduplicate by history ID, fetch canonical candidates consistently, and preserve the existing matcher and final ranking semantics.
 - [ ] 5.3 Add explicit bounds and tests showing compatibility recall never degrades to an unbounded full-table scan, including high-frequency terms at the 100k fixture size.
 - [x] 5.4 Preserve immediate filtering of compatible loaded items while database recall runs, and keep `SearchCoordinator` generation as the sole authority allowed to publish database results.
@@ -49,8 +49,8 @@
 - [x] 6.2 Verify individual deletion, retention/count cleanup, clear-history, and Clear All Data remove corresponding FTS entries while unrelated history and V6 tag behavior remain correct.
 - [x] 6.3 Verify failed and explicitly rolled-back base mutations also roll back trigger changes and leave index integrity and base/index coverage unchanged.
 - [x] 6.4 Implement an off-main-actor index health service that detects missing, stale, extra, and corrupt derived state without mutating or exposing base history during diagnosis.
-- [x] 6.5 Implement an explicit exclusive-owner transactional rebuild from `clipboard_history`, re-run integrity and coverage checks before commit, and publish success only after the rebuilt state is durable.
-- [x] 6.6 Prove rebuild is idempotent and that failure or cancellation retains base history and the last committed database state; document forward-only repair instead of editing deployed V7.
+- [x] 6.5 Implement an explicit exclusive-owner transactional rebuild from `clipboard_history`, serialize it with app-owned History mutations through one shared persistence-maintenance coordinator, synchronously defer arriving History writes until repair finishes, re-run integrity and coverage checks before commit, and publish success only after the rebuilt state is durable.
+- [x] 6.6 Prove rebuild is idempotent and that failure or cancellation retains base history and the last committed database state; keep launch/diagnosis free of automatic rebuild and document explicit forward-only repair instead of editing deployed V7.
 
 ## 7. GREEN Checkpoint And Focused Verification
 

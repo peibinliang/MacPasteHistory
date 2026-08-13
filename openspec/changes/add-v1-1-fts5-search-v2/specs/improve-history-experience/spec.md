@@ -22,3 +22,7 @@ The system SHALL allow users to combine keyword search with content type, favori
 #### Scenario: Preserve compatibility matching
 - **WHEN** a keyword requires the short-term, Unicode, Emoji, Chinese, mixed-script, or fuzzy compatibility path
 - **THEN** a bounded fallback supplies candidates to the same public matcher and ranker without exposing FTS syntax or silently broadening structured filters
+
+#### Scenario: Search V2 readiness is unavailable
+- **WHEN** runtime capability or the installed canonical V7 table-and-trigger contract is unavailable
+- **THEN** search remains usable through newest-first relational recall capped at 500, and provider paging does not broaden or duplicate that bounded fallback set

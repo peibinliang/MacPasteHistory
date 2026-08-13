@@ -29,6 +29,10 @@ The system SHALL preserve the existing case-insensitive substring and Swift fuzz
 - **WHEN** a normalized keyword cannot form a trigram
 - **THEN** the system uses the bounded compatibility fallback and the existing Swift matcher rather than returning a false empty result
 
+#### Scenario: Compatibility fallback is paged
+- **WHEN** the bounded compatibility set requires more than one provider page
+- **THEN** the system pages only within the newest 500 structured-filtered candidates by exact cursor identity, returns each candidate at most once, and does not expand the fallback window
+
 #### Scenario: Search uses Emoji, Chinese, or mixed scripts
 - **WHEN** tokenizer analysis determines that a keyword's grapheme or normalization behavior cannot guarantee complete indexed recall
 - **THEN** the system unions a bounded compatibility candidate set with indexed candidates, deduplicates by history ID, and applies the existing matcher and ranker
@@ -69,7 +73,15 @@ The system SHALL add the FTS schema through append-only migration V7, backfill e
 
 #### Scenario: Index inconsistency is detected
 - **WHEN** startup diagnostics or an explicit integrity check detects missing, stale, extra, or corrupt FTS state
-- **THEN** the system can rebuild and revalidate the derived index from `clipboard_history` without resetting user history
+- **THEN** the system reports recoverable derived-state damage without automatically rebuilding and can rebuild and revalidate from `clipboard_history` only through the explicit repair path without resetting user history
+
+#### Scenario: Recorded V7 is not currently ready
+- **WHEN** migration 7 is recorded but the current runtime lacks FTS5/trigram support or the installed FTS table and exact trigger set do not match canonical V7
+- **THEN** the system reports Search V2 unavailable, preserves the recorded schema and History unchanged, performs no automatic repair, and uses bounded relational fallback
+
+#### Scenario: History write arrives during explicit rebuild
+- **WHEN** an app-owned History mutation reaches persistence while an explicit FTS rebuild owns maintenance
+- **THEN** the mutation waits synchronously for rebuild commit or rollback, then executes once under the same shared coordinator instead of competing for SQLite's busy timeout
 
 ### Requirement: Search V2 Performance Gates
 The system SHALL pass repeatable search correctness and responsiveness gates at 10,000, 50,000, and 100,000 history records before FTS recall is enabled for release.

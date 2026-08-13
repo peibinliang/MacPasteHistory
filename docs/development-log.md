@@ -471,3 +471,10 @@
 - Corrected the scale fixture ordering contract to account for the existing `SearchRanker` favorite weighting instead of assuming ID-only recency order, and moved the scale gate to Release configuration with testability explicitly enabled.
 - Accelerated canonical SQLite timestamp decoding on the scale path while retaining legacy date fallback compatibility.
 - The current-code Release scale matrix passed 6/6 tests per tier at 10k/50k/100k rows with fixed seed `21761844554519349`, 20 samples, SQLite `3.51.0`, FTS5/trigram enabled, and `DELETE` journal mode. Search p95 was 13.238/75.299/180.266 ms against the 100/250/500 ms gates; peak RSS was 115,146,752/140,591,104/153,600,000 bytes, backfill was 36.767/189.305/407.254 ms, and rebuild was 700.230/3,922.193/7,934.794 ms. Reproducible evidence is in `docs/testing/fts5-search-v2-scale-gate.md`. Full-suite/build/release evidence, independent final review, and manual QA remain open.
+
+## 2026-08-13 — V1.1 FTS5 repair and fallback hardening documentation
+
+- Documented that a recorded V7 is ready only when the current runtime supports FTS5/trigram and the installed external-content table plus exact three-trigger set match canonical V7. Stale or unsupported installed state remains unchanged, exposes Search V2 as unavailable, and receives no automatic rebuild.
+- Documented unavailable/stale-V7 recall as one newest-first structured-filtered relational set capped at 500. Provider pages use exact cursor identity only within that fixed set, so paging neither duplicates candidates nor expands fallback recall.
+- Documented the shared in-process persistence-maintenance coordinator: explicit repair owns maintenance before its transaction, app-owned History mutations wait synchronously for repair commit or rollback, and then execute once. Diagnosis remains read-only; launch and diagnosis do not initiate repair.
+- This entry records the behavior present at the referenced implementation head. It makes no new production, automated-test, build, release, or manual-QA pass claim; broader strict O(page) memory, complete release review, and manual acceptance tasks remain open.
