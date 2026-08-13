@@ -70,7 +70,7 @@
 
 - [x] 9.1 Integrate Search V2 with V5 Pinned Slots, V6 Tags and Smart Collections, and Application Rules, then prove ordinary and saved structured queries return equivalent results before and after indexed recall is enabled.
 - [ ] 9.2 Update database, search architecture, migration/recovery, privacy, user-guide, changelog, README, and release-smoke documentation in Simplified Chinese, Traditional Chinese, and English where user-facing behavior appears.
-- [x] 9.3 Regenerate the Xcode project, validate every file reference, run strict OpenSpec validation, and run the complete XCTest suite plus Debug and Release builds on the supported macOS destinations.
+- [ ] 9.3 Regenerate the Xcode project, validate every file reference, run strict OpenSpec validation, and run the complete XCTest suite plus Debug and Release builds on the supported macOS destinations.
 - [x] 9.4 Run privacy usage-description and log-safety scans, inspect the full diff for clipboard text, queries, generated `MATCH`, tag values, index payloads, secrets, accidental dependencies, WAL changes, and unrelated edits, and verify no sensitive data is emitted.
 - [ ] 9.5 Perform manual QA for old-record recall, all structured-filter combinations, short/Chinese/mixed-script/Emoji/fuzzy queries, rapid query replacement, OCR/derived updates, deletes/cleanup/clear-all, upgrade, detected corruption, rebuild success/failure, and unsupported-capability recovery.
 - [x] 9.6 Obtain an independent subagent correctness, migration-safety, privacy, performance, and test-coverage review; resolve every blocking finding and rerun affected focused, full-suite, strict-validation, build, privacy, and scale gates.
