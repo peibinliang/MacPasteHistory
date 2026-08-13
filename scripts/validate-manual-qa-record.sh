@@ -238,7 +238,7 @@ required_common_app_rows=(
 required_privacy_rows=(
     "Pause recording"
     "Sensitive text"
-    "Blocked app"
+    "Application Rules privacy gate"
     "Logs"
     "Local storage"
 )
