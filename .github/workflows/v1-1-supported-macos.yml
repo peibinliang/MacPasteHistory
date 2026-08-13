@@ -42,7 +42,7 @@ jobs:
           scripts/validate-xcode-file-references.sh --skip-generate \
             2>&1 | tee build/supported-macos-evidence/file-references.log
 
-      - name: Validate V1.1 OpenSpec changes
+      - name: Validate Pinned Slots OpenSpec
         if: ${{ always() }}
         shell: bash
         run: |
@@ -50,12 +50,30 @@ jobs:
           npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
             openspec validate add-v1-1-pinned-slots --strict \
             2>&1 | tee build/supported-macos-evidence/openspec-pinned.log
+
+      - name: Validate Tags and Smart Collections OpenSpec
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
           npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
             openspec validate add-v1-1-tags-and-smart-collections --strict \
             2>&1 | tee build/supported-macos-evidence/openspec-tags.log
+
+      - name: Validate Application Rules OpenSpec
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
           npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
             openspec validate add-v1-1-application-rules --strict \
             2>&1 | tee build/supported-macos-evidence/openspec-rules.log
+
+      - name: Validate FTS5 Search V2 OpenSpec
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
           npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
             openspec validate add-v1-1-fts5-search-v2 --strict \
             2>&1 | tee build/supported-macos-evidence/openspec-fts.log
