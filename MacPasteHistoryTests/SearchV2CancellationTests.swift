@@ -61,8 +61,9 @@ final class SearchV2CancellationTests: XCTestCase {
         let compatibilityRequest = try XCTUnwrap(capturedCompatibilityRequest)
         await provider.resumeCompatibility(query: input, items: [])
         _ = await task.value
+        let indexedRequest = await provider.indexedRequest(query: input)
 
-        XCTAssertNil(await provider.indexedRequest(query: input))
+        XCTAssertNil(indexedRequest)
         XCTAssertTrue(compatibilityRequest.parsedQuery.terms.isEmpty)
         XCTAssertEqual(compatibilityRequest.parsedQuery.tags.map(\.normalizedKey), ["café"])
     }
