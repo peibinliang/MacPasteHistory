@@ -1,5 +1,10 @@
 import Foundation
 
+enum SearchV2Capability: Equatable, Sendable {
+    case available
+    case unavailable
+}
+
 struct FTS5Capabilities: Equatable {
     let supportsFTS5: Bool
     let supportsTrigramTokenizer: Bool

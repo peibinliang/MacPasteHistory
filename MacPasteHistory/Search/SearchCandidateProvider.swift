@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 protocol SearchCandidateProviding: Sendable {
     func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem]
@@ -35,9 +36,14 @@ extension SearchRecallCandidateProviding {
 
 actor SearchCandidateProvider: SearchCandidateProviding, SearchRecallCandidateProviding {
     private let databaseURL: URL
+    private let configuredSearchV2Capability: SearchV2Capability?
 
-    init(databaseURL: URL) {
+    init(
+        databaseURL: URL,
+        searchV2Capability: SearchV2Capability? = nil
+    ) {
         self.databaseURL = databaseURL
+        configuredSearchV2Capability = searchV2Capability
     }
 
     func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
@@ -75,6 +81,19 @@ actor SearchCandidateProvider: SearchCandidateProviding, SearchRecallCandidatePr
         let readConnection = try DatabaseConnection(databaseURL: databaseURL, mode: .readOnly)
         defer { try? readConnection.close() }
         let repository = ClipboardHistoryRepository(database: readConnection)
+        guard try searchV2Capability(database: readConnection) == .available else {
+            let candidates = try repository.fetchSearchCandidates(
+                request: boundedCompatibilityRequest(for: request, limit: request.limit)
+            )
+            return relationalPage(from: candidates, after: cursor, pageSize: pageSize)
+        }
+        guard request.parsedQuery.terms.isEmpty == false else {
+            return try repository.fetchSearchCandidatePage(
+                request: request,
+                after: cursor,
+                pageSize: pageSize
+            )
+        }
         return try repository.fetchIndexedSearchCandidatePage(
             request: request,
             after: cursor,
@@ -86,7 +105,18 @@ actor SearchCandidateProvider: SearchCandidateProviding, SearchRecallCandidatePr
         for request: SearchCandidateRequest,
         limit: Int
     ) async throws -> [ClipboardHistoryItem] {
-        let compatibilityRequest = SearchCandidateRequest(
+        let compatibilityRequest = boundedCompatibilityRequest(for: request, limit: limit)
+        let readConnection = try DatabaseConnection(databaseURL: databaseURL, mode: .readOnly)
+        defer { try? readConnection.close() }
+        let repository = ClipboardHistoryRepository(database: readConnection)
+        return try repository.fetchSearchCandidates(request: compatibilityRequest)
+    }
+
+    private func boundedCompatibilityRequest(
+        for request: SearchCandidateRequest,
+        limit: Int
+    ) -> SearchCandidateRequest {
+        SearchCandidateRequest(
             parsedQuery: request.parsedQuery,
             storageContentType: request.storageContentType,
             sourceFilter: request.sourceFilter,
@@ -94,9 +124,60 @@ actor SearchCandidateProvider: SearchCandidateProviding, SearchRecallCandidatePr
             favoritesOnly: request.favoritesOnly,
             limit: min(max(limit, 1), 500)
         )
-        let readConnection = try DatabaseConnection(databaseURL: databaseURL, mode: .readOnly)
-        defer { try? readConnection.close() }
-        let repository = ClipboardHistoryRepository(database: readConnection)
-        return try repository.fetchSearchCandidates(request: compatibilityRequest)
+    }
+
+    private func searchV2Capability(database: DatabaseConnection) throws -> SearchV2Capability {
+        if let configuredSearchV2Capability {
+            return configuredSearchV2Capability
+        }
+
+        let statement = try database.prepare(
+            """
+            SELECT 1
+            FROM schema_migrations
+            WHERE version = 7
+              AND EXISTS (
+                  SELECT 1
+                  FROM sqlite_schema
+                  WHERE type = 'table' AND name = 'clipboard_history_fts'
+              )
+            LIMIT 1;
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            return .available
+        case SQLITE_DONE:
+            return .unavailable
+        default:
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func relationalPage(
+        from candidates: [ClipboardHistoryItem],
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) -> SearchCandidatePage {
+        let remaining = candidates.filter { item in
+            guard let cursor else { return true }
+            return item.displayDate < cursor.lastCapturedAt
+                || (item.displayDate == cursor.lastCapturedAt && item.id < cursor.id)
+        }
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        let pageItems = Array(remaining.prefix(clampedPageSize))
+        guard remaining.count > clampedPageSize,
+              let lastItem = pageItems.last else {
+            return SearchCandidatePage(items: pageItems, nextCursor: nil)
+        }
+        return SearchCandidatePage(
+            items: pageItems,
+            nextCursor: SearchCandidateCursor(
+                lastCapturedAt: lastItem.displayDate,
+                id: lastItem.id
+            )
+        )
     }
 }

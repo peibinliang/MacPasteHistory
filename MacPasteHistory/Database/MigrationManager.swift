@@ -40,7 +40,7 @@ final class MigrationManager {
         self.migrationHooks = migrationHooks
     }
 
-    func migrate() throws {
+    func migrate() throws -> SearchV2Capability {
         try database.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -60,18 +60,18 @@ final class MigrationManager {
             name: "create_tags_and_smart_collections",
             sql: Self.createTagsAndSmartCollectionsSQL
         )
-        try applyFTS5SearchMigration()
+        return try applyFTS5SearchMigration()
     }
 
-    private func applyFTS5SearchMigration() throws {
+    private func applyFTS5SearchMigration() throws -> SearchV2Capability {
         let version = 7
         guard try hasAppliedMigration(version: version) == false else {
-            return
+            return .available
         }
 
         let capabilities = try capabilityProbe()
         guard capabilities.isSearchV2Supported else {
-            throw MigrationError.searchV2Unavailable
+            return .unavailable
         }
 
         try database.inTransaction {
@@ -87,6 +87,7 @@ final class MigrationManager {
             try recordMigration(version: version, name: "create_fts5_search_index")
             try database.execute("PRAGMA user_version = 7;")
         }
+        return .available
     }
 
     private func verifyFTS5Coverage() throws {
