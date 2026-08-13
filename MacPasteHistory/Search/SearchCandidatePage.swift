@@ -8,7 +8,7 @@ struct SearchCandidateCursor: Equatable {
 struct SearchCandidatePage: Equatable {
     static let defaultPageSize = maximumPageSize
     static let minimumPageSize = 100
-    static let maximumPageSize = 500
+    static let maximumPageSize = 2_000
 
     let items: [ClipboardHistoryItem]
     let nextCursor: SearchCandidateCursor?
