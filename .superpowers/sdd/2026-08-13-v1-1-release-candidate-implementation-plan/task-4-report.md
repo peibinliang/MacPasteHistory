@@ -57,15 +57,30 @@ Gatekeeper acceptance.
     structured devices associated with the exact image or private mountpoint.
     Verification tries ordinary and forced detach for every associated device,
     then fails closed unless the image and mountpoint have both disappeared.
+- `9408723` — Fix Round 3 RED:
+  `test: define dmg mount ownership and state parsing`
+  - verification did not preserve a controlled pre-existing device and mount
+    for the same DMG, and malformed post-detach plist/schema states were
+    incorrectly allowed to reach PASS.
+- `5697929` — Fix Round 3 GREEN:
+  `fix: isolate dmg verifier mount ownership`
+  - owned devices are now the exact-image device IDs added after attach, plus
+    structured entities bound to the private mountpoint; devices present in the
+    before snapshot are never re-owned merely because the image path matches.
+  - post-detach state has three outcomes: valid and clear passes, valid but
+    still associated fails, and unreadable or malformed state fails closed.
+    Existing same-image devices remain valid and are proven never detached.
+  - candidate DMG diagnostics remain available in final manifest failure output
+    and are removed only by the exit trap.
 
 ## Final Verification Evidence
 
 All commands below were run against the committed implementation through
-`63c661c`.
+`5697929`.
 
 | Verification | Result |
 |---|---|
-| `scripts/test-release-dmg-tooling.sh` | PASS; includes exact checksum bytes, malformed/multiple/invalid post-attach failures with zero residual mounts, detach-failure and stale-state rejection, unrelated-device protection, and all prior contracts |
+| `scripts/test-release-dmg-tooling.sh` | PASS; includes exact checksum bytes, owned-device isolation with a preserved same-image mount, malformed post-detach state rejection, zero residual private mounts, unrelated-device protection, and all prior contracts |
 | `scripts/test-v1-1-release-candidate-packaging.sh` | PASS; 21 contract cases, 0 failures |
 | `scripts/test-sparkle-release-artifact-tooling.sh` | PASS; 0 failures |
 | `bash -n` for all modified shell scripts and no-write Python compilation | PASS |
