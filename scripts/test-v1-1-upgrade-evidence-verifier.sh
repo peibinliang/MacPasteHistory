@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEST_ROOT="$(mktemp -d /private/tmp/macpastehistory-v11-upgrade-verifier.XXXXXX)"
+VERIFIER="$REPO_ROOT/scripts/verify-v1-1-upgrade-evidence.sh"
+FIXTURE="$TEST_ROOT/evidence"
+FAKE_XCRUN="$TEST_ROOT/fake-xcrun"
+EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
+BASELINE_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+case "$TEST_ROOT" in
+    /private/tmp/macpastehistory-v11-upgrade-verifier.*) ;;
+    *)
+        echo "Unsafe temporary test directory: $TEST_ROOT" >&2
+        exit 1
+        ;;
+esac
+
+cleanup() {
+    rm -rf "$TEST_ROOT"
+}
+trap cleanup EXIT
+
+failures=()
+
+add_failure() {
+    failures+=("$1")
+}
+
+expect_success() {
+    local label="$1"
+    shift
+    local output=""
+    if ! output="$(MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" "$@" 2>&1)"; then
+        add_failure "$label: expected success, got '$output'."
+    fi
+}
+
+expect_failure() {
+    local label="$1"
+    shift
+    local output=""
+    if output="$(MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" "$@" 2>&1)"; then
+        add_failure "$label: expected failure, got '$output'."
+    fi
+}
+
+create_fixture() {
+    rm -rf "$FIXTURE"
+    mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
+    /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
+    printf '%s  v1.0.5-v4-baseline\n' "$BASELINE_SHA" >"$FIXTURE/baseline.sha256"
+    /usr/bin/plutil -create xml1 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert sourceVersion -string 1.0.5 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert sourceBuild -string 7 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert sourceTag -string v1.0.5 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert candidateVersion -string 1.1.0 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert candidateBuild -string 8 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert candidateCommit -string "$EXPECTED_COMMIT" "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert focusedXCResult -string focused-upgrade-tests.xcresult "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert evidenceScope -string 'Database migration, preferences, and local credential presence only' "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert guiOrSparkleClaim -string 'Not claimed by database tests' "$FIXTURE/upgrade-evidence.plist"
+
+    /usr/bin/plutil -create xml1 "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert capability -string supported "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert sourceSchema -integer 4 "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert finalSchema -integer 7 "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert historyPreserved -bool true "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert settingsPreserved -bool true "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -insert credentialPresencePreserved -bool true "$FIXTURE/supported-capability-summary.plist"
+
+    /usr/bin/plutil -create xml1 "$FIXTURE/unavailable-capability-summary.plist"
+    /usr/bin/plutil -insert capability -string unavailable "$FIXTURE/unavailable-capability-summary.plist"
+    /usr/bin/plutil -insert stoppedSchema -integer 6 "$FIXTURE/unavailable-capability-summary.plist"
+    /usr/bin/plutil -insert relationalFallbackUsable -bool true "$FIXTURE/unavailable-capability-summary.plist"
+    /usr/bin/plutil -insert retryUsedFreshCopy -bool true "$FIXTURE/unavailable-capability-summary.plist"
+    /usr/bin/plutil -insert retryFinalSchema -integer 7 "$FIXTURE/unavailable-capability-summary.plist"
+
+    /usr/bin/plutil -create xml1 "$FIXTURE/database-health.plist"
+    /usr/bin/plutil -insert integrityCheck -string ok "$FIXTURE/database-health.plist"
+    /usr/bin/plutil -insert foreignKeyViolationCount -integer 0 "$FIXTURE/database-health.plist"
+
+    /usr/bin/plutil -create xml1 "$FIXTURE/rollback-retry-summary.plist"
+    for version in 5 6 7; do
+        /usr/bin/plutil -insert "v${version}Rollback" -bool true "$FIXTURE/rollback-retry-summary.plist"
+        /usr/bin/plutil -insert "v${version}RetryUsedFreshCopy" -bool true "$FIXTURE/rollback-retry-summary.plist"
+        /usr/bin/plutil -insert "v${version}RetryFinalSchema" -integer 7 "$FIXTURE/rollback-retry-summary.plist"
+    done
+}
+
+cat >"$FAKE_XCRUN" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${MACPASTE_HISTORY_FAKE_XCRESULT_FAILURE:-0}" == "1" ]]; then
+    printf '%s\n' '{"failedTests":1,"skippedTests":0,"totalTestCount":4}'
+else
+    printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+fi
+EOF
+chmod +x "$FAKE_XCRUN"
+
+create_fixture
+if [[ ! -x "$VERIFIER" ]]; then
+    add_failure "missing verifier: $VERIFIER is not executable."
+else
+    expect_success "valid upgrade evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    for required in baseline.sha256 upgrade-evidence.plist supported-capability-summary.plist \
+        unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist; do
+        create_fixture
+        rm "$FIXTURE/$required"
+        expect_failure "missing $required" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+    done
+
+    create_fixture
+    rm -rf "$FIXTURE/focused-upgrade-tests.xcresult"
+    expect_failure "missing xcresult" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace baselineSHA256After -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+        "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "changed baseline checksum" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace candidateVersion -string 1.0.5 "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "wrong candidate identity" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "wrong candidate commit" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace guiOrSparkleClaim -string 'GUI PASS' "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "database evidence claims GUI" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace guiOrSparkleClaim -string 'Sparkle update PASS' "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "database evidence claims Sparkle" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    printf '%s\n' 'clipboard_payload=synthetic private field' >"$FIXTURE/unsafe.log"
+    expect_failure "payload-shaped log" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace evidenceScope -string TBD "$FIXTURE/upgrade-evidence.plist"
+    expect_failure "placeholder evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace finalSchema -integer 6 "$FIXTURE/supported-capability-summary.plist"
+    expect_failure "supported path missing V7" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace stoppedSchema -integer 7 "$FIXTURE/unavailable-capability-summary.plist"
+    expect_failure "unavailable path does not stop at V6" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace v6RetryUsedFreshCopy -bool false "$FIXTURE/rollback-retry-summary.plist"
+    expect_failure "retry reuses failed copy" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace integrityCheck -string corrupt "$FIXTURE/database-health.plist"
+    expect_failure "integrity check failure" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    if MACPASTE_HISTORY_FAKE_XCRESULT_FAILURE=1 \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE" >/dev/null 2>&1; then
+        add_failure "failed xcresult: expected failure."
+    fi
+fi
+
+if [[ "${#failures[@]}" -gt 0 ]]; then
+    printf 'FAIL: %s\n' "${failures[@]}" >&2
+    exit 1
+fi
+
+echo "PASS: V1.1 upgrade evidence verifier contract"
