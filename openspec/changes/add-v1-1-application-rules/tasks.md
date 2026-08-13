@@ -43,7 +43,7 @@
 ## 6. GREEN Checkpoint And Focused Verification
 
 - [x] 6.1 Run all RED tests from section 1 and confirm they now pass; add edge-case coverage until the changed models, migration, policy, source attribution, and settings logic meet the project's relevant-service coverage target without deleting meaningful assertions.
-- [ ] 6.2 Commit the minimal GREEN implementation and its focused tests separately from the RED checkpoint, then inspect the commit diff for unrelated refactors, placeholder policies, new permissions, network access, secret material, and clipboard-payload logging.
+- [x] 6.2 Commit the minimal GREEN implementation and its focused tests separately from the RED checkpoint, then inspect the commit diff for unrelated refactors, placeholder policies, new permissions, network access, secret material, and clipboard-payload logging.
 - [x] 6.3 Regenerate the Xcode project if source/resource membership changed and run `scripts/validate-xcode-file-references.sh` to prove all Swift and localization resources resolve.
 - [x] 6.4 Run Debug and Release builds plus focused `UserDefaultsConfig`, migration, policy, `ClipboardMonitor`, `PrivacyService`, source-provider, `SettingsViewModel`, localization, and logging-safety test suites.
 
@@ -53,4 +53,4 @@
 - [ ] 7.2 Manually verify fresh install and v1.0.5 upgrade flows for enabled/disabled legacy blocks, Record/Don't Record actions, missing/disabled default Record behavior, pause and sensitive-filter precedence, text/image capture, relaunch, and removal/edit persistence.
 - [ ] 7.3 Manually verify source-attribution behavior with Settings frontmost, at least two external applications, rapid focus changes around copy, unavailable source identity, and the three localized Privacy interfaces without claiming exact origin detection.
 - [x] 7.4 Obtain an independent subagent review of correctness, privacy/security, migration rollback safety, accessibility, localization, and missing tests; resolve every blocking finding and rerun affected focused/full validation.
-- [ ] 7.5 Review the final diff for payload-free logs, unchanged legacy fail-safe data, no SQLite migration, no deferred policy placeholders, no unrelated edits, and accurate checkbox/evidence state before declaring the change ready for v1.1 integration QA.
+- [x] 7.5 Review the final diff for payload-free logs, unchanged legacy fail-safe data, no SQLite migration, no deferred policy placeholders, no unrelated edits, and accurate checkbox/evidence state before declaring the change ready for v1.1 integration QA.

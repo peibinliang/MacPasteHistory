@@ -38,12 +38,12 @@
 - [x] 5.2 Add a process-local monotonic Tag-association revision owned by the repository boundary and advance it for attach, detach, rename, and Tag deletion mutations.
 - [x] 5.3 Update loaded History snapshots atomically from Tag mutation results, invalidate the active search generation, and re-execute any active Tag-aware query.
 - [x] 5.4 Suppress speculative immediate Tag-filtered results whenever a loaded snapshot revision is older than the repository revision while preserving current behavior for searches without Tag conditions.
-- [ ] 5.5 Verify overlapping Tag mutations, History loading, pagination, and search responses preserve latest-generation ownership and never expose duplicate or stale visible Tags.
+- [x] 5.5 Verify overlapping Tag mutations, History loading, pagination, and search responses preserve latest-generation ownership and never expose duplicate or stale visible Tags.
 
 ## 6. Tag-Aware Structured Search
 
 - [x] 6.1 Extend the single public `SearchQueryParser` with known `tag:` conditions using existing quoted/escaped value rules; retain repeated Tags, deduplicate them by normalized key, and combine distinct Tags with AND semantics.
-- [ ] 6.2 Emit removable localized parse issues for blank, oversized, malformed, control-character, or unterminated Tag values without converting the invalid condition into a keyword or match-all predicate.
+- [x] 6.2 Emit removable localized parse issues for blank, oversized, malformed, control-character, or unterminated Tag values without converting the invalid condition into a keyword or match-all predicate.
 - [x] 6.3 Add Tag suggestions sourced from persisted display names and insert correctly quoted/escaped public `tag:` syntax without exposing raw SQL or future FTS syntax.
 - [x] 6.4 Implement immediate loaded-item Tag filtering from revision-current normalized snapshots and combine it with keywords, app/type/date/favorite filters using the existing filter-merger semantics.
 - [x] 6.5 Implement database Tag filtering with normalized bound parameters and one existence predicate per distinct requested Tag (or an equivalent grouped distinct-count plan), never interpolating user input into SQL.
@@ -53,7 +53,7 @@
 
 - [x] 7.1 Add reusable Tag management and assignment actions for both text and image History rows/details, including create-or-reuse, attach, detach, rename, and confirmed delete flows.
 - [x] 7.2 Present current Tags in deterministic accessible form, update affected rows immediately after successful mutations, and preserve History payload/selection state on rejected or failed operations.
-- [ ] 7.3 Surface localized guidance for invalid names, equivalent-name reuse, the 20-Tag limit, uniqueness conflicts, deleted History races, and retryable repository failures without logging user-entered content.
+- [x] 7.3 Surface localized guidance for invalid names, equivalent-name reuse, the 20-Tag limit, uniqueness conflicts, deleted History races, and retryable repository failures without logging user-entered content.
 - [ ] 7.4 Add accessibility labels, keyboard navigation, focus restoration, VoiceOver-readable Tag state, and light/dark/compact-layout verification for all new Tag controls.
 
 ## 8. Smart Collection Execution And UI
@@ -70,8 +70,8 @@
 - [x] 9.1 Keep ordinary retention, count, and storage cleanup based on existing History/favorite policies so Tags never protect History; verify deleted History associations cascade while reusable unused Tags remain.
 - [x] 9.2 Extend confirmed Clear All Data to delete Collections, associations, Tags, and History in one database transaction before existing image/payload file cleanup proceeds.
 - [x] 9.3 Add failure-injection coverage proving database rollback preserves all organization and History rows when Clear All Data cannot complete, and existing payload-file recovery behavior remains retryable.
-- [ ] 9.4 Run static and runtime privacy checks proving Tag/Collection names, saved queries, normalized keys, and clipboard payloads are not written to public logs, analytics, crash breadcrumbs, or external storage.
-- [ ] 9.5 Verify all organization metadata stays within the app's local Application Support database and that no new network, Keychain, Accessibility, or automation permission is introduced.
+- [x] 9.4 Run static and runtime privacy checks proving Tag/Collection names, saved queries, normalized keys, and clipboard payloads are not written to public logs, analytics, crash breadcrumbs, or external storage.
+- [x] 9.5 Verify all organization metadata stays within the app's local Application Support database and that no new network, Keychain, Accessibility, or automation permission is introduced.
 
 ## 10. Documentation And Localization
 
@@ -85,6 +85,6 @@
 - [ ] 11.1 Run the focused Unicode, V6 migration, repository, parser, dual-path search, Tag revision, Smart Collection, cleanup, and localization tests until the complete RED matrix is GREEN; commit the production implementation as the required TDD GREEN checkpoint.
 - [ ] 11.2 Run Xcode file-reference validation, `git diff --check`, Debug and Release builds, the complete unit/integration test suite with relevant new-code coverage of at least 80%, migration fixture upgrades, and the privacy/log scans.
 - [ ] 11.3 Execute manual macOS QA for text/image Tag assignment, Unicode-equivalent reuse, 20-Tag rejection, `tag:` search/suggestions, active-search mutation, Collection create/edit/reorder/delete/relaunch, dynamic membership, fail-closed errors, cleanup, and Clear All Data.
-- [ ] 11.4 Have an independent QA subagent verify acceptance evidence and an independent reviewer subagent audit Unicode correctness, SQL safety, migration immutability/cascade direction, transaction races, search consistency, fail-closed behavior, privacy, accessibility, and documentation.
-- [ ] 11.5 Fix every blocking review finding, add regression tests before each fix, rerun affected and full verification, and obtain clean follow-up QA and reviewer sign-off.
+- [x] 11.4 Have an independent QA subagent verify acceptance evidence and an independent reviewer subagent audit Unicode correctness, SQL safety, migration immutability/cascade direction, transaction races, search consistency, fail-closed behavior, privacy, accessibility, and documentation.
+- [x] 11.5 Fix every blocking review finding, add regression tests before each fix, rerun affected and full verification, and obtain clean follow-up QA and reviewer sign-off.
 - [ ] 11.6 Validate `add-v1-1-tags-and-smart-collections` with OpenSpec strict mode, confirm every checkbox and Definition of Done gate has evidence, and hand the public Tag parser/filter contract to `add-v1-1-fts5-search-v2` without reinterpreting saved queries.

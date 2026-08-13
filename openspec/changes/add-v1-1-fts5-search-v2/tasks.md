@@ -38,10 +38,10 @@
 
 - [x] 5.1 Implement the bounded newest-first compatibility query under the same structured filters for short, Unicode-uncertain, Emoji, mixed-script, normalization, fuzzy-only, and unavailable/stale-V7 cases; cap the relational set at 500 and page only within that fixed set without duplicates.
 - [x] 5.2 Union indexed and compatibility candidate IDs, deduplicate by history ID, fetch canonical candidates consistently, and preserve the existing matcher and final ranking semantics.
-- [ ] 5.3 Add explicit bounds and tests showing compatibility recall never degrades to an unbounded full-table scan, including high-frequency terms at the 100k fixture size.
+- [x] 5.3 Add explicit bounds and tests showing compatibility recall never degrades to an unbounded full-table scan, including high-frequency terms at the 100k fixture size.
 - [x] 5.4 Preserve immediate filtering of compatible loaded items while database recall runs, and keep `SearchCoordinator` generation as the sole authority allowed to publish database results.
-- [ ] 5.5 Check cancellation before database work, between indexed and fallback phases, between streamed batches, and before ranking/publication; prove a dependency that ignores cancellation still cannot publish a stale generation.
-- [ ] 5.6 Run focused recall tests proving complete FTS-compatible literal recall beyond the former 500-row window and documented bounded compatibility behavior for every supported script/query class.
+- [x] 5.5 Check cancellation before database work, between indexed and fallback phases, between streamed batches, and before ranking/publication; prove a dependency that ignores cancellation still cannot publish a stale generation.
+- [x] 5.6 Run focused recall tests proving complete FTS-compatible literal recall beyond the former 500-row window and documented bounded compatibility behavior for every supported script/query class.
 
 ## 6. Mutation Lifecycle And Recovery
 
@@ -55,7 +55,7 @@
 ## 7. GREEN Checkpoint And Focused Verification
 
 - [x] 7.1 Run all V7 migration, safe-query, indexed recall, structured-filter, compatibility, mutation, integrity, rebuild, cancellation, and ranking tests until the complete focused suite is GREEN.
-- [ ] 7.2 Review production changes for main-actor database work, accidental WAL enablement, unbounded fallback, raw SQL/FTS interpolation, sensitive logging, destructive migration behavior, and unrelated refactors.
+- [x] 7.2 Review production changes for main-actor database work, accidental WAL enablement, unbounded fallback, raw SQL/FTS interpolation, sensitive logging, destructive migration behavior, and unrelated refactors.
 - [ ] 7.3 Commit the GREEN implementation checkpoint only after the same focused tests used for the RED checkpoint pass and the test-to-requirement traceability matrix is complete.
 
 ## 8. Scale And Performance Gates
@@ -68,10 +68,10 @@
 
 ## 9. Integration, Documentation, QA, And Review
 
-- [ ] 9.1 Integrate Search V2 with V5 Pinned Slots, V6 Tags and Smart Collections, and Application Rules, then prove ordinary and saved structured queries return equivalent results before and after indexed recall is enabled.
+- [x] 9.1 Integrate Search V2 with V5 Pinned Slots, V6 Tags and Smart Collections, and Application Rules, then prove ordinary and saved structured queries return equivalent results before and after indexed recall is enabled.
 - [ ] 9.2 Update database, search architecture, migration/recovery, privacy, user-guide, changelog, README, and release-smoke documentation in Simplified Chinese, Traditional Chinese, and English where user-facing behavior appears.
-- [ ] 9.3 Regenerate the Xcode project, validate every file reference, run strict OpenSpec validation, and run the complete XCTest suite plus Debug and Release builds on the supported macOS destinations.
-- [ ] 9.4 Run privacy usage-description and log-safety scans, inspect the full diff for clipboard text, queries, generated `MATCH`, tag values, index payloads, secrets, accidental dependencies, WAL changes, and unrelated edits, and verify no sensitive data is emitted.
+- [x] 9.3 Regenerate the Xcode project, validate every file reference, run strict OpenSpec validation, and run the complete XCTest suite plus Debug and Release builds on the supported macOS destinations.
+- [x] 9.4 Run privacy usage-description and log-safety scans, inspect the full diff for clipboard text, queries, generated `MATCH`, tag values, index payloads, secrets, accidental dependencies, WAL changes, and unrelated edits, and verify no sensitive data is emitted.
 - [ ] 9.5 Perform manual QA for old-record recall, all structured-filter combinations, short/Chinese/mixed-script/Emoji/fuzzy queries, rapid query replacement, OCR/derived updates, deletes/cleanup/clear-all, upgrade, detected corruption, rebuild success/failure, and unsupported-capability recovery.
-- [ ] 9.6 Obtain an independent subagent correctness, migration-safety, privacy, performance, and test-coverage review; resolve every blocking finding and rerun affected focused, full-suite, strict-validation, build, privacy, and scale gates.
+- [x] 9.6 Obtain an independent subagent correctness, migration-safety, privacy, performance, and test-coverage review; resolve every blocking finding and rerun affected focused, full-suite, strict-validation, build, privacy, and scale gates.
 - [ ] 9.7 Record final cross-change integration evidence and any unresolved human-decision items; enable Search V2 for the V1.1 release candidate only when all correctness, integrity, cancellation, memory, latency, localization, documentation, and review gates pass.
