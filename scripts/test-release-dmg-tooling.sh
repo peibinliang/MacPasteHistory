@@ -10,7 +10,6 @@ EXPECTED_BUILD="8"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
 CANDIDATE_NAME="rc.0123456789ab"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
-MOUNTED_DEVICES=()
 FAILURES=()
 CREATED_DMG=""
 
@@ -18,12 +17,10 @@ case "$TEST_ROOT" in
     /private/tmp/macpastehistory-release-dmg.*) ;;
     *) echo "Unsafe test root: $TEST_ROOT" >&2; exit 1 ;;
 esac
+mkdir "$TEST_ROOT/tmp"
+export TMPDIR="$TEST_ROOT/tmp"
 
 cleanup() {
-    local device
-    for device in "${MOUNTED_DEVICES[@]-}"; do
-        [[ -n "$device" ]] && /usr/bin/hdiutil detach "$device" -force >/dev/null 2>&1 || true
-    done
     rm -rf "$TEST_ROOT"
 }
 trap cleanup EXIT
