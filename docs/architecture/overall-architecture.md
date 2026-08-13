@@ -110,7 +110,7 @@ Additive migration V6 creates `tags`, `history_tags`, and `smart_collections`. `
 
 Confirmed Clear All deletes Collections, associations, Tags, and History in one database transaction before existing best-effort file cleanup. Ordinary retention/count/storage cleanup ignores Tags, deleting eligible History and its associations while retaining reusable Tags. All organization metadata stays in local Application Support SQLite, is excluded from public logs, and adds no network path, Keychain access, entitlement, Accessibility request, or automation permission. V7 Search V2 consumes this public parser/filter contract without reinterpreting saved queries.
 
-The persistence, search, Tag-management ViewModel, dynamic Collection execution, and App repository wiring are implemented. History row/detail Tag controls and Collection navigation are not yet connected, so accessibility and running-app manual QA remain open.
+The persistence, search, Tag-management ViewModel, dynamic Collection execution, App repository wiring, History row/detail Tag controls, and Collection navigation are implemented. Automated accessibility coverage is in place; direct running-app, VoiceOver, and cross-version manual QA remain open.
 
 ## Search, action and OCR lifecycle
 
