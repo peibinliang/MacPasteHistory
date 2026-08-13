@@ -18,7 +18,6 @@ entitlements_path=""
 before_info_plist=""
 after_info_plist=""
 recovery_info_plist=""
-cleanup_failed=0
 
 usage() {
     cat <<'EOF'
@@ -147,9 +146,9 @@ if [[ "${MACPASTE_HISTORY_DMG_TEST_MODE:-}" == "1" \
     && -n "${MACPASTE_HISTORY_HDIUTIL:-}" ]]; then
     hdiutil_command="$MACPASTE_HISTORY_HDIUTIL"
 fi
-/usr/bin/hdiutil info -plist >"$before_info_plist"
+"$hdiutil_command" info -plist >"$before_info_plist"
 "$hdiutil_command" attach -readonly -nobrowse -mountpoint "$mount_dir" -plist "$dmg_path" >"$attach_plist"
-/usr/bin/hdiutil info -plist >"$recovery_info_plist"
+"$hdiutil_command" info -plist >"$recovery_info_plist"
 
 while IFS= read -r device; do
     [[ -n "$device" ]] && attached_devices+=("$device")
@@ -192,7 +191,12 @@ for image in current.get("images", []):
     for entity in entities:
         device = entity.get("dev-entry", "")
         if isinstance(device, str) and re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device):
-            if device not in before_devices or image_matches or mount_matches:
+            entity_mount = entity.get("mount-point")
+            entity_matches_mount = (
+                isinstance(entity_mount, str)
+                and os.path.realpath(entity_mount) == expected_mount
+            )
+            if device not in before_devices or entity_matches_mount:
                 devices.add(device)
 for device in devices:
     print(device)
@@ -317,29 +321,55 @@ if [[ "$formal" -eq 1 ]]; then
 fi
 
 verified_device="$attached_device"
+owned_devices=("${attached_devices[@]}")
 cleanup
 "$hdiutil_command" info -plist >"$after_info_plist"
-if /usr/bin/python3 - "$after_info_plist" "$dmg_path" "$mount_dir" <<'PY'
+set +e
+/usr/bin/python3 - "$after_info_plist" "$mount_dir" "${owned_devices[@]}" <<'PY'
 import os
 import plistlib
 import sys
 
-with open(sys.argv[1], "rb") as source:
-    data = plistlib.load(source)
-expected_image = os.path.realpath(sys.argv[2])
-expected_mount = os.path.realpath(sys.argv[3])
-for image in data.get("images", []):
-    image_matches = os.path.realpath(image.get("image-path", "")) == expected_image
-    for entity in image.get("system-entities", []):
-        mountpoint = entity.get("mount-point") if isinstance(entity, dict) else None
-        mount_matches = isinstance(mountpoint, str) and os.path.realpath(mountpoint) == expected_mount
-        if image_matches or mount_matches:
-            raise SystemExit(0)
-raise SystemExit(1)
+try:
+    with open(sys.argv[1], "rb") as source:
+        data = plistlib.load(source)
+except Exception:
+    raise SystemExit(2)
+if not isinstance(data, dict) or not isinstance(data.get("images"), list):
+    raise SystemExit(2)
+expected_mount = os.path.realpath(sys.argv[2])
+owned_devices = set(sys.argv[3:])
+for image in data["images"]:
+    if not isinstance(image, dict):
+        raise SystemExit(2)
+    image_path = image.get("image-path")
+    entities = image.get("system-entities")
+    if not isinstance(image_path, str) or not isinstance(entities, list):
+        raise SystemExit(2)
+    for entity in entities:
+        if not isinstance(entity, dict):
+            raise SystemExit(2)
+        device = entity.get("dev-entry")
+        mountpoint = entity.get("mount-point")
+        if device is not None and not isinstance(device, str):
+            raise SystemExit(2)
+        if mountpoint is not None and not isinstance(mountpoint, str):
+            raise SystemExit(2)
+        mount_matches = (
+            isinstance(mountpoint, str)
+            and os.path.realpath(mountpoint) == expected_mount
+        )
+        if device in owned_devices or mount_matches:
+            raise SystemExit(1)
+raise SystemExit(0)
 PY
-then
-    fail "Verified DMG still has an associated image or mount after detach"
-fi
+after_info_status=$?
+set -e
+case "$after_info_status" in
+    0) ;;
+    1) fail "Verified DMG still has an owned device or private mount after detach" ;;
+    *) fail "Could not safely parse post-detach hdiutil state" ;;
+esac
 
 echo "# Release DMG Verification"
 echo

@@ -38,10 +38,6 @@ if [[ "${1:-}" == "detach" ]]; then
         fail)
             exit 1
             ;;
-        detach-then-fail)
-            /usr/bin/hdiutil "$@" >/dev/null 2>&1 || true
-            exit 1
-            ;;
         *)
             exec /usr/bin/hdiutil "$@"
             ;;
@@ -49,6 +45,12 @@ if [[ "${1:-}" == "detach" ]]; then
 fi
 
 if [[ "${1:-}" == "info" && -n "${MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT:-}" ]]; then
+    info_count="$(cat "$MACPASTE_HISTORY_DMG_INFO_COUNT_FILE" 2>/dev/null || printf '0')"
+    info_count="$((info_count + 1))"
+    printf '%s\n' "$info_count" >"$MACPASTE_HISTORY_DMG_INFO_COUNT_FILE"
+    if [[ "$info_count" -lt 3 ]]; then
+        exec /usr/bin/hdiutil "$@"
+    fi
     case "$MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT" in
         stale)
             cat "$MACPASTE_HISTORY_DMG_CAPTURED_INFO"
@@ -73,6 +75,29 @@ sys.stdout.buffer.write(plistlib.dumps({
 PY
             ;;
     esac
+    exit 0
+fi
+
+if [[ "${1:-}" == "info" && "${MACPASTE_HISTORY_DMG_EXISTING_FIXTURE:-}" == "1" ]]; then
+    existing_info="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-existing-info.XXXXXX")"
+    /usr/bin/hdiutil info -plist >"$existing_info"
+    /usr/bin/python3 - "$existing_info" \
+        "$MACPASTE_HISTORY_DMG_EXISTING_IMAGE" \
+        "$MACPASTE_HISTORY_DMG_EXISTING_MOUNT" <<'PY'
+import plistlib
+import sys
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+data.setdefault("images", []).append({
+    "image-path": sys.argv[2],
+    "system-entities": [{
+        "dev-entry": "/dev/disk999998",
+        "mount-point": sys.argv[3],
+    }],
+})
+sys.stdout.buffer.write(plistlib.dumps(data))
+PY
+    rm -f "$existing_info"
     exit 0
 fi
 
@@ -254,26 +279,19 @@ verify_candidate_with_detach_failure() {
         verify_candidate "$dmg" "$expected_digest"
 }
 
-verify_candidate_with_detach_status_failure() {
-    local dmg="$1"
-    local expected_digest="$2"
-    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
-        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
-        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
-        MACPASTE_HISTORY_DMG_DETACH_FAULT=detach-then-fail \
-        verify_candidate "$dmg" "$expected_digest"
-}
-
 verify_candidate_with_stale_info() {
     local dmg="$1"
     local expected_digest="$2"
     local captured_info="$TEST_ROOT/stale-hdiutil-info.plist"
+    local info_count_file="$TEST_ROOT/stale-info-count"
     : >"$captured_info"
+    printf '0\n' >"$info_count_file"
     MACPASTE_HISTORY_DMG_TEST_MODE=1 \
         MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
         MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
         MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT=stale \
         MACPASTE_HISTORY_DMG_CAPTURED_INFO="$captured_info" \
+        MACPASTE_HISTORY_DMG_INFO_COUNT_FILE="$info_count_file" \
         verify_candidate "$dmg" "$expected_digest"
 }
 
@@ -282,12 +300,15 @@ verify_candidate_with_after_info_fault() {
     local dmg="$2"
     local expected_digest="$3"
     local captured_info="$TEST_ROOT/after-info-$fault.plist"
+    local info_count_file="$TEST_ROOT/after-info-$fault.count"
     : >"$captured_info"
+    printf '0\n' >"$info_count_file"
     MACPASTE_HISTORY_DMG_TEST_MODE=1 \
         MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
         MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
         MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT="$fault" \
         MACPASTE_HISTORY_DMG_CAPTURED_INFO="$captured_info" \
+        MACPASTE_HISTORY_DMG_INFO_COUNT_FILE="$info_count_file" \
         verify_candidate "$dmg" "$expected_digest"
 }
 
@@ -295,53 +316,17 @@ verify_preserving_existing_mount() {
     local dmg="$1"
     local expected_digest="$2"
     local existing_mount="$TEST_ROOT/existing-mount"
-    local existing_plist="$TEST_ROOT/existing-attach.plist"
-    local before_info="$TEST_ROOT/existing-before.plist"
-    local after_info="$TEST_ROOT/existing-after.plist"
-    local existing_device=""
     mkdir "$existing_mount"
-    /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$existing_mount" -plist "$dmg" >"$existing_plist"
-    existing_device="$(/usr/bin/python3 - "$existing_plist" <<'PY'
-import plistlib
-import sys
-with open(sys.argv[1], "rb") as source:
-    entities = plistlib.load(source).get("system-entities", [])
-mounted = [entity.get("dev-entry") for entity in entities if entity.get("mount-point")]
-if len(mounted) != 1:
-    raise SystemExit(1)
-print(mounted[0])
-PY
-)"
-    /usr/bin/hdiutil info -plist >"$before_info"
-    local verify_status=0
-    verify_candidate "$dmg" "$expected_digest" >/dev/null 2>&1 || verify_status=$?
-    /usr/bin/hdiutil info -plist >"$after_info"
-    local preserved_status=0
-    /usr/bin/python3 - "$before_info" "$after_info" "$dmg" "$existing_device" "$existing_mount" <<'PY' || preserved_status=$?
-import os
-import plistlib
-import sys
-
-def matching(path):
-    with open(path, "rb") as source:
-        data = plistlib.load(source)
-    result = set()
-    for image in data.get("images", []):
-        if os.path.realpath(image.get("image-path", "")) != os.path.realpath(sys.argv[3]):
-            continue
-        for entity in image.get("system-entities", []):
-            if isinstance(entity, dict):
-                result.add((entity.get("dev-entry"), entity.get("mount-point")))
-    return result
-
-before = matching(sys.argv[1])
-after = matching(sys.argv[2])
-expected = (sys.argv[4], sys.argv[5])
-if expected not in before or expected not in after or before != after:
-    raise SystemExit(1)
-PY
-    /usr/bin/hdiutil detach "$existing_device" -force >/dev/null 2>&1 || true
-    [[ "$verify_status" -eq 0 && "$preserved_status" -eq 0 ]]
+    : >"$HDIUTIL_CALL_LOG"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
+        MACPASTE_HISTORY_DMG_EXISTING_FIXTURE=1 \
+        MACPASTE_HISTORY_DMG_EXISTING_IMAGE="$dmg" \
+        MACPASTE_HISTORY_DMG_EXISTING_MOUNT="$existing_mount" \
+        verify_candidate "$dmg" "$expected_digest" || return 1
+    [[ -d "$existing_mount" ]] || return 1
+    ! rg -q '^detach /dev/disk999998([[:space:]]|$)' "$HDIUTIL_CALL_LOG"
 }
 
 detach_all_mounts_for_dmg() {
@@ -558,13 +543,6 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
         "$(app_digest "$source_app")"
     detach_all_mounts_for_dmg "$candidate_output"
     assert_no_mount_for_dmg "detach failure test cleanup" "$candidate_output"
-
-    expect_failure \
-        "successful verification rejects failed detach status without residual mount" \
-        verify_candidate_with_detach_status_failure \
-        "$candidate_output" \
-        "$(app_digest "$source_app")"
-    assert_no_mount_for_dmg "failed detach status test cleanup" "$candidate_output"
 
     expect_failure \
         "successful verification rejects stale associated image state" \

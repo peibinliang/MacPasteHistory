@@ -363,8 +363,6 @@ if [[ -n "$candidate_name" ]]; then
     elif [[ "$candidate_package_verified" -eq 1 ]]; then
         add_violation "Candidate archive could not be extracted for app-tree verification."
     fi
-    cleanup_manifest_temporary_files
-    archive_extract_dir=""
     [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "8" ]] \
         || add_violation "Candidate manifest must identify as version 1.1.0 build 8."
     [[ "$architectures" == *x86_64* && "$architectures" == *arm64* ]] \
@@ -438,6 +436,15 @@ if [[ -s "$baseline_log" ]]; then
     echo
     echo '```text'
     cat "$baseline_log"
+    echo '```'
+fi
+
+if [[ -s "$candidate_dmg_log" ]]; then
+    echo
+    echo "## Candidate DMG Output"
+    echo
+    echo '```text'
+    cat "$candidate_dmg_log"
     echo '```'
 fi
 
