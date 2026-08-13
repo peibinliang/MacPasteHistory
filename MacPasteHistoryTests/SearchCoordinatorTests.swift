@@ -3,6 +3,151 @@ import XCTest
 @testable import MacPasteHistory
 
 final class SearchCoordinatorTests: XCTestCase {
+    func testSearchErrorDescriptions_shouldBeStableSafeConstants() {
+        let descriptions: [(SearchError, String)] = [
+            (.invalidQuery, "Invalid search query."),
+            (.databasePrepare, "Search database preparation failed."),
+            (.databaseBind, "Search database binding failed."),
+            (.databaseExecution, "Search index execution failed."),
+            (.cancelled, "Search was cancelled."),
+            (.unknown, "Search is temporarily unavailable.")
+        ]
+
+        for (error, expectedDescription) in descriptions {
+            XCTAssertEqual(error.errorDescription, expectedDescription)
+        }
+    }
+
+    func testSearchFailures_shouldMapToSafeCategoriesWithoutLeakingSearchData() async {
+        let secretQuery = "query-secret MATCH payload-secret tag:secret-tag"
+        let failures: [(DatabaseError, SearchError, String)] = [
+            (
+                .prepareFailed("prepare payload-secret MATCH \(secretQuery)"),
+                .databasePrepare,
+                "Search database preparation failed."
+            ),
+            (
+                .bindFailed("bind payload-secret secret-tag \(secretQuery)"),
+                .databaseBind,
+                "Search database binding failed."
+            ),
+            (
+                .stepFailed("fts execution payload-secret MATCH \(secretQuery)"),
+                .databaseExecution,
+                "Search index execution failed."
+            )
+        ]
+
+        for (injectedError, expectedCategory, expectedDescription) in failures {
+            let logger = RecordingSearchErrorLogger()
+            let coordinator = SearchCoordinator(
+                provider: ThrowingSearchCandidateProvider(error: injectedError),
+                sleeper: ImmediateSearchErrorSleeper(),
+                errorLogger: logger
+            )
+
+            let response = await coordinator.search(
+                input: secretQuery,
+                loadedItems: [],
+                filters: SearchUIFilters()
+            )
+            let entries = await logger.entries()
+
+            XCTAssertTrue(response.results.isEmpty)
+            XCTAssertEqual(response.errorDescription, expectedDescription)
+            XCTAssertEqual(entries.map(\.category), [expectedCategory])
+            XCTAssertEqual(entries.map(\.candidateCount), [0])
+            assertSearchDiagnosticsDoNotContainSecrets(
+                response: response,
+                logEntries: entries,
+                secrets: [secretQuery, "MATCH", "payload-secret", "secret-tag"]
+            )
+        }
+    }
+
+    func testParserFailure_shouldMapToInvalidQueryWithoutCallingProviderOrLeakingInput() async {
+        let secretQuery = "parser-secret MATCH payload-secret tag:secret-tag"
+        let provider = CountingSearchCandidateProvider()
+        let logger = RecordingSearchErrorLogger()
+        let coordinator = SearchCoordinator(
+            provider: provider,
+            parser: ThrowingSearchQueryParser(message: secretQuery),
+            sleeper: ImmediateSearchErrorSleeper(),
+            errorLogger: logger
+        )
+
+        let response = await coordinator.search(
+            input: secretQuery,
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let entries = await logger.entries()
+        let providerRequestCount = await provider.requestCount()
+
+        XCTAssertTrue(response.results.isEmpty)
+        XCTAssertEqual(response.errorDescription, "Invalid search query.")
+        XCTAssertEqual(providerRequestCount, 0)
+        XCTAssertEqual(entries.map(\.category), [.invalidQuery])
+        XCTAssertEqual(entries.map(\.candidateCount), [0])
+        assertSearchDiagnosticsDoNotContainSecrets(
+            response: response,
+            logEntries: entries,
+            secrets: [secretQuery, "MATCH", "payload-secret", "secret-tag"]
+        )
+    }
+
+    func testUnknownProviderFailure_shouldUseSafeUnknownCategoryAndDescription() async {
+        let secretQuery = "unknown-secret MATCH payload-secret tag:secret-tag"
+        let logger = RecordingSearchErrorLogger()
+        let coordinator = SearchCoordinator(
+            provider: ThrowingSearchCandidateProvider(error: InjectedSearchFailure(message: secretQuery)),
+            sleeper: ImmediateSearchErrorSleeper(),
+            errorLogger: logger
+        )
+
+        let response = await coordinator.search(
+            input: secretQuery,
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let entries = await logger.entries()
+
+        XCTAssertEqual(response.errorDescription, "Search is temporarily unavailable.")
+        XCTAssertEqual(entries.map(\.category), [.unknown])
+        assertSearchDiagnosticsDoNotContainSecrets(
+            response: response,
+            logEntries: entries,
+            secrets: [secretQuery, "MATCH", "payload-secret", "secret-tag"]
+        )
+    }
+
+    func testSearchSources_shouldNotPropagateRawErrorsOrLogSensitiveSearchValues() throws {
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let repositoryURL = testFileURL.deletingLastPathComponent().deletingLastPathComponent()
+        let sourceURLs = [
+            repositoryURL.appendingPathComponent("MacPasteHistory/Search/SearchCoordinator.swift"),
+            repositoryURL.appendingPathComponent("MacPasteHistory/Search/SearchCandidateProvider.swift")
+        ]
+        let sensitiveLoggingPattern = try NSRegularExpression(
+            pattern: #"logger\.(?:info|warning|error)\([\s\S]{0,240}\\\((?:input|query|matchExpression|payload|tag|error\.localizedDescription)"#,
+            options: [.caseInsensitive]
+        )
+
+        for sourceURL in sourceURLs {
+            let source = try String(contentsOf: sourceURL, encoding: .utf8)
+            let fullRange = NSRange(source.startIndex..., in: source)
+
+            XCTAssertFalse(
+                source.contains("errorDescription: error.localizedDescription"),
+                "Search responses must expose a safe SearchError description, not the underlying failure"
+            )
+            XCTAssertNil(
+                sensitiveLoggingPattern.firstMatch(in: source, range: fullRange),
+                "Search logging may include only a category and numeric counts"
+            )
+        }
+    }
+
     func testImmediateResults_appliesExistingRibbonFiltersWithoutAwaitingCandidateProvider() async {
         let provider = ControlledCandidateProvider()
         let coordinator = SearchCoordinator(provider: provider)
@@ -156,6 +301,80 @@ final class SearchCoordinatorTests: XCTestCase {
             updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
     }
+
+    private func assertSearchDiagnosticsDoNotContainSecrets(
+        response: SearchResponse,
+        logEntries: [RecordedSearchError],
+        secrets: [String],
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let externallyVisibleDiagnostics = [
+            response.errorDescription ?? "",
+            String(reflecting: logEntries)
+        ].joined(separator: " ")
+
+        for secret in secrets {
+            XCTAssertFalse(
+                externallyVisibleDiagnostics.localizedCaseInsensitiveContains(secret),
+                "Search diagnostics leaked sensitive search data",
+                file: file,
+                line: line
+            )
+        }
+    }
+}
+
+private struct InjectedSearchFailure: LocalizedError, Sendable {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
+private struct ThrowingSearchQueryParser: SearchQueryParsing {
+    let message: String
+
+    func parse(_ input: String) throws -> ParsedSearchQuery {
+        throw InjectedSearchFailure(message: message)
+    }
+}
+
+private actor CountingSearchCandidateProvider: SearchCandidateProviding {
+    private var count = 0
+
+    func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        count += 1
+        return []
+    }
+
+    func requestCount() -> Int { count }
+}
+
+private struct ThrowingSearchCandidateProvider: SearchCandidateProviding {
+    let error: any Error & Sendable
+
+    func candidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        throw error
+    }
+}
+
+private struct ImmediateSearchErrorSleeper: SearchSleeping {
+    func sleep(for delay: TimeInterval) async throws {}
+}
+
+private struct RecordedSearchError: Sendable {
+    let category: SearchError
+    let candidateCount: Int
+}
+
+private actor RecordingSearchErrorLogger: SearchErrorLogging {
+    private var recordedEntries: [RecordedSearchError] = []
+
+    func log(category: SearchError, candidateCount: Int) async {
+        recordedEntries.append(RecordedSearchError(category: category, candidateCount: candidateCount))
+    }
+
+    func entries() -> [RecordedSearchError] { recordedEntries }
 }
 
 private actor ControlledCandidateProvider: SearchCandidateProviding {
