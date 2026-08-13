@@ -40,7 +40,7 @@
 - Organizes history into **Just Now**, **Today**, and **Earlier**, with quick filters for recently used source apps
 - Supports text search, text/image filters, time-range filters, and a favorites-only view
 - Supports structured `app:`, `type:`, `fav:`, `before:`, `after:`, and `tag:` queries, with suggestions and removable filter tokens
-- V1.1 Search V2 uses a local SQLite FTS5 trigram index to recall stable three-or-more-character letter/digit literals beyond the former 500-candidate window. Short terms, Chinese or mixed scripts, Emoji, normalization-sensitive terms, and fuzzy matching retain a newest-500 compatibility path
+- V1.1 Search V2 uses a local SQLite FTS5 trigram index to recall stable three-or-more-character letter/digit literals beyond the former 500-candidate window. Indexed results use `(last capture time, ID)` keyset pages of at most 2,000 with cancellation checks between pages; short terms, Chinese or mixed scripts, Emoji, normalization-sensitive terms, and fuzzy matching retain a newest-500 compatibility path
 - Quotes Tag names containing spaces as `tag:"Design System"`; distinct repeated `tag:` conditions use AND semantics, Unicode-equivalent names share one identity, and invalid Tag conditions never broaden to all History
 - Ranks results using text relevance, fuzzy matching, recency, usage, favorites, and source application signals
 - Includes long-text details, image previews, pagination, favorites, and per-item deletion

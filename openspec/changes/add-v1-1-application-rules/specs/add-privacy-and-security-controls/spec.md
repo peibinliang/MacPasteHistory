@@ -17,4 +17,3 @@ The system SHALL expose Application Rules as the per-application privacy control
 **Reason**: Application Rules replace the deny-list-only control with explicit **Record** and **Don't Record** actions while retaining the same privacy boundary.
 
 **Migration**: Convert each valid legacy blocked-app entry to a matching **Don't Record** rule, preserving its display name and enabled or disabled state; retain legacy deny behavior as a fail-safe if new rule data is malformed.
-

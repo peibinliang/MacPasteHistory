@@ -33,6 +33,8 @@ The text and image clipboard writes are retried while the script waits for datab
 
 The app receives `MACPASTEHISTORY_APP_SUPPORT_DIR` through `launchctl setenv` during the smoke test. Normal app launches do not set this value, so production data continues to use the standard Application Support location.
 
+Search V2 large-history verification is intentionally separate from this capture smoke test. Run the fixed-seed Release matrix with `scripts/run-fts-scale-matrix.sh`; its 10k/50k/100k latency, migration, rebuild, and observed peak-RSS evidence is documented in [FTS5 Search V2 Scale Gate](../testing/fts5-search-v2-scale-gate.md). The database reads are paged, but complete candidate/result arrays still grow with total matches; PD-014 and the V1.1 FTS manual matrix in [Manual Release QA Record](manual-qa-record.md) remain release blockers.
+
 ## Current Coverage
 
 This test provides machine-verifiable evidence for local Release build health on the current Apple Silicon Mac. It does not replace:
@@ -42,6 +44,7 @@ This test provides machine-verifiable evidence for local Release build health on
 - macOS 14/15 compatibility testing.
 - Manual menu bar visibility, window interaction, restore, screenshot, and common-app copy QA.
 - Manual large-list scrolling and visual performance checks.
+- V1.1 FTS old-record, compatibility-class, rapid-replacement, recovery, and strict bounded-memory manual acceptance.
 - User-triggered clear-all behavior in the Settings UI.
 - Chat app testing that requires real test accounts.
 

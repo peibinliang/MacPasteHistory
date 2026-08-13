@@ -22,4 +22,3 @@ The system SHALL allow users to combine keyword search with content type, favori
 #### Scenario: Preserve compatibility matching
 - **WHEN** a keyword requires the short-term, Unicode, Emoji, Chinese, mixed-script, or fuzzy compatibility path
 - **THEN** a bounded fallback supplies candidates to the same public matcher and ranker without exposing FTS syntax or silently broadening structured filters
-

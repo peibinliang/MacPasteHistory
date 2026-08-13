@@ -81,4 +81,3 @@ The system SHALL pass repeatable search correctness and responsiveness gates at 
 #### Scenario: A release gate fails
 - **WHEN** any correctness, integrity, cancellation, memory, or latency threshold fails at a required dataset size
 - **THEN** Search V2 is not released until the regression is fixed or an explicit pending product decision changes the gate
-

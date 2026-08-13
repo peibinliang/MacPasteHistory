@@ -266,6 +266,29 @@ fixtures. Unit tests and fixture hashes do not replace these GUI/manual results.
 | Manual OCR | Synthetic English/简体/繁體 image is only recognized after click, remains editable, then searchable after Save. | ⬜ Not run | TBD |
 | Derived origin | Deleting an origin retains the derived summary and indicates missing source. | ⬜ Not run | TBD |
 
+## V1.1 FTS5 Search V2
+
+These are direct user-visible and recovery workflows. Automated unit, integration,
+and 10k/50k/100k Release scale results do not replace this matrix. Use only
+synthetic clipboard content in an isolated Release profile, record tester/date/
+commit/macOS/build paths, and leave every row as **Not run** until observed.
+
+| Scenario | Expected Result | Result | Evidence / Notes |
+|---|---|---|---|
+| Old-record indexed recall | A stable Latin literal present only beyond the former newest-500 window is displayed with unchanged Swift ranking. | ⬜ Not run | TBD |
+| Structured-filter intersections | Indexed keywords combined with application, content type, favorite, date, and one or more Tags return only the expected intersection; ordinary and saved Smart Collection execution agree. | ⬜ Not run | TBD |
+| Compatibility query classes | Short terms, Chinese, mixed scripts, Emoji/symbols, normalization-sensitive input, and fuzzy-only input retain documented newest-500 compatibility behavior without a false full-history claim. | ⬜ Not run | TBD |
+| Rapid query replacement | Repeatedly replace a common query while pages are loading. | ⬜ Not run | Only the latest query may publish; the panel stays responsive. |
+| OCR and derived updates | Save corrected OCR and create a derived item, then search their canonical text. | ⬜ Not run | Both become searchable without relaunch or duplicate index writes. |
+| Delete and cleanup | Delete one match, run retention/count cleanup, then search again. | ⬜ Not run | Removed History is no longer searchable; unrelated History and Tags remain correct. |
+| Clear All Data | Confirm Clear All Data, then repeat representative indexed and compatibility searches. | ⬜ Not run | No deleted History or index payload is returned; other documented clear behavior remains correct. |
+| V6 to V7 upgrade | Upgrade an isolated pre-V7 database containing old, OCR, derived, Tag, empty, and null searchable-text rows. | ⬜ Not run | Base History remains intact, expected records are searchable, and the app remains in `DELETE` journal mode. |
+| Detected missing/stale/extra state | Exercise each controlled derived-index inconsistency through the diagnostic UI or supported operator path. | ⬜ Not run | A recoverable payload-free category is shown without mutating base History. |
+| Successful rebuild | Explicitly rebuild a controlled inconsistent index, quit/relaunch, and repeat searches. | ⬜ Not run | Search recovers and base History, Tags, Slots, and rules remain intact. |
+| Failed or cancelled rebuild | Inject a supported rebuild failure/cancellation in the QA build. | ⬜ Not run | The prior committed database remains usable and no clipboard payload appears in errors or logs. |
+| Unsupported FTS capability | Run the supported capability-failure QA fixture/build. | ⬜ Not run | Startup reports a recoverable Search V2 unavailability state without partial V7 schema or History loss. |
+| Common-result memory and scrolling | Run the approved high-frequency 100k fixture and inspect Activity Monitor plus result navigation. | ⬜ Not run | Record peak RSS and responsiveness. PD-014 must be decided before this can satisfy the strict bounded-memory gate. |
+
 ## V1.0.4 → V1.0.5 Upgrade Evidence
 
 Use a real V1.0.4 installation and the Developer ID signed, notarized, EdDSA-signed

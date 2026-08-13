@@ -82,4 +82,3 @@ The system SHALL store application rules locally and MUST NOT include clipboard 
 #### Scenario: Diagnose a rejected capture
 - **WHEN** a clipboard change is rejected by an application rule
 - **THEN** diagnostics may identify the normalized application bundle identifier and decision category but do not contain copied text, image data, or file contents.
-
