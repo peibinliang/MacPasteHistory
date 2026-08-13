@@ -143,6 +143,47 @@ create_fixture_app_without_sandbox() {
     /usr/bin/codesign --force --deep --sign - "$app_path" >/dev/null
 }
 
+create_fixture_app_with_disabled_sandbox() {
+    local app_path="$1"
+    local entitlements_path="$TEST_ROOT/disabled-sandbox-entitlements.plist"
+
+    create_fixture_app "$app_path"
+    /usr/bin/plutil -create xml1 "$entitlements_path"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool false' "$entitlements_path"
+    /usr/bin/codesign --force --deep --sign - --entitlements "$entitlements_path" "$app_path" >/dev/null
+}
+
+assert_manifest_does_not_extract_rejected_archive() {
+    local manifest_path="$1"
+    local candidate_name="$2"
+    local expected_commit="$3"
+    local sentinel_dir="$TEST_ROOT/manifest-extraction-sentinel"
+    local fake_bin="$TEST_ROOT/fake-manifest-tools"
+    local output=""
+
+    mkdir "$sentinel_dir" "$fake_bin"
+    cp /usr/bin/ditto "$fake_bin/ditto-real"
+    cat >"$fake_bin/ditto" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "-x" && "$2" == "-k" ]]; then
+    count=0
+    [[ -f "$MACPASTE_HISTORY_MANIFEST_EXTRACTION_SENTINEL" ]] && count="$(cat "$MACPASTE_HISTORY_MANIFEST_EXTRACTION_SENTINEL")"
+    printf '%s\n' "$((count + 1))" >"$MACPASTE_HISTORY_MANIFEST_EXTRACTION_SENTINEL"
+fi
+exec "$(dirname "$0")/ditto-real" "$@"
+EOF
+    chmod +x "$fake_bin/ditto"
+
+    if output="$(PATH="$fake_bin:$PATH" \
+        MACPASTE_HISTORY_MANIFEST_EXTRACTION_SENTINEL="$sentinel_dir/extracted" \
+        "$MANIFEST_VERIFIER" --candidate-name "$candidate_name" --expected-commit "$expected_commit" "$manifest_path" 2>&1)"; then
+        add_failure "manifest package precondition: rejected archive unexpectedly passed: $output"
+    fi
+    [[ "$(cat "$sentinel_dir/extracted" 2>/dev/null || printf 0)" == "1" ]] \
+        || add_failure "manifest package precondition: attempted extraction after package verification failed."
+}
+
 assert_success_artifacts() {
     local output_dir="$1"
     local short_sha="$2"
@@ -371,6 +412,21 @@ PY
         --candidate-name "rc.$existing_short_sha" \
         "$missing_sandbox_archive"
 
+    disabled_sandbox_app="$TEST_ROOT/fixtures/disabled-sandbox/粘易.app"
+    disabled_sandbox_archive="$TEST_ROOT/disabled-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    disabled_sandbox_output="$TEST_ROOT/disabled-sandbox-output"
+    create_fixture_app_with_disabled_sandbox "$disabled_sandbox_app"
+    create_candidate_archive "$disabled_sandbox_app" "$disabled_sandbox_archive"
+    expect_failure \
+        "candidate verifier rejects sandbox entitlement false" \
+        "$PACKAGE_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        "$disabled_sandbox_archive"
+    mkdir "$disabled_sandbox_output"
+    expect_failure \
+        "packager rejects sandbox entitlement false" \
+        run_packager "$disabled_sandbox_app" "$disabled_sandbox_output"
+
     wrong_version_app="$TEST_ROOT/fixtures/wrong-version/粘易.app"
     wrong_version_dir="$TEST_ROOT/wrong-version"
     wrong_version_archive="$wrong_version_dir/MacPasteHistory-1.1.1-9-rc.$existing_short_sha.zip"
@@ -392,6 +448,19 @@ PY
         --candidate-name "rc.$existing_short_sha" \
         --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
         "$wrong_version_manifest"
+
+    rejected_manifest_dir="$TEST_ROOT/rejected-manifest"
+    rejected_manifest="$rejected_manifest_dir/release-candidate-manifest.md"
+    rejected_archive="$rejected_manifest_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    mkdir "$rejected_manifest_dir"
+    cp "$multiple_apps_archive" "$rejected_archive"
+    cp "$multiple_apps_archive.sha256" "$rejected_archive.sha256"
+    cp "$success_output/release-candidate-manifest.md" "$rejected_manifest"
+    rejected_archive_digest="$(/usr/bin/shasum -a 256 "$rejected_archive" | awk '{print $1}')"
+    perl -pi -e 's/^\| Zip \| `[^`]+` \|$/| Zip | `MacPasteHistory-1.1.0-8-rc.'"$existing_short_sha"'.zip` |/; s/^\| SHA-256 file \| `[^`]+` \|$/| SHA-256 file | `MacPasteHistory-1.1.0-8-rc.'"$existing_short_sha"'.zip.sha256` |/; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$rejected_archive_digest'` |/' \
+        "$rejected_manifest"
+    assert_manifest_does_not_extract_rejected_archive \
+        "$rejected_manifest" "rc.$existing_short_sha" "$(git -C "$TEST_REPO" rev-parse HEAD)"
 
     collision_output="$TEST_ROOT/collision-output"
     mkdir "$collision_output"
@@ -417,7 +486,7 @@ echo "# V1.1 Release Candidate Packaging Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Contract cases | \`16\` |"
+echo "| Contract cases | \`19\` |"
 echo "| Fixture bundle | \`$EXPECTED_BUNDLE_ID $EXPECTED_VERSION ($EXPECTED_BUILD)\` |"
 echo "| Fixture executable | \`universal\` |"
 echo "| Failures | \`${#failures[@]}\` |"
