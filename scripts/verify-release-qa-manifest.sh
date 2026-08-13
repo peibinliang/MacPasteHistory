@@ -316,15 +316,10 @@ if [[ -n "$candidate_name" ]]; then
         || "$(dirname "$dmg_checksum_resolved")" != "$(dirname "$dmg_resolved")" ]]; then
         add_violation "DMG SHA-256 file must be the adjacent <DMG basename>.sha256 file."
     elif [[ -s "$dmg_checksum_resolved" ]]; then
-        dmg_checksum_line_count="$(awk 'NF {count++} END {print count + 0}' "$dmg_checksum_resolved")"
-        dmg_checksum_file_digest="$(awk 'NF {print $1; exit}' "$dmg_checksum_resolved")"
-        dmg_checksum_file_name="$(awk 'NF {$1=""; sub(/^[ *]+/, ""); print; exit}' "$dmg_checksum_resolved")"
-        if [[ "$dmg_checksum_line_count" != "1" \
-            || ! "$dmg_checksum_file_digest" =~ ^[0-9a-f]{64}$ \
-            || "$dmg_checksum_file_name" != "$(basename "$dmg_resolved")" ]]; then
-            add_violation "DMG SHA-256 file must contain one lowercase SHA-256 and the exact DMG basename."
-        elif [[ "$dmg_checksum_file_digest" != "$dmg_checksum" ]]; then
-            add_violation "DMG SHA-256 file digest does not match the manifest digest."
+        verified_dmg_checksum="$("$REPO_ROOT/scripts/verify-exact-sha256-file.py" \
+            "$dmg_resolved" "$dmg_checksum_resolved" 2>/dev/null || true)"
+        if [[ "$verified_dmg_checksum" != "$dmg_checksum" ]]; then
+            add_violation "DMG SHA-256 file bytes or digest do not match the canonical manifest contract."
         fi
     fi
     candidate_package_verified=0

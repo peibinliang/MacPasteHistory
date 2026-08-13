@@ -169,10 +169,9 @@ staged_digest="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$pay
 [[ "$staged_digest" == "$source_digest" ]] || fail "Staged DMG app digest does not match source app"
 
 /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -srcfolder "$payload_dir" "$staged_dmg"
-(
-    cd "$stage_dir"
-    /usr/bin/shasum -a 256 "$(basename "$staged_dmg")" >"$(basename "$staged_checksum")"
-)
+staged_dmg_digest="$(/usr/bin/shasum -a 256 "$staged_dmg" | awk '{print $1}')"
+printf '%s  %s\n' "$staged_dmg_digest" "$(basename "$staged_dmg")" >"$staged_checksum"
+"$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$staged_dmg" "$staged_checksum" >/dev/null
 
 output_name="$(basename "$output_path")"
 if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.0-8-(rc\.([0-9a-f]{12}))\.dmg$ ]]; then

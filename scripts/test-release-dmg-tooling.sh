@@ -502,6 +502,7 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
         "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" \
         "$REPO_ROOT/scripts/build-release-dmg.sh" \
         "$REPO_ROOT/scripts/verify-release-dmg.sh" \
+        "$REPO_ROOT/scripts/verify-exact-sha256-file.py" \
         "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
         "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" \
         "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" \

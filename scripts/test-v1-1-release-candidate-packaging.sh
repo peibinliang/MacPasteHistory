@@ -283,6 +283,7 @@ cp "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" "$MANIFEST_VERIFIER"
 cp "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$TEST_REPO/scripts/release-candidate-app-tree-digest.py"
 cp "$REPO_ROOT/scripts/build-release-dmg.sh" "$TEST_REPO/scripts/build-release-dmg.sh"
 cp "$REPO_ROOT/scripts/verify-release-dmg.sh" "$TEST_REPO/scripts/verify-release-dmg.sh"
+cp "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$TEST_REPO/scripts/verify-exact-sha256-file.py"
 if [[ -f "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" ]]; then
     cp "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" "$PACKAGER"
 fi

@@ -15,6 +15,10 @@ mount_dir=""
 attached_devices=()
 attach_plist=""
 entitlements_path=""
+before_info_plist=""
+after_info_plist=""
+recovery_info_plist=""
+cleanup_failed=0
 
 usage() {
     cat <<'EOF'
@@ -42,9 +46,9 @@ cleanup() {
     local device
     for device in "${attached_devices[@]-}"; do
         [[ -n "$device" ]] || continue
-        /usr/bin/hdiutil detach "$device" >/dev/null 2>&1 \
-            || /usr/bin/hdiutil detach "$device" -force >/dev/null 2>&1 \
-            || echo "Failed to detach verified DMG device: $device" >&2
+        "$hdiutil_command" detach "$device" >/dev/null 2>&1 \
+            || "$hdiutil_command" detach "$device" -force >/dev/null 2>&1 \
+            || true
     done
     attached_devices=()
     if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
@@ -55,6 +59,9 @@ cleanup() {
     fi
     [[ -z "$attach_plist" ]] || rm -f "$attach_plist"
     [[ -z "$entitlements_path" ]] || rm -f "$entitlements_path"
+    [[ -z "$before_info_plist" ]] || rm -f "$before_info_plist"
+    [[ -z "$after_info_plist" ]] || rm -f "$after_info_plist"
+    [[ -z "$recovery_info_plist" ]] || rm -f "$recovery_info_plist"
 }
 trap cleanup EXIT
 
@@ -119,14 +126,8 @@ dmg_path="$(cd "$(dirname "$dmg_path")" && pwd)/$(basename "$dmg_path")"
 checksum_path="$dmg_path.sha256"
 [[ -f "$checksum_path" && ! -L "$checksum_path" && -s "$checksum_path" ]] \
     || fail "Adjacent physical DMG checksum is required"
-checksum_lines="$(awk 'NF {count++} END {print count + 0}' "$checksum_path")"
-checksum_name="$(awk 'NF {$1=""; sub(/^[ *]+/, ""); print; exit}' "$checksum_path")"
-[[ "$checksum_lines" == "1" && "$checksum_name" == "$(basename "$dmg_path")" ]] \
-    || fail "DMG checksum must contain exactly the adjacent DMG filename"
-(
-    cd "$(dirname "$dmg_path")"
-    /usr/bin/shasum -a 256 -c "$(basename "$checksum_path")" >/dev/null
-) || fail "DMG checksum verification failed"
+"$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$dmg_path" "$checksum_path" >/dev/null \
+    || fail "DMG checksum file is not canonical or does not match the disk image"
 
 if [[ "$formal" -eq 1 ]]; then
     [[ "$(basename "$dmg_path")" == "MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD.dmg" ]] \
@@ -138,21 +139,61 @@ fi
 
 mount_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpastehistory-dmg-mount.XXXXXX")"
 attach_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-attach.XXXXXX")"
+before_info_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-before-info.XXXXXX")"
+after_info_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-after-info.XXXXXX")"
+recovery_info_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-recovery-info.XXXXXX")"
 hdiutil_command="/usr/bin/hdiutil"
 if [[ "${MACPASTE_HISTORY_DMG_TEST_MODE:-}" == "1" \
     && -n "${MACPASTE_HISTORY_HDIUTIL:-}" ]]; then
     hdiutil_command="$MACPASTE_HISTORY_HDIUTIL"
 fi
+/usr/bin/hdiutil info -plist >"$before_info_plist"
 "$hdiutil_command" attach -readonly -nobrowse -mountpoint "$mount_dir" -plist "$dmg_path" >"$attach_plist"
+/usr/bin/hdiutil info -plist >"$recovery_info_plist"
 
 while IFS= read -r device; do
     [[ -n "$device" ]] && attached_devices+=("$device")
-done < <(/usr/bin/python3 - "$attach_plist" <<'PY'
+done < <(/usr/bin/python3 - "$recovery_info_plist" "$before_info_plist" "$dmg_path" "$mount_dir" <<'PY'
+import os
+import plistlib
 import re
 import sys
 
-payload = open(sys.argv[1], "rb").read()
-devices = sorted(set(match.decode("ascii") for match in re.findall(rb"/dev/disk[0-9]+(?:s[0-9]+)*", payload)))
+with open(sys.argv[1], "rb") as source:
+    current = plistlib.load(source)
+with open(sys.argv[2], "rb") as source:
+    before = plistlib.load(source)
+expected_image = os.path.realpath(sys.argv[3])
+expected_mount = os.path.realpath(sys.argv[4])
+
+def valid_entities(value):
+    return isinstance(value, list) and all(isinstance(entity, dict) for entity in value)
+
+before_devices = {
+    entity.get("dev-entry")
+    for image in before.get("images", [])
+    if os.path.realpath(image.get("image-path", "")) == expected_image
+    for entity in image.get("system-entities", [])
+    if isinstance(entity, dict) and isinstance(entity.get("dev-entry"), str)
+}
+devices = set()
+for image in current.get("images", []):
+    image_matches = os.path.realpath(image.get("image-path", "")) == expected_image
+    entities = image.get("system-entities", [])
+    if not valid_entities(entities):
+        continue
+    mount_matches = any(
+        isinstance(entity.get("mount-point"), str)
+        and os.path.realpath(entity["mount-point"]) == expected_mount
+        for entity in entities
+    )
+    if not image_matches and not mount_matches:
+        continue
+    for entity in entities:
+        device = entity.get("dev-entry", "")
+        if isinstance(device, str) and re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device):
+            if device not in before_devices or image_matches or mount_matches:
+                devices.add(device)
 for device in devices:
     print(device)
 PY
@@ -276,14 +317,29 @@ if [[ "$formal" -eq 1 ]]; then
 fi
 
 verified_device="$attached_device"
-if ! /usr/bin/hdiutil detach "$attached_device" >/dev/null 2>&1; then
-    fail "Failed to detach verified DMG device: $attached_device"
+cleanup
+"$hdiutil_command" info -plist >"$after_info_plist"
+if /usr/bin/python3 - "$after_info_plist" "$dmg_path" "$mount_dir" <<'PY'
+import os
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+expected_image = os.path.realpath(sys.argv[2])
+expected_mount = os.path.realpath(sys.argv[3])
+for image in data.get("images", []):
+    image_matches = os.path.realpath(image.get("image-path", "")) == expected_image
+    for entity in image.get("system-entities", []):
+        mountpoint = entity.get("mount-point") if isinstance(entity, dict) else None
+        mount_matches = isinstance(mountpoint, str) and os.path.realpath(mountpoint) == expected_mount
+        if image_matches or mount_matches:
+            raise SystemExit(0)
+raise SystemExit(1)
+PY
+then
+    fail "Verified DMG still has an associated image or mount after detach"
 fi
-remaining_devices=()
-for device in "${attached_devices[@]}"; do
-    [[ "$device" != "$attached_device" ]] && remaining_devices+=("$device")
-done
-attached_devices=("${remaining_devices[@]-}")
 
 echo "# Release DMG Verification"
 echo
