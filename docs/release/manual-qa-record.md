@@ -217,22 +217,46 @@ manual rows remain **Not run** until repeated against the actual release candida
 | Data boundary | Synthetic fixture data in an isolated App Support directory and QA-only defaults suite; no production History/preferences used |
 | Evidence boundary | Scoped feature observations only; not formal Release, upgrade, menu-bar lifecycle, supported-macOS, VoiceOver, or distribution evidence |
 
+## Scoped V1.1 Unmodified Release Build Session (Not Final Versioned Evidence)
+
+Computer Use later addressed the original built app by its canonical full path,
+without changing its Bundle ID, `LSUIElement`, resources, or ad-hoc signature. This
+removes the QA Harness identity caveat for the observations below, but the embedded
+version remains `1.0.5 (7)` and no V1.1 release version/build has been assigned.
+These observations therefore remain scoped development-candidate evidence and do
+not populate the V1.0.5 formal Build Under Test or close a V1.1 final release gate.
+
+| Field | Value |
+|---|---|
+| Date | `2026-08-13` |
+| Operator | Codex Computer Use in the user-unlocked macOS session |
+| Production source commit | `0d227bbefea1f789e5671440a1ae4946f9def200` |
+| App path | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
+| Package identity | Original `com.peibin.MacPasteHistory`, `LSUIElement=true`, universal `x86_64 arm64` |
+| Embedded version / build | `1.0.5 (7)`; no V1.1 release version/build assigned |
+| Signing | Original ad-hoc signature, no Team ID; no re-signing for this session |
+| macOS / locale | `26.5.2 (25F84)`, Apple Silicon, Simplified Chinese (`zh-Hans`) |
+| Isolated App Support | `/Users/peibin/Library/Containers/com.peibin.MacPasteHistory/Data/v11-formal-gui.CWYPkl` |
+| Data boundary | Fresh database; recording paused before synthetic clipboard operations; final read-only check observed zero History rows |
+| Direct observations | Nine empty slots; synthetic custom text save; exact Copy Slot pasteboard text; menu Quit with process exit; same-profile relaunch with the populated slot preserved |
+| Intentionally not executed | Image path, blank/oversized validation, clear-one, Clear All, VoiceOver, global shortcut, external automatic paste, supported-macOS matrix, upgrade, signing/update/distribution |
+
 ## Release App Workflow
 
 | Scenario | Steps | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|---|
 | First launch | Open Release app from Finder or `scripts/preview-release-app.sh` | Menu bar icon appears and app stays running. | ⬜ Not run | TBD |
 | Open history | Click menu bar icon, choose Open History if needed | History window opens and is usable. | ⬜ Not run | TBD |
-| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | Scoped QA Harness observation only: Command-Q and two same-profile relaunches succeeded, but the required menu-quit step and unmodified Release artifact were not exercised. |
+| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | The unmodified development build later completed application-menu Quit, confirmed process exit, and reopened the same isolated profile. It is retained as scoped evidence above because no V1.1 release version/build has been assigned. |
 | Restart persistence | Copy sample text/image, quit, relaunch | Existing history remains visible. | ⬜ Not run | Scoped QA Harness observation only: six pre-seeded synthetic rows remained visible, but the required text/image copy-after-launch sequence was not exercised. |
 | Restore text | Click restore on a text item, paste into TextEdit | Pasted text matches source. | ⬜ Not run | TBD |
 | Double-click paste | Open history from a text-field app, double-click a text history item | History window closes, focus returns to the original app, and matching text is pasted; grant Accessibility permission first if prompted. | ⬜ Not run | TBD |
 | Restore image | Click restore on an image item, paste into Preview/Notes | Pasted image matches source. | ⬜ Not run | TBD |
-| Pinned Slots empty state | Open History with a fresh isolated profile | Exactly nine numbered empty slots fit the supported panel size with localized accessible labels. | ⬜ Not run | Scoped QA Harness observation only: slots 1–9 appeared simultaneously with `槽位 N，空` labels and no visible clipping at 1240×620; the modified harness is not the formal Release artifact. |
+| Pinned Slots empty state | Open History with a fresh isolated profile | Exactly nine numbered empty slots fit the supported panel size with localized accessible labels. | ⬜ Not run | The unmodified development build later showed all nine numbered empty slots in a fresh isolated profile with localized `槽位 N，空` labels. It remains scoped evidence until a versioned V1.1 release candidate is tested. |
 | Pin History text/image | For representative text and image rows, choose Pin to Slot and destinations 1–9 | Each chosen slot shows a bounded matching preview and remains usable after relaunch. | ⬜ Not run | TBD |
-| Custom Pinned text | Choose Edit Custom Text on an empty slot, enter text, save, then relaunch | Trimmed non-empty text persists; blank/oversized input shows an actionable localized error. | ⬜ Not run | TBD |
+| Custom Pinned text | Choose Edit Custom Text on an empty slot, enter text, save, then relaunch | Trimmed non-empty text persists; blank/oversized input shows an actionable localized error. | ⬜ Not run | The unmodified development build saved synthetic custom text and preserved it after application-menu Quit/relaunch. Blank and oversized validation were not executed, so the row remains incomplete. |
 | Occupied replacement | Assign different content to an occupied slot; cancel once, then confirm | Cancel preserves the old snapshot and files; confirm replaces only that slot. | ⬜ Not run | TBD |
-| Pinned copy | Choose Copy Slot for text and image without granting Accessibility | Clipboard receives the snapshot and no Accessibility prompt is needed. | ⬜ Not run | Scoped QA Harness observation only: synthetic text matched exactly; the image produced `public.png`/`public.tiff` and 3,149,328 TIFF bytes without an Accessibility prompt. Formal Release-artifact execution remains required. |
+| Pinned copy | Choose Copy Slot for text and image without granting Accessibility | Clipboard receives the snapshot and no Accessibility prompt is needed. | ⬜ Not run | The unmodified development build copied exact synthetic text without an Accessibility prompt; a read-only AppKit check matched `V1.1 formal QA slot one 2026-08-13`. The image half was not repeated on the unmodified build, so the row remains incomplete. |
 | Pinned Automatic Paste | Exercise enabled/authorized, disabled, and missing-permission cases from an external target app | Authorized paste dispatches once; other cases retain clipboard content and explain manual Command-V. | ⬜ Not run | TBD |
 | Pinned local number keys | With History list focused press 1–9, then type digits in search and custom-text editing | List focus reuses the matching slot; text-entry focus receives digits and existing navigation/Command-K remains intact. | ⬜ Not run | TBD |
 | Pinned global shortcuts | In Settings, enable representative slot shortcuts and create one conflict | Enabled shortcuts reuse the exact slot; the conflict appears inline only for that slot; the main History shortcut and other slots still work. Defaults remain all disabled. | ⬜ Not run | TBD |
