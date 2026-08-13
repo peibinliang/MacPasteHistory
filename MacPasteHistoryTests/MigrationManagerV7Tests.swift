@@ -153,12 +153,18 @@ final class MigrationManagerV7Tests: XCTestCase {
             database: temporary.connection,
             migrationHooks: FTS5MigrationHooks(afterRebuildBeforeVerification: {
                 try temporary.connection.execute(
-                    "DELETE FROM clipboard_history_fts_docsize WHERE id = 741;"
+                    """
+                    INSERT INTO clipboard_history_fts(
+                        clipboard_history_fts, rowid, searchable_text
+                    ) VALUES ('delete', 741, 'missing coverage survivor');
+                    """
                 )
             })
         )
 
-        XCTAssertThrowsError(try faultyMigrator.migrate())
+        XCTAssertThrowsError(try faultyMigrator.migrate()) { error in
+            XCTAssertEqual(error as? MigrationError, .searchV2CoverageMismatch)
+        }
 
         try assertV7Rollback(
             preservedHistoryID: 741,
@@ -183,16 +189,16 @@ final class MigrationManagerV7Tests: XCTestCase {
             migrationHooks: FTS5MigrationHooks(afterRebuildBeforeVerification: {
                 try temporary.connection.execute(
                     """
-                    INSERT INTO clipboard_history_fts_docsize(id, sz)
-                    SELECT 999751, sz
-                    FROM clipboard_history_fts_docsize
-                    WHERE id = 751;
+                    INSERT INTO clipboard_history_fts(rowid, searchable_text)
+                    VALUES (999751, 'extra coverage orphan');
                     """
                 )
             })
         )
 
-        XCTAssertThrowsError(try faultyMigrator.migrate())
+        XCTAssertThrowsError(try faultyMigrator.migrate()) { error in
+            XCTAssertEqual(error as? MigrationError, .searchV2CoverageMismatch)
+        }
 
         try assertV7Rollback(
             preservedHistoryID: 751,

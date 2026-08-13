@@ -3,27 +3,41 @@ import SQLite3
 
 enum MigrationError: LocalizedError, Equatable {
     case searchV2Unavailable
+    case searchV2CoverageMismatch
 
     var errorDescription: String? {
         switch self {
         case .searchV2Unavailable:
             return "FTS5 trigram search is unavailable"
+        case .searchV2CoverageMismatch:
+            return "FTS5 search index coverage verification failed"
         }
+    }
+}
+
+struct FTS5MigrationHooks {
+    let afterRebuildBeforeVerification: () throws -> Void
+
+    init(afterRebuildBeforeVerification: @escaping () throws -> Void = {}) {
+        self.afterRebuildBeforeVerification = afterRebuildBeforeVerification
     }
 }
 
 final class MigrationManager {
     private let database: DatabaseConnection
     private let capabilityProbe: () throws -> FTS5Capabilities
+    private let migrationHooks: FTS5MigrationHooks
 
     init(
         database: DatabaseConnection,
-        capabilityProbe: (() throws -> FTS5Capabilities)? = nil
+        capabilityProbe: (() throws -> FTS5Capabilities)? = nil,
+        migrationHooks: FTS5MigrationHooks = FTS5MigrationHooks()
     ) {
         self.database = database
         self.capabilityProbe = capabilityProbe ?? {
             try FTS5CapabilityProbe(database: database).probe()
         }
+        self.migrationHooks = migrationHooks
     }
 
     func migrate() throws {
@@ -65,11 +79,42 @@ final class MigrationManager {
             try database.execute(
                 "INSERT INTO clipboard_history_fts(clipboard_history_fts) VALUES('rebuild');"
             )
+            try migrationHooks.afterRebuildBeforeVerification()
+            try verifyFTS5Coverage()
             try database.execute(
                 "INSERT INTO clipboard_history_fts(clipboard_history_fts) VALUES('integrity-check');"
             )
             try recordMigration(version: version, name: "create_fts5_search_index")
             try database.execute("PRAGMA user_version = 7;")
+        }
+    }
+
+    private func verifyFTS5Coverage() throws {
+        let baseRowIDs = try rowIDs(
+            sql: "SELECT id FROM clipboard_history ORDER BY id ASC;"
+        )
+        let indexRowIDs = try rowIDs(
+            sql: "SELECT id FROM clipboard_history_fts_docsize ORDER BY id ASC;"
+        )
+        guard baseRowIDs == indexRowIDs else {
+            throw MigrationError.searchV2CoverageMismatch
+        }
+    }
+
+    private func rowIDs(sql: String) throws -> [Int64] {
+        let statement = try database.prepare(sql)
+        defer { sqlite3_finalize(statement) }
+
+        var rowIDs: [Int64] = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                rowIDs.append(sqlite3_column_int64(statement, 0))
+            case SQLITE_DONE:
+                return rowIDs
+            default:
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
         }
     }
 
@@ -109,7 +154,14 @@ final class MigrationManager {
         guard sqlite3_bind_int(statement, 1, Int32(version)) == SQLITE_OK else {
             throw DatabaseError.bindFailed(database.lastErrorMessage)
         }
-        return sqlite3_step(statement) == SQLITE_ROW
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            return true
+        case SQLITE_DONE:
+            return false
+        default:
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
     }
 
     private static let createClipboardHistorySQL = """
