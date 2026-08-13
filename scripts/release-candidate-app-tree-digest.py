@@ -39,8 +39,6 @@ def main() -> None:
     if os.path.islink(app_path) or not os.path.isdir(app_path):
         fail("App tree digest requires a physical app directory")
     root = os.path.realpath(app_path)
-    if root != app_path:
-        fail("App tree digest requires a canonical physical app directory")
 
     entries: list[str] = []
     for directory, subdirectories, filenames in os.walk(root, topdown=True, followlinks=False):

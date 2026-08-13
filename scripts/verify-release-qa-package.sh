@@ -434,10 +434,15 @@ elif [[ -n "$candidate_name" ]]; then
 fi
 
 sandbox_status="present"
-if ! printf "%s\n" "$entitlements_output" | grep -q "com.apple.security.app-sandbox"; then
-    echo "App Sandbox entitlement is missing" >&2
+entitlements_path="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-entitlements.XXXXXX")"
+trap 'rm -f "$entitlements_path"; cleanup' EXIT
+printf '%s\n' "$entitlements_output" >"$entitlements_path"
+if ! /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$entitlements_path" 2>/dev/null \
+    | grep -qx 'true'; then
+    echo "App Sandbox entitlement must be boolean true" >&2
     exit 1
 fi
+rm -f "$entitlements_path"
 
 signature_validation="passed"
 if ! codesign --verify --deep --strict "$app_path" >/dev/null 2>&1; then

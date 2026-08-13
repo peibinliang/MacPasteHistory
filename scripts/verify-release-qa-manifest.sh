@@ -257,19 +257,33 @@ if [[ -n "$candidate_name" ]]; then
     [[ "$archive_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Archive SHA-256 is not a SHA-256 digest."
     [[ "$(shasum -a 256 "$zip_resolved" | awk '{print $1}')" == "$archive_checksum" ]] \
         || add_violation "Archive SHA-256 does not match the zip."
-    if ! "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    candidate_package_verified=0
+    if "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
         --candidate-name "$candidate_name" "$zip_resolved" \
         >/tmp/macpastehistory-manifest-candidate-package.log 2>&1; then
+        candidate_package_verified=1
+    else
         add_violation "Candidate archive package verification failed."
     fi
     if [[ -d "$source_app_resolved" && ! -L "$source_app_resolved" ]]; then
         [[ "$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$source_app_resolved")" == "$source_app_checksum" ]] \
             || add_violation "Source app SHA-256 does not match the source app tree."
     fi
-    archive_extract_dir="$manifest_dir/.candidate-manifest-extract"
-    rm -rf "$archive_extract_dir"
-    mkdir "$archive_extract_dir"
-    if ditto -x -k "$zip_resolved" "$archive_extract_dir" >/dev/null 2>&1; then
+    archive_extract_dir=""
+    cleanup_candidate_extract() {
+        if [[ -n "$archive_extract_dir" && -d "$archive_extract_dir" ]]; then
+            case "$archive_extract_dir" in
+                "${TMPDIR:-/tmp}"/macpastehistory-candidate-manifest.*) rm -rf "$archive_extract_dir" ;;
+                *) echo "Refusing to remove unexpected candidate manifest extraction directory" >&2 ;;
+            esac
+        fi
+    }
+    if [[ "$candidate_package_verified" -eq 1 ]]; then
+        archive_extract_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpastehistory-candidate-manifest.XXXXXX")"
+        trap cleanup_candidate_extract EXIT
+    fi
+    if [[ "$candidate_package_verified" -eq 1 ]] \
+        && ditto -x -k "$zip_resolved" "$archive_extract_dir" >/dev/null 2>&1; then
         archived_app="$archive_extract_dir/粘易.app"
         if [[ -d "$archived_app" && ! -L "$archived_app" ]]; then
             archived_app_digest="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$archived_app" 2>/dev/null || true)"
@@ -280,10 +294,11 @@ if [[ -n "$candidate_name" ]]; then
         else
             add_violation "Candidate archive does not contain one physical 粘易.app."
         fi
-    else
+    elif [[ "$candidate_package_verified" -eq 1 ]]; then
         add_violation "Candidate archive could not be extracted for app-tree verification."
     fi
-    rm -rf "$archive_extract_dir"
+    cleanup_candidate_extract
+    archive_extract_dir=""
     [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "8" ]] \
         || add_violation "Candidate manifest must identify as version 1.1.0 build 8."
     [[ "$architectures" == *x86_64* && "$architectures" == *arm64* ]] \
