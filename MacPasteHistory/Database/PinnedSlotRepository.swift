@@ -91,20 +91,23 @@ final class PinnedSlotRepository: @unchecked Sendable {
                 throw PinnedSlotRepositoryError.staleExpectedState(number)
             }
 
-            let now = Date()
-            let revision = (current?.revision ?? 0) + 1
-            let createdAt = current?.createdAt ?? now
-            try write(
-                normalized,
-                number: number,
-                revision: revision,
-                createdAt: createdAt,
-                updatedAt: now
-            )
-            guard let stored = try fetchSlot(number) else {
-                throw DatabaseError.stepFailed("Pinned slot write did not persist")
+            return try persist(normalized, to: number, replacing: current)
+        }
+    }
+
+    @discardableResult
+    func assign(
+        _ snapshot: PinnedSlotSnapshot,
+        to number: PinnedSlotNumber,
+        ifUnchangedFrom expected: PinnedSlot?
+    ) throws -> PinnedSlot {
+        let normalized = try normalizedSnapshot(snapshot)
+        return try database.inTransaction {
+            let current = try fetchSlot(number)
+            guard slotState(current, matches: expected) else {
+                throw PinnedSlotRepositoryError.staleExpectedState(number)
             }
-            return stored
+            return try persist(normalized, to: number, replacing: current)
         }
     }
 
@@ -117,8 +120,31 @@ final class PinnedSlotRepository: @unchecked Sendable {
         }
     }
 
+    func clear(_ number: PinnedSlotNumber, ifUnchangedFrom expected: PinnedSlot?) throws {
+        try database.inTransaction {
+            let current = try fetchSlot(number)
+            guard slotState(current, matches: expected) else {
+                throw PinnedSlotRepositoryError.staleExpectedState(number)
+            }
+            try clear(number)
+        }
+    }
+
     func clearAll() throws {
         try database.execute("DELETE FROM pinned_slots;")
+    }
+
+    func clearAll(ifUnchangedFrom expectedSlots: [PinnedSlot]) throws {
+        try database.inTransaction {
+            for expected in expectedSlots {
+                let expectedRow = expected.snapshot == nil ? nil : expected
+                let current = try fetchSlot(expected.number)
+                guard slotState(current, matches: expectedRow) else {
+                    throw PinnedSlotRepositoryError.staleExpectedState(expected.number)
+                }
+            }
+            try clearAll()
+        }
     }
 
     func recordReuseCopy(slotNumber: PinnedSlotNumber, at date: Date) throws {
@@ -181,6 +207,40 @@ final class PinnedSlotRepository: @unchecked Sendable {
             }
             return .image(image)
         }
+    }
+
+    private func slotState(_ current: PinnedSlot?, matches expected: PinnedSlot?) -> Bool {
+        switch (current, expected) {
+        case (.none, .none):
+            return true
+        case let (.some(current), .some(expected)):
+            return current.number == expected.number
+                && current.revision == expected.revision
+                && current.snapshot == expected.snapshot
+        default:
+            return false
+        }
+    }
+
+    private func persist(
+        _ snapshot: PinnedSlotSnapshot,
+        to number: PinnedSlotNumber,
+        replacing current: PinnedSlot?
+    ) throws -> PinnedSlot {
+        let now = Date()
+        let revision = (current?.revision ?? 0) + 1
+        let createdAt = current?.createdAt ?? now
+        try write(
+            snapshot,
+            number: number,
+            revision: revision,
+            createdAt: createdAt,
+            updatedAt: now
+        )
+        guard let stored = try fetchSlot(number) else {
+            throw DatabaseError.stepFailed("Pinned slot write did not persist")
+        }
+        return stored
     }
 
     private func write(

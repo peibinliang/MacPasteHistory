@@ -15,18 +15,11 @@ struct PinnedSlotDataClearService: PinnedSlotDataDeleting {
     let imageStorage: PinnedSlotImageStorage
 
     func deleteAll() throws {
-        var firstError: (any Error)?
-        do {
-            try imageStorage.deleteAllManagedFiles()
-        } catch {
-            firstError = error
-        }
-        do {
-            try repository.clearAll()
-        } catch {
-            firstError = firstError ?? error
-        }
-        if let firstError { throw firstError }
+        try PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: imageStorage
+        ).clearAll()
+        try imageStorage.deleteAllManagedFiles()
     }
 }
 

@@ -157,7 +157,11 @@ final class PinnedSlotsViewModel: ObservableObject {
                 let isolatedImageService = imageAssignmentService.using(repository: isolatedRepository)
                 switch assignment {
                 case .snapshot(let snapshot):
-                    _ = try isolatedRepository.assign(snapshot, to: number, expecting: expectedState)
+                    _ = try isolatedImageService.assignSnapshot(
+                        snapshot,
+                        to: number,
+                        expecting: expectedState
+                    )
                 case .image(let image, let sourceHistoryID):
                     _ = try isolatedImageService.assignHistoryImage(
                         image,

@@ -376,6 +376,7 @@ final class PinnedSlotImageStorage: @unchecked Sendable {
 }
 
 final class PinnedSlotImageAssignmentService: @unchecked Sendable {
+    private static let mutationLock = NSRecursiveLock()
     private let repository: PinnedSlotRepository
     private let imageStorage: PinnedSlotImageStorage
 
@@ -389,89 +390,175 @@ final class PinnedSlotImageAssignmentService: @unchecked Sendable {
     }
 
     @discardableResult
+    func assignSnapshot(
+        _ snapshot: PinnedSlotSnapshot,
+        to number: PinnedSlotNumber,
+        expecting expectedState: PinnedSlotExpectedState
+    ) throws -> PinnedSlot {
+        guard case .image = snapshot else {
+            return try assignNonImageSnapshot(snapshot, to: number, expecting: expectedState)
+        }
+        throw PinnedSlotRepositoryError.invalidSnapshot
+    }
+
+    private func assignNonImageSnapshot(
+        _ snapshot: PinnedSlotSnapshot,
+        to number: PinnedSlotNumber,
+        expecting expectedState: PinnedSlotExpectedState
+    ) throws -> PinnedSlot {
+        try Self.mutationLock.withLock {
+            let previous = try repository.fetchSlot(number)
+            try verify(expectedState, matches: previous, number: number)
+            let quarantined: QuarantinedPinnedSlotImage?
+            if case .image(let oldImage)? = previous?.snapshot {
+                quarantined = try imageStorage.quarantine(oldImage)
+            } else {
+                quarantined = nil
+            }
+            do {
+                let assigned = try repository.assign(snapshot, to: number, ifUnchangedFrom: previous)
+                if let quarantined {
+                    imageStorage.discard(quarantined)
+                }
+                return assigned
+            } catch {
+                if let quarantined {
+                    do {
+                        try resolveFailedDeletion(
+                            quarantined,
+                            original: previous,
+                            number: number,
+                            error: error
+                        )
+                    } catch {
+                        throw PinnedSlotImageStorageError.rollbackFailed
+                    }
+                }
+                throw error
+            }
+        }
+    }
+
+    @discardableResult
     func assignHistoryImage(
         _ source: StoredClipboardImage,
         sourceHistoryID: Int64?,
         to number: PinnedSlotNumber,
         expecting expectedState: PinnedSlotExpectedState
     ) throws -> PinnedSlot {
-        let previous = try repository.fetchSlot(number)
-        try verify(expectedState, matches: previous, number: number)
+        try Self.mutationLock.withLock {
+            let previous = try repository.fetchSlot(number)
+            try verify(expectedState, matches: previous, number: number)
 
-        let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: sourceHistoryID)
-        let promoted: PinnedSlotImageSnapshot
-        do {
-            promoted = try imageStorage.promote(staged)
-        } catch {
-            imageStorage.discard(staged)
-            throw error
-        }
+            let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: sourceHistoryID)
+            let promoted: PinnedSlotImageSnapshot
+            do {
+                promoted = try imageStorage.promote(staged)
+            } catch {
+                imageStorage.discard(staged)
+                throw error
+            }
 
-        let assigned: PinnedSlot
-        do {
-            assigned = try repository.assign(.image(promoted), to: number, expecting: expectedState)
-        } catch {
-            try? imageStorage.delete(promoted)
-            throw error
+            let assigned: PinnedSlot
+            do {
+                assigned = try repository.assign(.image(promoted), to: number, ifUnchangedFrom: previous)
+            } catch {
+                try? imageStorage.delete(promoted)
+                throw error
+            }
+            if case .image(let oldImage)? = previous?.snapshot {
+                try? imageStorage.delete(oldImage)
+            }
+            return assigned
         }
-        if case .image(let oldImage)? = previous?.snapshot {
-            try? imageStorage.delete(oldImage)
-        }
-        return assigned
     }
 
     func clear(_ number: PinnedSlotNumber) throws {
-        let previous = try repository.fetchSlot(number)
-        let quarantined: QuarantinedPinnedSlotImage?
-        if case .image(let image)? = previous?.snapshot {
-            quarantined = try imageStorage.quarantine(image)
-        } else {
-            quarantined = nil
-        }
-        do {
-            try repository.clear(number)
-        } catch {
-            if let quarantined {
-                do {
-                    try imageStorage.restore(quarantined)
-                } catch {
-                    throw PinnedSlotImageStorageError.rollbackFailed
-                }
+        try Self.mutationLock.withLock {
+            let previous = try repository.fetchSlot(number)
+            let quarantined: QuarantinedPinnedSlotImage?
+            if case .image(let image)? = previous?.snapshot {
+                quarantined = try imageStorage.quarantine(image)
+            } else {
+                quarantined = nil
             }
-            throw error
-        }
-        if let quarantined {
-            imageStorage.discard(quarantined)
+            do {
+                try repository.clear(number, ifUnchangedFrom: previous)
+            } catch {
+                if let quarantined {
+                    do {
+                        try resolveFailedDeletion(
+                            quarantined,
+                            original: previous,
+                            number: number,
+                            error: error
+                        )
+                    } catch {
+                        throw PinnedSlotImageStorageError.rollbackFailed
+                    }
+                }
+                throw error
+            }
+            if let quarantined {
+                imageStorage.discard(quarantined)
+            }
         }
     }
 
     func clearAll() throws {
-        let images = try repository.fetchSlots().compactMap { slot -> PinnedSlotImageSnapshot? in
-            guard case .image(let image)? = slot.snapshot else { return nil }
-            return image
-        }
-        var quarantined: [QuarantinedPinnedSlotImage] = []
-        do {
-            for image in images {
-                quarantined.append(try imageStorage.quarantine(image))
+        try Self.mutationLock.withLock {
+            let expectedSlots = try repository.fetchSlots()
+            let images = expectedSlots.compactMap { slot -> (PinnedSlot, PinnedSlotImageSnapshot)? in
+                guard case .image(let image)? = slot.snapshot else { return nil }
+                return (slot, image)
             }
-            try repository.clearAll()
-        } catch {
-            var restorationFailed = false
-            for item in quarantined.reversed() {
-                do {
-                    try imageStorage.restore(item)
-                } catch {
-                    restorationFailed = true
+            var quarantined: [(PinnedSlot, QuarantinedPinnedSlotImage)] = []
+            do {
+                for (slot, image) in images {
+                    quarantined.append((slot, try imageStorage.quarantine(image)))
                 }
+                try repository.clearAll(ifUnchangedFrom: expectedSlots)
+            } catch {
+                var rollbackFailed = false
+                for (slot, item) in quarantined.reversed() {
+                    do {
+                        try resolveFailedDeletion(
+                            item,
+                            original: slot,
+                            number: slot.number,
+                            error: error
+                        )
+                    } catch {
+                        rollbackFailed = true
+                    }
+                }
+                if rollbackFailed {
+                    throw PinnedSlotImageStorageError.rollbackFailed
+                }
+                throw error
             }
-            if restorationFailed {
-                throw PinnedSlotImageStorageError.rollbackFailed
+            for (_, item) in quarantined {
+                imageStorage.discard(item)
             }
-            throw error
         }
-        for item in quarantined {
-            imageStorage.discard(item)
+    }
+
+    private func resolveFailedDeletion(
+        _ quarantined: QuarantinedPinnedSlotImage,
+        original: PinnedSlot?,
+        number: PinnedSlotNumber,
+        error: any Error
+    ) throws {
+        if case PinnedSlotRepositoryError.staleExpectedState = error {
+            let current = try repository.fetchSlot(number)
+            if current?.revision == original?.revision,
+               current?.snapshot == original?.snapshot {
+                try imageStorage.restore(quarantined)
+            } else {
+                imageStorage.discard(quarantined)
+            }
+        } else {
+            try imageStorage.restore(quarantined)
         }
     }
 
