@@ -64,6 +64,7 @@ create_fixture() {
     rm -rf "$FIXTURE"
     mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
     : >"$FIXTURE/.upgrade-evidence-test-fixture"
+    printf '%s\n' 'format=1' >"$FIXTURE/.upgrade-evidence-produced"
     /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
     printf '%s  v1.0.5-v4-baseline\n' "$BASELINE_SHA" >"$FIXTURE/baseline.sha256"
     /usr/bin/plutil -create xml1 "$FIXTURE/upgrade-evidence.plist"
@@ -105,6 +106,11 @@ create_fixture() {
         /usr/bin/plutil -insert "v${version}RetryUsedFreshCopy" -bool true "$FIXTURE/rollback-retry-summary.plist"
         /usr/bin/plutil -insert "v${version}RetryFinalSchema" -integer 7 "$FIXTURE/rollback-retry-summary.plist"
     done
+
+    /usr/bin/plutil -create xml1 "$FIXTURE/reopen-summary.plist"
+    for key in slotsPreserved tagsPreserved collectionsPreserved rulesPreservedAfterReopen searchPreserved; do
+        /usr/bin/plutil -insert "$key" -bool true "$FIXTURE/reopen-summary.plist"
+    done
 }
 
 cat >"$FAKE_XCRUN" <<'EOF'
@@ -121,7 +127,11 @@ fi
 if [[ "${MACPASTE_HISTORY_FAKE_XCRESULT_FAILURE:-0}" == "1" ]]; then
     printf '%s\n' '{"failedTests":1,"skippedTests":0,"totalTestCount":4}'
 else
-    printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+    if [[ "${MACPASTE_HISTORY_FAKE_UNRELATED_XCRESULT:-0}" == "1" ]]; then
+        printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":1}'
+    else
+        printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+    fi
 fi
 EOF
 chmod +x "$FAKE_XCRUN"
@@ -143,8 +153,8 @@ else
         add_failure "production xcrun override: verifier accepted a fake tool outside explicit fixture mode."
     fi
 
-    for required in baseline.sha256 upgrade-evidence.plist supported-capability-summary.plist \
-        unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist; do
+    for required in .upgrade-evidence-produced baseline.sha256 upgrade-evidence.plist supported-capability-summary.plist \
+        unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist reopen-summary.plist; do
         create_fixture
         rm "$FIXTURE/$required"
         expect_failure "missing $required" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"

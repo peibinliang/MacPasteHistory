@@ -403,13 +403,27 @@ Automated migration evidence is deliberately narrower than the manual matrix.
 preferences, and local credential-presence fixture; verifies immutable-baseline
 copies, V5/V6/V7 convergence, unavailable-FTS fallback/retry, stage rollback,
 reopen behavior, integrity, and foreign keys; and writes no clipboard payload to
-evidence. Validate a retained focused result bundle with:
+evidence. Each focused test writes a payload-free machine record when the
+`MACPASTE_HISTORY_UPGRADE_EVIDENCE_DIR`, run ID, and candidate commit environment
+are present. Collect the four exact test identifiers from the
+`MacPasteHistoryTests` target and their retained result bundle, then verify the
+produced directory with:
 
 ```bash
+scripts/collect-v1-1-upgrade-evidence.sh \
+  --xcresult /absolute/path/to/focused-upgrade-tests.xcresult \
+  --test-evidence-dir /absolute/path/to/machine-test-evidence \
+  --output-dir /absolute/path/to/v1.1-upgrade-evidence \
+  --candidate-commit <40-character-candidate-commit>
 scripts/verify-v1-1-upgrade-evidence.sh \
   --expected-commit <40-character-candidate-commit> \
   /absolute/path/to/v1.1-upgrade-evidence
 ```
+
+Production collection and verification always use `/usr/bin/xcrun`; tool
+substitution is restricted to explicitly marked shell-test fixtures. The
+collector rejects mixed test runs, mixed baseline checksums, mismatched source
+or candidate commits, wrong test identifiers, and payload-shaped fields.
 
 This automated evidence proves database migration, preference preservation, and
 local credential presence only. It does not prove GUI behavior, Sparkle download,

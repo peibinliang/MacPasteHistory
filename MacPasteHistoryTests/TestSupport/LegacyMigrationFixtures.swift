@@ -30,6 +30,22 @@ enum LegacyMigrationFixtures {
         }
     }
 
+    /// Forces V5's migration-record insert to fail after the table DDL has executed.
+    /// The trigger is installed outside MigrationManager's transaction so the test can prove the
+    /// newly created `pinned_slots` table and version record roll back together.
+    static func installV5RecordFailure(on database: DatabaseConnection) throws {
+        try database.execute(
+            """
+            CREATE TRIGGER fail_v5_migration_record
+            BEFORE INSERT ON schema_migrations
+            WHEN NEW.version = 5
+            BEGIN
+                SELECT RAISE(ABORT, 'synthetic V5 migration-record failure');
+            END;
+            """
+        )
+    }
+
     /// Creates a source-attributed, read-only V1.0.5 V4 database/preferences/credential baseline.
     ///
     /// Every migration test must call `makeIsolatedCopy(named:)`; the authoritative baseline is
@@ -295,6 +311,14 @@ struct PublishedV105UpgradeCandidate {
     var databaseURL: URL { rootURL.appendingPathComponent("history-v4.sqlite") }
     var settingsURL: URL { rootURL.appendingPathComponent("settings.plist") }
     var credentialURL: URL { rootURL.appendingPathComponent("ai-credential.fixture") }
+
+    func installSettings(inPersistentDomain suiteName: String) throws {
+        guard let values = NSDictionary(contentsOf: settingsURL) as? [String: Any],
+              let defaults = UserDefaults(suiteName: suiteName) else {
+            throw DatabaseError.invalidInput("Unable to load published V1.0.5 settings fixture")
+        }
+        defaults.setPersistentDomain(values, forName: suiteName)
+    }
 
     func remove() {
         try? FileManager.default.removeItem(at: rootURL)

@@ -7,7 +7,8 @@ EXPECTED_SOURCE_VERSION="1.0.5"
 EXPECTED_SOURCE_BUILD="7"
 EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
-XCRUN="${MACPASTE_HISTORY_XCRUN:-/usr/bin/xcrun}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+XCRUN=/usr/bin/xcrun
 
 usage() {
     echo "Usage: $0 --expected-commit COMMIT /absolute/path/to/upgrade-evidence" >&2
@@ -37,14 +38,28 @@ done
 [[ "$expected_commit" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$evidence_dir" == /* && -d "$evidence_dir" && ! -L "$evidence_dir" ]] || usage
 
+test_mode="${MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE:-0}"
+if [[ "$test_mode" == "1" ]]; then
+    [[ -f "$evidence_dir/.upgrade-evidence-test-fixture" ]] || {
+        echo "Test mode requires an explicitly marked fixture directory." >&2; exit 1;
+    }
+    [[ "${MACPASTE_HISTORY_XCRUN:-}" == /* && -x "${MACPASTE_HISTORY_XCRUN}" ]] || usage
+    XCRUN="$MACPASTE_HISTORY_XCRUN"
+elif [[ -n "${MACPASTE_HISTORY_XCRUN:-}" || -e "$evidence_dir/.upgrade-evidence-test-fixture" ]]; then
+    echo "Production verification rejects tool overrides and test-mode artifacts." >&2
+    exit 1
+fi
+
 metadata="$evidence_dir/upgrade-evidence.plist"
 baseline_file="$evidence_dir/baseline.sha256"
 supported="$evidence_dir/supported-capability-summary.plist"
 unavailable="$evidence_dir/unavailable-capability-summary.plist"
 health="$evidence_dir/database-health.plist"
 rollback="$evidence_dir/rollback-retry-summary.plist"
+reopen="$evidence_dir/reopen-summary.plist"
+producer_marker="$evidence_dir/.upgrade-evidence-produced"
 
-for required in "$metadata" "$baseline_file" "$supported" "$unavailable" "$health" "$rollback"; do
+for required in "$metadata" "$baseline_file" "$supported" "$unavailable" "$health" "$rollback" "$reopen" "$producer_marker"; do
     [[ -f "$required" && ! -L "$required" ]] || {
         echo "Missing physical upgrade evidence file: $required" >&2
         exit 1
@@ -114,17 +129,12 @@ xcresult="$evidence_dir/$xcresult_relative"
     echo "Focused upgrade xcresult is missing." >&2
     exit 1
 }
-summary="$($XCRUN xcresulttool get test-results summary --path "$xcresult")" || {
-    echo "Unable to read focused upgrade xcresult." >&2
-    exit 1
-}
-failed_tests="$(/usr/bin/plutil -extract failedTests raw -o - -- - <<<"$summary" 2>/dev/null || true)"
-skipped_tests="$(/usr/bin/plutil -extract skippedTests raw -o - -- - <<<"$summary" 2>/dev/null || true)"
-test_count="$(/usr/bin/plutil -extract totalTestCount raw -o - -- - <<<"$summary" 2>/dev/null || true)"
-[[ "$failed_tests" == "0" && "$skipped_tests" == "0" && "$test_count" =~ ^[1-9][0-9]*$ ]] || {
-    echo "Focused upgrade xcresult is failed, skipped, empty, or malformed." >&2
-    exit 1
-}
+work="$(mktemp -d /private/tmp/macpastehistory-v11-verifier.XXXXXX)"
+cleanup() { rm -rf "$work"; }
+trap cleanup EXIT
+"$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json" || exit 1
+"$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json" || exit 1
+/usr/bin/python3 "$REPO_ROOT/scripts/verify-v1-1-upgrade-xcresult.py" "$work/summary.json" "$work/tests.json"
 
 require_value "$supported" capability supported "Supported capability summary mismatch"
 require_value "$supported" sourceSchema 4 "Supported source schema mismatch"
@@ -150,6 +160,12 @@ for version in 5 6 7; do
     require_value "$rollback" "v${version}RetryFinalSchema" 7 \
         "V${version} retry did not converge on V7"
 done
+
+require_bool_true "$reopen" slotsPreserved "Reopen did not preserve slots"
+require_bool_true "$reopen" tagsPreserved "Reopen did not preserve tags"
+require_bool_true "$reopen" collectionsPreserved "Reopen did not preserve collections"
+require_bool_true "$reopen" rulesPreservedAfterReopen "Reopen did not preserve rules"
+require_bool_true "$reopen" searchPreserved "Reopen did not preserve search"
 
 echo "PASS: V1.0.5 (7) to V1.1.0 (8) database/settings/credential upgrade evidence"
 echo "Scope: database migration, preferences, and local credential presence only; GUI and Sparkle are not claimed"

@@ -16,6 +16,7 @@ cleanup() { rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
 mkdir "$XCRESULT" "$ATTACHMENTS"
+: >"$ATTACHMENTS/.upgrade-evidence-test-fixture"
 /usr/bin/plutil -create xml1 "$XCRESULT/Info.plist"
 
 write_attachment() {
@@ -25,6 +26,8 @@ write_attachment() {
     /usr/bin/plutil -insert evidenceRunID -string "$RUN_ID" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert testIdentifier -string "$test_id" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert candidateCommit -string "$COMMIT" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert sourceTag -string v1.0.5 "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
 }

@@ -29,6 +29,16 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try assertPublishedSettingsAndCredentialPreserved(candidate: candidate)
         try assertApplicationRulesMigrated(candidate: candidate)
         XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
+        try writeMachineEvidence(
+            named: "supported",
+            testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()",
+            baselineChecksum: originalChecksum,
+            fields: [
+                "sourceSchema": 4, "finalSchema": 7, "integrityCheck": "ok",
+                "foreignKeyViolationCount": 0, "historyPreserved": true,
+                "settingsPreserved": true, "credentialPresencePreserved": true
+            ]
+        )
     }
 
     func testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7() throws {
@@ -69,6 +79,15 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         XCTAssertEqual(try indexedMatches(database: retryDatabase), [1051])
         try assertDatabaseHealthy(database: retryDatabase)
         XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
+        try writeMachineEvidence(
+            named: "unavailable",
+            testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()",
+            baselineChecksum: originalChecksum,
+            fields: [
+                "stoppedSchema": 6, "relationalFallbackUsable": true,
+                "retryUsedFreshCopy": true, "retryFinalSchema": 7
+            ]
+        )
     }
 
     func testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline() throws {
@@ -108,6 +127,18 @@ final class V11UpgradeEvidenceTests: XCTestCase {
             try retryDatabase.close()
             XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
         }
+        var fields: [String: Any] = [:]
+        for version in 5...7 {
+            fields["v\(version)Rollback"] = true
+            fields["v\(version)RetryUsedFreshCopy"] = true
+            fields["v\(version)RetryFinalSchema"] = 7
+        }
+        try writeMachineEvidence(
+            named: "rollback",
+            testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()",
+            baselineChecksum: originalChecksum,
+            fields: fields
+        )
     }
 
     func testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch() async throws {
@@ -167,6 +198,16 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try assertPublishedSettingsAndCredentialPreserved(candidate: candidate)
         try assertDatabaseHealthy(database: reopened)
         XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
+        try writeMachineEvidence(
+            named: "reopen",
+            testIdentifier: "V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()",
+            baselineChecksum: originalChecksum,
+            fields: [
+                "slotsPreserved": true, "tagsPreserved": true,
+                "collectionsPreserved": true, "rulesPreservedAfterReopen": true,
+                "searchPreserved": true
+            ]
+        )
     }
 }
 
@@ -188,6 +229,48 @@ private extension V11UpgradeEvidenceTests {
 
     enum UpgradeEvidenceInjectedError: Error {
         case v7Verification
+    }
+
+    func writeMachineEvidence(
+        named name: String,
+        testIdentifier: String,
+        baselineChecksum: String,
+        fields: [String: Any]
+    ) throws {
+        let environment = ProcessInfo.processInfo.environment
+        let directoryPath = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_DIR"]
+        let runID = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_RUN_ID"]
+        let candidateCommit = environment["MACPASTE_HISTORY_CANDIDATE_COMMIT"]
+        if directoryPath == nil, runID == nil, candidateCommit == nil { return }
+        guard let directoryPath, directoryPath.hasPrefix("/"),
+              let runID, runID.isEmpty == false,
+              let candidateCommit,
+              candidateCommit.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil else {
+            throw DatabaseError.invalidInput("Upgrade evidence environment is incomplete or invalid")
+        }
+        let directoryURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directoryPath, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw DatabaseError.invalidInput("Upgrade evidence directory must already exist")
+        }
+        var evidence = fields
+        evidence["evidenceRunID"] = runID
+        evidence["testIdentifier"] = testIdentifier
+        evidence["candidateCommit"] = candidateCommit
+        evidence["sourceTag"] = LegacyMigrationFixtures.publishedV105Tag
+        evidence["sourceCommit"] = LegacyMigrationFixtures.publishedV105Commit
+        evidence["baselineSHA256Before"] = baselineChecksum
+        evidence["baselineSHA256After"] = baselineChecksum
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: evidence,
+            format: .xml,
+            options: 0
+        )
+        try data.write(
+            to: directoryURL.appendingPathComponent("\(name).plist"),
+            options: .atomic
+        )
     }
 
     func prepareFailure(stage: UpgradeMigrationStage, database: DatabaseConnection) throws {
@@ -338,28 +421,31 @@ private extension V11UpgradeEvidenceTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName), file: file, line: line)
         defer { defaults.removePersistentDomain(forName: suiteName) }
         try candidate.installSettings(inPersistentDomain: suiteName)
-        var config = UserDefaultsConfig(defaults: defaults)
-        let firstRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
-        let secondRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
-        XCTAssertEqual(firstRead, secondRead, file: file, line: line)
-        XCTAssertEqual(firstRead.map(\.bundleID), ["com.example.disabled", "com.example.enabled"], file: file, line: line)
-        XCTAssertEqual(firstRead.map(\.isEnabled), [false, true], file: file, line: line)
-        XCTAssertTrue(firstRead.allSatisfy { $0.action == .dontRecord }, file: file, line: line)
+        let expectedRules: [ApplicationRule] = try {
+            var config = UserDefaultsConfig(defaults: defaults)
+            let firstRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
+            let secondRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
+            XCTAssertEqual(firstRead, secondRead, file: file, line: line)
+            XCTAssertEqual(firstRead.map(\.bundleID), ["com.example.disabled", "com.example.enabled"], file: file, line: line)
+            XCTAssertEqual(firstRead.map(\.isEnabled), [false, true], file: file, line: line)
+            XCTAssertTrue(firstRead.allSatisfy { $0.action == .dontRecord }, file: file, line: line)
 
-        var edited = try XCTUnwrap(firstRead.last, file: file, line: line)
-        edited.displayName = "Edited Synthetic App"
-        edited.action = .record
-        edited.isEnabled = false
-        let added = try ApplicationRule(
-            bundleID: "com.example.added-after-migration",
-            displayName: "Added After Migration",
-            action: .dontRecord,
-            isEnabled: true
-        )
-        let expectedRules = [edited, added]
-        config.applicationRules = expectedRules
+            var edited = try XCTUnwrap(firstRead.last, file: file, line: line)
+            edited.displayName = "Edited Synthetic App"
+            edited.action = .record
+            edited.isEnabled = false
+            let added = try ApplicationRule(
+                bundleID: "com.example.added-after-migration",
+                displayName: "Added After Migration",
+                action: .dontRecord,
+                isEnabled: true
+            )
+            let persisted = [edited, added]
+            config.applicationRules = persisted
+            return persisted
+        }()
 
-        config = UserDefaultsConfig(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+        let config = UserDefaultsConfig(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
         XCTAssertEqual(
             config.applicationRules,
             expectedRules,
@@ -367,13 +453,15 @@ private extension V11UpgradeEvidenceTests {
             file: file,
             line: line
         )
+        let legacy = config.blockedApps.sorted { $0.bundleID < $1.bundleID }
         XCTAssertEqual(
-            config.blockedApps.count,
-            2,
+            legacy.map(\.bundleID),
+            ["com.example.disabled", "com.example.enabled"],
             "Legacy values remain for fail-safe/downgrade",
             file: file,
             line: line
         )
+        XCTAssertEqual(legacy.map(\.isEnabled), [false, true], file: file, line: line)
     }
 
     func assertSchemaVersions(
