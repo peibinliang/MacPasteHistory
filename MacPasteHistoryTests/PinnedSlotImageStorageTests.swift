@@ -183,6 +183,29 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertTrue(try stagingDirectoryIsEmptyOrAbsent())
     }
 
+    func testAssignSnapshot_whenExpectedRevisionIsStale_shouldPreserveImageRowAndAssets() throws {
+        let number = try PinnedSlotNumber(validating: 7)
+        let original = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 13, height: 13),
+            sourceHistoryID: 113,
+            to: number,
+            expecting: .empty
+        )
+        let image = try imageSnapshot(from: original)
+
+        XCTAssertThrowsError(try assignmentService.assignSnapshot(
+            .customText("replacement"),
+            to: number,
+            expecting: .occupied(revision: original.revision + 1)
+        )) { error in
+            XCTAssertEqual(error as? PinnedSlotRepositoryError, .staleExpectedState(number))
+        }
+
+        XCTAssertEqual(try repository.fetchSlot(number), original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: image.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: image.thumbnailURL.path))
+    }
+
     func testPromote_whenFinalAssetDestinationCannotBeCreated_shouldCleanStagedFiles() throws {
         let source = try makeStoredHistoryImage(width: 17, height: 11)
         let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: 121)

@@ -186,6 +186,44 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.feedback, .assigned(number))
     }
 
+    func testConfirmHistoryTextReplacementOfImage_shouldDeleteSupersededSlotAssets() async throws {
+        let number = try PinnedSlotNumber(validating: 8)
+        await viewModel.assign(
+            historyItem: historyImageItem(id: 801, image: try makeStoredHistoryImage()),
+            to: number
+        )
+        let original = try XCTUnwrap(repository.fetchSlot(number))
+        guard case let .image(image)? = original.snapshot else {
+            return XCTFail("Expected original image snapshot")
+        }
+        await viewModel.assign(historyItem: historyTextItem(id: 802, text: "replacement"), to: number)
+
+        await viewModel.confirmPendingReplacement()
+
+        XCTAssertEqual(try repository.fetchSlot(number)?.snapshot, .text("replacement", sourceHistoryID: 802))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.thumbnailURL.path))
+    }
+
+    func testConfirmCustomTextReplacementOfImage_shouldDeleteSupersededSlotAssets() async throws {
+        let number = try PinnedSlotNumber(validating: 7)
+        await viewModel.assign(
+            historyItem: historyImageItem(id: 701, image: try makeStoredHistoryImage()),
+            to: number
+        )
+        let original = try XCTUnwrap(repository.fetchSlot(number))
+        guard case let .image(image)? = original.snapshot else {
+            return XCTFail("Expected original image snapshot")
+        }
+        await viewModel.assignCustomText("replacement", to: number)
+
+        await viewModel.confirmPendingReplacement()
+
+        XCTAssertEqual(try repository.fetchSlot(number)?.snapshot, .customText("replacement"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.thumbnailURL.path))
+    }
+
     func testConfirmReplacement_whenRevisionBecameStale_shouldPreserveCurrentAndExposeTypedFailure() async throws {
         let number = try PinnedSlotNumber(validating: 9)
         let original = try repository.assign(.customText("original"), to: number, expecting: .empty)
