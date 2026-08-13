@@ -24,6 +24,10 @@ Text and metadata are stored in SQLite. Image originals and thumbnails are store
 
 Search V2 adds a derived FTS5 index inside the same local `clipboard.db`. It indexes `clipboard_history.searchable_text`, which can contain captured text, saved OCR text, or derived text; it does not index image bytes. SQLite triggers update the index in the same transaction as History inserts, searchable-text changes, and deletes. Health diagnosis and explicit rebuild operate only on this derived state, preserve authoritative History, and expose only issue categories, row IDs, and counts—not search queries, generated `MATCH` expressions, Tag values, or indexed payloads. The index shares the database's existing unencrypted-at-application-level storage boundary and `DELETE` journal policy. Search V2 adds no network request, analytics, entitlement, or system permission.
 
+**简体中文：** Search V2 的派生 FTS5 索引与历史数据一同保存在本机 `clipboard.db`。索引可能包含已捕获文本、已保存 OCR 文本或派生文本，但不包含图片字节；诊断和显式重建不会改写权威历史，也不会公开查询、生成的 `MATCH`、标签值或索引内容。该功能不新增网络请求、分析、权限或 entitlement，并沿用当前未在应用层加密的本地存储与 SQLite `DELETE` journal 边界。
+
+**繁體中文：** Search V2 的衍生 FTS5 索引與歷史資料一同儲存在本機 `clipboard.db`。索引可能包含已擷取文字、已儲存 OCR 文字或衍生文字，但不包含圖片位元組；診斷與明確重建不會改寫權威歷史，也不會公開查詢、產生的 `MATCH`、標籤值或索引內容。此功能不新增網路請求、分析、權限或 entitlement，並沿用目前未在應用層加密的本機儲存與 SQLite `DELETE` journal 邊界。
+
 ## Optional AI Text Tools
 
 AI Polishing and AI Translation are explicit, user-initiated network features. Before the first request, the app discloses that the currently selected text will be sent over HTTPS to DeepSeek and may be subject to DeepSeek's terms and charges. Declining sends nothing and does not affect local clipboard features. The app never invokes AI during clipboard monitoring and does not send images or bulk history.

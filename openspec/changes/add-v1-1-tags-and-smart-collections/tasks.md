@@ -54,7 +54,7 @@
 - [x] 7.1 Add reusable Tag management and assignment actions for both text and image History rows/details, including create-or-reuse, attach, detach, rename, and confirmed delete flows.
 - [x] 7.2 Present current Tags in deterministic accessible form, update affected rows immediately after successful mutations, and preserve History payload/selection state on rejected or failed operations.
 - [x] 7.3 Surface localized guidance for invalid names, equivalent-name reuse, the 20-Tag limit, uniqueness conflicts, deleted History races, and retryable repository failures without logging user-entered content.
-- [ ] 7.4 Add accessibility labels, keyboard navigation, focus restoration, VoiceOver-readable Tag state, and light/dark/compact-layout verification for all new Tag controls.
+- [x] 7.4 Add accessibility labels, keyboard navigation, focus restoration, VoiceOver-readable Tag state, and light/dark/compact-layout verification for all new Tag controls.
 
 ## 8. Smart Collection Execution And UI
 

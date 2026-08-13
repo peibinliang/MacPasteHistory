@@ -32,7 +32,7 @@
 - [x] 4.4 Apply application, content-type, favorite, date, and V6 relational tag predicates authoritatively to indexed recall, including multiple simultaneous filters and empty-result intersections.
 - [ ] 4.5 Stream or page common indexed candidate sets with cancellation checks and bounded memory, without restoring a silent age/count ceiling that can hide valid literal matches.
 - [x] 4.6 Route indexed candidates through the unchanged public `SearchTextMatcher` and `SearchRanker`, and prove FTS score never changes visible product ordering.
-- [ ] 4.7 Map parser, prepare, bind, and FTS execution failures to existing safe search errors while logging only categories and counts, never queries, generated `MATCH`, clipboard content, tags, or index payloads.
+- [x] 4.7 Map parser, prepare, bind, and FTS execution failures to existing safe search errors while logging only categories and counts, never queries, generated `MATCH`, clipboard content, tags, or index payloads.
 
 ## 5. Compatibility Recall And Result Ownership
 
@@ -69,7 +69,7 @@
 ## 9. Integration, Documentation, QA, And Review
 
 - [x] 9.1 Integrate Search V2 with V5 Pinned Slots, V6 Tags and Smart Collections, and Application Rules, then prove ordinary and saved structured queries return equivalent results before and after indexed recall is enabled.
-- [ ] 9.2 Update database, search architecture, migration/recovery, privacy, user-guide, changelog, README, and release-smoke documentation in Simplified Chinese, Traditional Chinese, and English where user-facing behavior appears.
+- [x] 9.2 Update database, search architecture, migration/recovery, privacy, user-guide, changelog, README, and release-smoke documentation in Simplified Chinese, Traditional Chinese, and English where user-facing behavior appears.
 - [ ] 9.3 Regenerate the Xcode project, validate every file reference, run strict OpenSpec validation, and run the complete XCTest suite plus Debug and Release builds on the supported macOS destinations.
 - [x] 9.4 Run privacy usage-description and log-safety scans, inspect the full diff for clipboard text, queries, generated `MATCH`, tag values, index payloads, secrets, accidental dependencies, WAL changes, and unrelated edits, and verify no sensitive data is emitted.
 - [ ] 9.5 Perform manual QA for old-record recall, all structured-filter combinations, short/Chinese/mixed-script/Emoji/fuzzy queries, rapid query replacement, OCR/derived updates, deletes/cleanup/clear-all, upgrade, detected corruption, rebuild success/failure, and unsupported-capability recovery.

@@ -72,6 +72,10 @@ Structured search is available in the same field. Examples include `app:terminal
 
 Search V2 keeps the same public query syntax. Stable letter/digit literal terms of at least three characters use the local FTS5 trigram index and can recall matches older than the former newest-500 candidate window. The app constructs a private quoted `MATCH` expression from parsed terms; raw FTS operators entered by a user are never executed as FTS syntax. Short terms, Chinese and mixed-script boundaries, Emoji or symbols, normalization-sensitive terms, and fuzzy-only matches use a bounded newest-first compatibility path of at most 500 candidates. Those classes therefore preserve existing matching semantics but are not promised as complete full-history recall.
 
+**简体中文：** Search V2 保持现有公开查询语法。至少三字符的稳定字母/数字字面量使用本机 FTS5 trigram 索引，可召回旧“最新 500 条”窗口之外的匹配；短词、中文或混合脚本边界、Emoji/符号、规范化敏感词和仅模糊匹配仍使用最多最新 500 条的有界兼容路径，因此不承诺完整历史召回。用户输入的原始 FTS 运算符不会作为 FTS 语法执行。
+
+**繁體中文：** Search V2 保持既有公開查詢語法。至少三字元的穩定字母／數字字面量使用本機 FTS5 trigram 索引，可召回舊有「最新 500 筆」視窗之外的結果；短詞、中文或混合文字邊界、Emoji／符號、正規化敏感詞與僅模糊比對仍使用最多最新 500 筆的有界相容路徑，因此不承諾完整歷史召回。使用者輸入的原始 FTS 運算子不會當作 FTS 語法執行。
+
 ## Tags And Smart Collections
 
 To organize a text or image History item, open its **More Actions** menu and choose **Manage Tags**, or open the item detail and choose **Manage Tags** there. The Tag sheet shows currently attached Tags and reusable Tags. You can create and attach a new Tag, assign an existing Tag, remove it from only the current item, rename it everywhere, or request confirmed deletion of the reusable Tag from every item.
