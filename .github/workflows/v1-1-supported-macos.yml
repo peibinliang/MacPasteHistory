@@ -1,0 +1,97 @@
+name: V1.1 Supported macOS Verification
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Record environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/supported-macos-evidence
+          {
+            echo "runner=${{ matrix.os }}"
+            echo "commit=${GITHUB_SHA}"
+            sw_vers
+            uname -m
+            xcodebuild -version
+            xcodebuild -showsdks
+          } | tee build/supported-macos-evidence/environment.txt
+
+      - name: Validate Xcode file references
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/validate-xcode-file-references.sh --skip-generate \
+            2>&1 | tee build/supported-macos-evidence/file-references.log
+
+      - name: Validate V1.1 OpenSpec changes
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
+            openspec validate add-v1-1-pinned-slots --strict \
+            2>&1 | tee build/supported-macos-evidence/openspec-pinned.log
+          npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
+            openspec validate add-v1-1-tags-and-smart-collections --strict \
+            2>&1 | tee build/supported-macos-evidence/openspec-tags.log
+          npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
+            openspec validate add-v1-1-application-rules --strict \
+            2>&1 | tee build/supported-macos-evidence/openspec-rules.log
+          npm exec --yes --package=@fission-ai/openspec@1.8.0 -- \
+            openspec validate add-v1-1-fts5-search-v2 --strict \
+            2>&1 | tee build/supported-macos-evidence/openspec-fts.log
+
+      - name: Run complete XCTest suite
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test \
+            2>&1 | tee build/supported-macos-evidence/tests.log
+
+      - name: Build Debug
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath build/supported-macos-evidence/debug.xcresult build \
+            2>&1 | tee build/supported-macos-evidence/debug.log
+
+      - name: Build Release
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath build/supported-macos-evidence/release.xcresult build \
+            2>&1 | tee build/supported-macos-evidence/release.log
+
+      - name: Upload verification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v1-1-supported-macos-${{ matrix.os }}-${{ github.run_id }}
+          path: |
+            build/supported-macos-evidence/environment.txt
+            build/supported-macos-evidence/*.log
+            build/supported-macos-evidence/*.xcresult
+          if-no-files-found: warn
+          retention-days: 14

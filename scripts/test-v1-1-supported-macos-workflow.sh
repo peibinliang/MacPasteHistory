@@ -22,7 +22,7 @@ reject_pattern() {
     local description="$1"
     local pattern="$2"
 
-    if grep -Eiq "$pattern" "$WORKFLOW"; then
+    if grep -Eiq -- "$pattern" "$WORKFLOW"; then
         fail "$description"
     fi
 }
