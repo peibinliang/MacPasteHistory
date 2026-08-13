@@ -33,6 +33,16 @@ final class FTSScaleFixtureTests: XCTestCase {
         XCTAssertNil(FTSScaleTier.requested(environment: [FTSScaleTier.environmentKey: "invalid"]))
     }
 
+    func testReleaseGateScript_shouldMeasureOptimizedReleaseBuild() throws {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let scriptURL = repositoryRoot.appendingPathComponent("scripts/run-fts-scale-matrix.sh")
+        let script = try String(contentsOf: scriptURL, encoding: .utf8)
+
+        XCTAssertTrue(script.contains("-configuration Release"))
+    }
+
     func testManifest_filteredExpectationIsSubsetOfIndexedFilterMarkerAndRetainedRows() {
         let manifest = FTSScaleFixtureGenerator().expectedManifest(rowCount: 100_000)
 
