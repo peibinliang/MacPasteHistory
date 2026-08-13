@@ -80,10 +80,32 @@ do
         "openspec[[:space:]]+validate[[:space:]]+$change[[:space:]]+--strict"
 done
 
+openspec_step_count="$(awk '
+    /^[[:space:]]+- name: Validate .* OpenSpec$/ { count += 1 }
+    END { print count + 0 }
+' "$WORKFLOW")"
+[[ "$openspec_step_count" -eq 4 ]] \
+    || fail "each V1.1 OpenSpec change must run in its own step"
+
+openspec_always_count="$(awk '
+    /^[[:space:]]+- name: Validate .* OpenSpec$/ { in_step = 1; next }
+    in_step && /^[[:space:]]+- name:/ { in_step = 0 }
+    in_step && /if:[[:space:]]*\$\{\{[[:space:]]*always\(\)[[:space:]]*\}\}/ { count += 1 }
+    END { print count + 0 }
+' "$WORKFLOW")"
+[[ "$openspec_always_count" -eq 4 ]] \
+    || fail "every V1.1 OpenSpec step must continue independently after another failure"
+
 require_pattern "workflow must upload evidence with upload-artifact@v4" \
     'uses:[[:space:]]*actions/upload-artifact@v4([[:space:]]|$)'
-require_pattern "evidence upload must run even after a failure" \
-    'if:[[:space:]]*\$\{\{[[:space:]]*always\(\)[[:space:]]*\}\}'
+if ! awk '
+    /^[[:space:]]+- name: Upload verification evidence$/ { in_step = 1; next }
+    in_step && /^[[:space:]]+- name:/ { exit 1 }
+    in_step && /if:[[:space:]]*\$\{\{[[:space:]]*always\(\)[[:space:]]*\}\}/ { found = 1 }
+    END { exit(found ? 0 : 1) }
+' "$WORKFLOW"; then
+    fail "evidence upload step must run even after a failure"
+fi
 require_pattern "uploaded evidence must include xcresult bundles" '\.xcresult'
 require_pattern "uploaded evidence must include logs" '\.log'
 require_pattern "uploaded evidence must include an environment summary" \
