@@ -227,3 +227,31 @@ git status --short docs/appcast.xml               # empty
 Formal Developer ID/notarization behavior was not changed. Candidate manifest
 verification deliberately still returns its complete violation report after a
 package failure, but never inspects that rejected archive by extraction.
+
+## FixRound3: Sandbox entitlement type integrity
+
+### RED
+
+- RED commit: `222c94c test: reject string sandbox entitlements`
+- A strictly ad-hoc-signed fixture with
+  `com.apple.security.app-sandbox` encoded as the string `"true"` passed both
+  candidate package verification and packaging. This established that text
+  output from `PlistBuddy Print` was insufficient to distinguish plist types.
+
+### GREEN
+
+- Candidate package verification now asks `plutil -type` for the escaped dotted
+  entitlement key and requires the exact response `bool`; it separately reads
+  the raw key value with `plutil -extract` and requires exactly `true`.
+  Missing, malformed, number, string, and boolean-false values fail closed.
+  Neither command output nor the entitlement payload is logged.
+
+### Verification
+
+```text
+scripts/test-v1-1-release-candidate-packaging.sh  # PASS, 21 cases
+scripts/test-sparkle-release-artifact-tooling.sh  # PASS
+bash -n <all Task 3 shell scripts>                # PASS
+git diff --check                                  # PASS
+git status --short docs/appcast.xml               # empty
+```
