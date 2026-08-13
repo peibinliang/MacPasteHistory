@@ -41,6 +41,7 @@ final class FTSScaleFixtureTests: XCTestCase {
         let script = try String(contentsOf: scriptURL, encoding: .utf8)
 
         XCTAssertTrue(script.contains("-configuration Release"))
+        XCTAssertTrue(script.contains("ENABLE_TESTABILITY=YES"))
     }
 
     func testManifest_filteredExpectationIsSubsetOfIndexedFilterMarkerAndRetainedRows() {
