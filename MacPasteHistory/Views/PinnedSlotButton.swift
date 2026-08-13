@@ -118,13 +118,10 @@ private struct PinnedSlotAccessibilityMetadata: NSViewRepresentable {
     }
 }
 
-private final class PinnedSlotAccessibilityView: NSView {
+private final class PinnedSlotAccessibilityView: NSView, NSAccessibilityGroup {
     var stateLabel = ""
 
-    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
-        if attribute == .description {
-            return stateLabel
-        }
-        return super.accessibilityAttributeValue(attribute)
+    override func accessibilityLabel() -> String? {
+        stateLabel
     }
 }
