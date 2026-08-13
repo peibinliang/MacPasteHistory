@@ -65,11 +65,12 @@ forbid_regex_in_section() {
     local pattern="$4"
     local label="$5"
 
-    if awk -v start_heading="$start_heading" -v end_heading="$end_heading" '
+    if awk -v start_heading="$start_heading" -v end_heading="$end_heading" -v pattern="$pattern" '
         index($0, start_heading) == 1 { in_section = 1; next }
         in_section && end_heading != "" && index($0, end_heading) == 1 { exit }
-        in_section { print }
-    ' "$file" | /usr/bin/grep -Eiq -- "$pattern"; then
+        in_section && tolower($0) ~ pattern { found = 1; exit }
+        END { exit(found ? 0 : 1) }
+    ' "$file"; then
         add_violation "$label"
     fi
 }
