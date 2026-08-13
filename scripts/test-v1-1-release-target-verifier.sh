@@ -88,7 +88,8 @@ append_stale_verifier_constant() {
 
 append_stale_scoped_workflow_wording() {
     local fixture="$1"
-    perl -0pi -e 's/(\| Quit and relaunch \|[^\n]*\| ⬜ Not run \|[^\n]*?)( \|\n)/$1 It is retained as scoped evidence above because no V1.1 release version\/build has been assigned.$2/' \
+    local wording="$2"
+    perl -0pi -e "s%(\\| Quit and relaunch \\|[^\\n]*\\| ⬜ Not run \\|[^\\n]*?)( \\|\\n)%\\\$1 It is retained as scoped evidence above because $wording.\\\$2%" \
         "$fixture/docs/release/manual-qa-record.md"
 }
 
@@ -113,7 +114,19 @@ restore_fixture
 append_stale_verifier_constant "$FIXTURE"
 expect_failure "stale current verifier constant is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 restore_fixture
-append_stale_scoped_workflow_wording "$FIXTURE"
-expect_failure "stale scoped workflow wording is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+stale_workflow_variants=(
+    "no V1.1 release version/build has been assigned"
+    "no V1.1 release version/build assigned"
+    "no V1.1 version/build assigned"
+    "No   V1.1   release   version/build   has been   assigned"
+    "NO V1.1 VERSION/BUILD HAS BEEN ASSIGNED"
+)
+for stale_workflow_variant in "${stale_workflow_variants[@]}"; do
+    restore_fixture
+    append_stale_scoped_workflow_wording "$FIXTURE" "$stale_workflow_variant"
+    expect_failure \
+        "stale scoped workflow wording is rejected: $stale_workflow_variant" \
+        "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+done
 
 echo "Status: PASS"

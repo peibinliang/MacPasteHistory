@@ -58,6 +58,22 @@ forbid_literal_in_section() {
     fi
 }
 
+forbid_regex_in_section() {
+    local file="$1"
+    local start_heading="$2"
+    local end_heading="$3"
+    local pattern="$4"
+    local label="$5"
+
+    if awk -v start_heading="$start_heading" -v end_heading="$end_heading" '
+        index($0, start_heading) == 1 { in_section = 1; next }
+        in_section && end_heading != "" && index($0, end_heading) == 1 { exit }
+        in_section { print }
+    ' "$file" | /usr/bin/grep -Eiq -- "$pattern"; then
+        add_violation "$label"
+    fi
+}
+
 plist_value() {
     local key="$1"
     /usr/libexec/PlistBuddy -c "Print :$key" "$INFO_PLIST" 2>/dev/null || true
@@ -118,8 +134,8 @@ require_literal "$MANUAL_QA_RECORD" "$EXPECTED_UPGRADE_HEADING" \
 forbid_literal_in_section "$MANUAL_QA_RECORD" "## Build Under Test" "## Environment Coverage" \
     "1.0.5 (7)" \
     "Manual QA Build Under Test retains a stale V1.0.5 target."
-forbid_literal_in_section "$MANUAL_QA_RECORD" "## Release App Workflow" "## " \
-    "no V1.1 release version/build has been assigned" \
+forbid_regex_in_section "$MANUAL_QA_RECORD" "## Release App Workflow" "## " \
+    'no[[:space:]]+v1[.]1[[:space:]]+(release[[:space:]]+)?version[[:space:]]*/[[:space:]]*build([[:space:]]+has([[:space:]]+been)?)?[[:space:]]+assigned' \
     "Manual QA workflow retains stale unassigned-V1.1 wording."
 
 require_literal "$RELEASE_NOTES" "V1.1 internal RC artifacts append \`-rc.<short-sha>\`" \
