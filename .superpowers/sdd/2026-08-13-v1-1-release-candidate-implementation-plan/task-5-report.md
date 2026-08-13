@@ -206,3 +206,41 @@ and appcast no-change contracts pass at `ba6c3fa`. Xcode runtime verification
 remains intentionally unclaimed because the local execution usage gate remains
 blocked; the previously documented focused/adjacent and attested-run runtime
 gates still require rerun.
+
+## Fix Round 4/5
+
+**RED checkpoint:** `821c4a9` (`test: expose upgrade identity and publication gaps`)
+
+**GREEN checkpoint:** `e775899` (`test: atomically bind upgrade evidence identity`)
+
+**Final GREEN correction:** `a07ed95` (`test: finalize atomic upgrade evidence contract`)
+
+The final trust-binding round rejects an old genuine xcresult relabeled as a new
+candidate, mixed run IDs, source attribution/contract drift, and arbitrary
+marker source trees. Every retained/produced attachment must name the exact
+expected commit, one common run ID, tag `v1.0.5`, frozen source commit, and frozen
+source-contract digest. In production, the expected commit object must exist in
+the repository and its resolved Git tree must exactly match the canonical
+manifest's source tree.
+
+Collection now builds every artifact and its canonical manifest inside a
+private sibling staging directory on the output filesystem. It checks source
+identity after manifest generation and immediately before no-clobber atomic
+publication, then checks once more after publication. The final destination
+must remain absent throughout. Failure cleanup removes only the owned staging
+directory, collector-created xcresult, or an owned publication whose filesystem
+identity still matches; a racing or pre-existing third-party output is never
+removed. Thus no failed stage can expose a partial directory as successful
+evidence.
+
+Producer, formal verifier, attachment containment, bash syntax, Python compile,
+diff, and appcast no-change contracts pass at `e775899`. Per instruction, no
+Xcode retry was attempted; runtime gates remain explicitly unclaimed.
+
+The first parent-side rerun after `e775899` exposed an uncommitted verifier-test
+syntax error and an over-broad static producer assertion. Therefore `e775899`
+is not treated as the final verified checkpoint. `a07ed95` fixes both, binds the
+metadata plist's run ID/source tree to the canonical marker, and was verified by
+running each producer/verifier contract separately with an explicit zero exit,
+plus `bash -n` over every shell script, Python compilation, diff checking, and
+the appcast no-change check. All reported zero exits.
