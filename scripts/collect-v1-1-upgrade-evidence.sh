@@ -7,7 +7,7 @@ EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
 
 usage() {
-    echo "Usage: $0 --xcresult ABSOLUTE --test-evidence-dir ABSOLUTE --output-dir ABSOLUTE --candidate-commit COMMIT" >&2
+    echo "Usage: $0 --xcresult ABSOLUTE --output-dir ABSOLUTE --candidate-commit COMMIT [--test-evidence-dir TEST_FIXTURE]" >&2
     exit 64
 }
 
@@ -24,12 +24,12 @@ done
 
 [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$xcresult" == /* && -d "$xcresult" && ! -L "$xcresult" ]] || usage
-[[ "$test_evidence_dir" == /* && -d "$test_evidence_dir" && ! -L "$test_evidence_dir" ]] || usage
 [[ "$output_dir" == /* && ! -e "$output_dir" ]] || usage
 
 XCRUN=/usr/bin/xcrun
 test_mode="${MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE:-0}"
 if [[ "$test_mode" == "1" ]]; then
+    [[ "$test_evidence_dir" == /* && -d "$test_evidence_dir" && ! -L "$test_evidence_dir" ]] || usage
     [[ -f "$test_evidence_dir/.upgrade-evidence-test-fixture" ]] || {
         echo "Test-mode evidence directory is not marked as a fixture." >&2; exit 1;
     }
@@ -43,6 +43,9 @@ else
     [[ "$head_commit" == "$candidate_commit" ]] || {
         echo "Candidate commit is not the checked-out repository commit." >&2; exit 1;
     }
+    [[ -z "$(/usr/bin/git -C "$REPO_ROOT" status --porcelain)" ]] || {
+        echo "Production evidence collection requires a clean candidate worktree." >&2; exit 1;
+    }
 fi
 
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
@@ -51,6 +54,21 @@ trap cleanup EXIT
 "$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json"
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json"
 /usr/bin/python3 "$VALIDATOR" "$work/summary.json" "$work/tests.json"
+
+if [[ "$test_mode" != "1" ]]; then
+    [[ -z "$test_evidence_dir" ]] || {
+        echo "Production collection reads machine attachments from xcresult, not a separate directory." >&2; exit 1;
+    }
+    "$XCRUN" xcresulttool export attachments --path "$xcresult" --output-path "$work/exported"
+    /usr/bin/python3 "$REPO_ROOT/scripts/extract-v1-1-upgrade-attachments.py" \
+        "$work/exported" "$work/machine"
+    test_evidence_dir="$work/machine"
+    run_id="$(/usr/bin/shasum -a 256 "$work/exported/manifest.json" | /usr/bin/awk '{print $1}')"
+    for file in supported unavailable rollback reopen; do
+        /usr/bin/plutil -insert evidenceRunID -string "$run_id" "$test_evidence_dir/$file.plist"
+        /usr/bin/plutil -insert candidateCommit -string "$candidate_commit" "$test_evidence_dir/$file.plist"
+    done
+fi
 
 attachments=(supported unavailable rollback reopen)
 test_ids=(
@@ -61,7 +79,7 @@ test_ids=(
 )
 plist_raw() { /usr/bin/plutil -extract "$2" raw -o - -- "$1" 2>/dev/null; }
 
-run_id=""; baseline=""
+run_id="${run_id:-}"; baseline=""
 for index in 0 1 2 3; do
     file="$test_evidence_dir/${attachments[$index]}.plist"
     [[ -f "$file" && ! -L "$file" ]] || { echo "Missing machine test evidence: $file" >&2; exit 1; }

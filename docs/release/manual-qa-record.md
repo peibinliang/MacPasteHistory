@@ -412,7 +412,6 @@ produced directory with:
 ```bash
 scripts/collect-v1-1-upgrade-evidence.sh \
   --xcresult /absolute/path/to/focused-upgrade-tests.xcresult \
-  --test-evidence-dir /absolute/path/to/machine-test-evidence \
   --output-dir /absolute/path/to/v1.1-upgrade-evidence \
   --candidate-commit <40-character-candidate-commit>
 scripts/verify-v1-1-upgrade-evidence.sh \

@@ -241,6 +241,21 @@ private extension V11UpgradeEvidenceTests {
         let directoryPath = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_DIR"]
         let runID = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_RUN_ID"]
         let candidateCommit = environment["MACPASTE_HISTORY_CANDIDATE_COMMIT"]
+        var evidence = fields
+        evidence["testIdentifier"] = testIdentifier
+        evidence["sourceTag"] = LegacyMigrationFixtures.publishedV105Tag
+        evidence["sourceCommit"] = LegacyMigrationFixtures.publishedV105Commit
+        evidence["baselineSHA256Before"] = baselineChecksum
+        evidence["baselineSHA256After"] = baselineChecksum
+        var data = try PropertyListSerialization.data(
+            fromPropertyList: evidence,
+            format: .xml,
+            options: 0
+        )
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "com.apple.property-list")
+        attachment.name = "\(name).plist"
+        attachment.lifetime = .keepAlways
+        add(attachment)
         if directoryPath == nil, runID == nil, candidateCommit == nil { return }
         guard let directoryPath, directoryPath.hasPrefix("/"),
               let runID, runID.isEmpty == false,
@@ -254,15 +269,9 @@ private extension V11UpgradeEvidenceTests {
               isDirectory.boolValue else {
             throw DatabaseError.invalidInput("Upgrade evidence directory must already exist")
         }
-        var evidence = fields
         evidence["evidenceRunID"] = runID
-        evidence["testIdentifier"] = testIdentifier
         evidence["candidateCommit"] = candidateCommit
-        evidence["sourceTag"] = LegacyMigrationFixtures.publishedV105Tag
-        evidence["sourceCommit"] = LegacyMigrationFixtures.publishedV105Commit
-        evidence["baselineSHA256Before"] = baselineChecksum
-        evidence["baselineSHA256After"] = baselineChecksum
-        let data = try PropertyListSerialization.data(
+        data = try PropertyListSerialization.data(
             fromPropertyList: evidence,
             format: .xml,
             options: 0
