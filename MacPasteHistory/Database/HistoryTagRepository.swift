@@ -51,119 +51,119 @@ final class HistoryTagRepository {
 
     func renameTag(id: Int64, to name: String) throws -> HistoryTag {
         let identity = try UnicodeIdentityNormalizer.tagName(name)
-        let result: (tag: HistoryTag, changed: Bool) = try database.inTransaction {
-            guard let existing = try fetchTag(id: id) else {
-                throw HistoryTagRepositoryError.tagNotFound
-            }
-            if let owner = try fetchTag(normalizedKey: identity.normalizedKey), owner.id != id {
-                throw HistoryTagRepositoryError.nameConflict
-            }
-            guard existing.name != identity.displayValue
-                    || existing.normalizedKey != identity.normalizedKey else {
-                return (existing, false)
-            }
+        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
+            try database.inTransaction {
+                guard let existing = try fetchTag(id: id) else {
+                    throw HistoryTagRepositoryError.tagNotFound
+                }
+                if let owner = try fetchTag(normalizedKey: identity.normalizedKey), owner.id != id {
+                    throw HistoryTagRepositoryError.nameConflict
+                }
+                guard existing.name != identity.displayValue
+                        || existing.normalizedKey != identity.normalizedKey else {
+                    return (value: existing, changed: false)
+                }
 
-            let statement = try database.prepare(
-                """
-                UPDATE tags
-                SET name = ?, normalized_key = ?, updated_at = ?
-                WHERE id = ?;
-                """
-            )
-            defer { sqlite3_finalize(statement) }
-            try bindText(identity.displayValue, to: statement, index: 1)
-            try bindText(identity.normalizedKey, to: statement, index: 2)
-            try bindDate(now(), to: statement, index: 3)
-            try bindInt64(id, to: statement, index: 4)
-            guard sqlite3_step(statement) == SQLITE_DONE else {
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
+                let statement = try database.prepare(
+                    """
+                    UPDATE tags
+                    SET name = ?, normalized_key = ?, updated_at = ?
+                    WHERE id = ?;
+                    """
+                )
+                defer { sqlite3_finalize(statement) }
+                try bindText(identity.displayValue, to: statement, index: 1)
+                try bindText(identity.normalizedKey, to: statement, index: 2)
+                try bindDate(now(), to: statement, index: 3)
+                try bindInt64(id, to: statement, index: 4)
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
+                guard let renamed = try fetchTag(id: id) else {
+                    throw HistoryTagRepositoryError.tagNotFound
+                }
+                return (value: renamed, changed: true)
             }
-            guard let renamed = try fetchTag(id: id) else {
-                throw HistoryTagRepositoryError.tagNotFound
-            }
-            return (renamed, true)
         }
-        if result.changed {
-            TagRevisionRegistry.shared.advance(for: database.databaseURL)
-        }
-        return result.tag
+        return mutation.value
     }
 
     func deleteTag(id: Int64) throws {
-        try database.inTransaction {
-            guard try fetchTag(id: id) != nil else {
-                throw HistoryTagRepositoryError.tagNotFound
-            }
-            let statement = try database.prepare("DELETE FROM tags WHERE id = ?;")
-            defer { sqlite3_finalize(statement) }
-            try bindInt64(id, to: statement, index: 1)
-            guard sqlite3_step(statement) == SQLITE_DONE else {
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
+        _ = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
+            try database.inTransaction {
+                guard try fetchTag(id: id) != nil else {
+                    throw HistoryTagRepositoryError.tagNotFound
+                }
+                let statement = try database.prepare("DELETE FROM tags WHERE id = ?;")
+                defer { sqlite3_finalize(statement) }
+                try bindInt64(id, to: statement, index: 1)
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
+                return (value: (), changed: true)
             }
         }
-        TagRevisionRegistry.shared.advance(for: database.databaseURL)
     }
 
-    func attachTag(id tagID: Int64, toHistoryID historyID: Int64) throws {
-        let changed: Bool = try database.inTransaction {
-            guard try historyExists(id: historyID) else {
-                throw HistoryTagRepositoryError.historyNotFound
+    @discardableResult
+    func attachTag(id tagID: Int64, toHistoryID historyID: Int64) throws -> ClipboardHistoryItem {
+        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
+            try database.inTransaction {
+                guard try historyExists(id: historyID) else {
+                    throw HistoryTagRepositoryError.historyNotFound
+                }
+                guard try fetchTag(id: tagID) != nil else {
+                    throw HistoryTagRepositoryError.tagNotFound
+                }
+                let changed: Bool
+                if try associationExists(historyID: historyID, tagID: tagID) {
+                    changed = false
+                } else {
+                    guard try associationCount(historyID: historyID) < Self.maximumTagsPerHistory else {
+                        throw HistoryTagRepositoryError.associationLimitExceeded(
+                            maximum: Self.maximumTagsPerHistory
+                        )
+                    }
+                    try insertAssociation(historyID: historyID, tagID: tagID)
+                    changed = true
+                }
+                return (value: try affectedHistoryItem(id: historyID), changed: changed)
             }
-            guard try fetchTag(id: tagID) != nil else {
-                throw HistoryTagRepositoryError.tagNotFound
-            }
-            guard try associationExists(historyID: historyID, tagID: tagID) == false else {
-                return false
-            }
-            guard try associationCount(historyID: historyID) < Self.maximumTagsPerHistory else {
-                throw HistoryTagRepositoryError.associationLimitExceeded(
-                    maximum: Self.maximumTagsPerHistory
+        }
+        return mutation.value.withTagSnapshot(
+            tags: mutation.value.tags,
+            revision: mutation.revision
+        )
+    }
+
+    @discardableResult
+    func detachTag(id tagID: Int64, fromHistoryID historyID: Int64) throws -> ClipboardHistoryItem {
+        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
+            try database.inTransaction {
+                guard try historyExists(id: historyID) else {
+                    throw HistoryTagRepositoryError.historyNotFound
+                }
+                guard try fetchTag(id: tagID) != nil else {
+                    throw HistoryTagRepositoryError.tagNotFound
+                }
+
+                let statement = try database.prepare(
+                    "DELETE FROM history_tags WHERE history_id = ? AND tag_id = ?;"
                 )
+                defer { sqlite3_finalize(statement) }
+                try bindInt64(historyID, to: statement, index: 1)
+                try bindInt64(tagID, to: statement, index: 2)
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
+                let changed = sqlite3_changes(database.handle) > 0
+                return (value: try affectedHistoryItem(id: historyID), changed: changed)
             }
-
-            let statement = try database.prepare(
-                """
-                INSERT INTO history_tags (history_id, tag_id, created_at)
-                VALUES (?, ?, ?);
-                """
-            )
-            defer { sqlite3_finalize(statement) }
-            try bindInt64(historyID, to: statement, index: 1)
-            try bindInt64(tagID, to: statement, index: 2)
-            try bindDate(now(), to: statement, index: 3)
-            guard sqlite3_step(statement) == SQLITE_DONE else {
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
-            }
-            return true
         }
-        if changed {
-            TagRevisionRegistry.shared.advance(for: database.databaseURL)
-        }
-    }
-
-    func detachTag(id tagID: Int64, fromHistoryID historyID: Int64) throws {
-        let changed: Bool = try database.inTransaction {
-            guard try historyExists(id: historyID) else {
-                throw HistoryTagRepositoryError.historyNotFound
-            }
-            guard try fetchTag(id: tagID) != nil else {
-                throw HistoryTagRepositoryError.tagNotFound
-            }
-
-            let statement = try database.prepare(
-                "DELETE FROM history_tags WHERE history_id = ? AND tag_id = ?;"
-            )
-            defer { sqlite3_finalize(statement) }
-            try bindInt64(historyID, to: statement, index: 1)
-            try bindInt64(tagID, to: statement, index: 2)
-            guard sqlite3_step(statement) == SQLITE_DONE else {
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
-            }
-            return sqlite3_changes(database.handle) > 0
-        }
-        if changed {
-            TagRevisionRegistry.shared.advance(for: database.databaseURL)
-        }
+        return mutation.value.withTagSnapshot(
+            tags: mutation.value.tags,
+            revision: mutation.revision
+        )
     }
 
     func fetchAllTags() throws -> [HistoryTag] {
@@ -327,6 +327,30 @@ final class HistoryTagRepository {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
+    private func insertAssociation(historyID: Int64, tagID: Int64) throws {
+        let statement = try database.prepare(
+            """
+            INSERT INTO history_tags (history_id, tag_id, created_at)
+            VALUES (?, ?, ?);
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+        try bindInt64(historyID, to: statement, index: 1)
+        try bindInt64(tagID, to: statement, index: 2)
+        try bindDate(now(), to: statement, index: 3)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func affectedHistoryItem(id: Int64) throws -> ClipboardHistoryItem {
+        let repository = ClipboardHistoryRepository(database: database)
+        guard let item = try repository.historyItem(id: id) else {
+            throw HistoryTagRepositoryError.historyNotFound
+        }
+        return item
+    }
+
     private func stringValue(_ statement: OpaquePointer?, column: Int32) -> String? {
         sqlite3_column_text(statement, column).map { String(cString: $0) }
     }
@@ -351,7 +375,7 @@ final class HistoryTagRepository {
 final class TagRevisionRegistry: @unchecked Sendable {
     static let shared = TagRevisionRegistry()
 
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var revisions: [String: UInt64] = [:]
 
     private init() {}
@@ -370,6 +394,21 @@ final class TagRevisionRegistry: @unchecked Sendable {
             revisions[databaseKey] = next
             return next
         }
+    }
+
+    func performMutation<Value>(
+        for databaseURL: URL,
+        operation: () throws -> (value: Value, changed: Bool)
+    ) rethrows -> (value: Value, revision: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let result = try operation()
+        let databaseKey = key(for: databaseURL)
+        if result.changed {
+            revisions[databaseKey, default: 0] &+= 1
+        }
+        return (result.value, revisions[databaseKey, default: 0])
     }
 
     private func key(for databaseURL: URL) -> String {

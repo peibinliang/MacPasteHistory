@@ -489,6 +489,20 @@ final class ClipboardHistoryRepository {
         return try fetchSearchCandidates(query: query)
     }
 
+    func fetchSearchCandidatePage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        let query = SearchCandidateSQLBuilder().buildPage(
+            request: request,
+            after: cursor,
+            pageSize: clampedPageSize
+        )
+        return try fetchSearchCandidatePage(query: query, pageSize: clampedPageSize)
+    }
+
     func fetchIndexedSearchCandidates(request: SearchCandidateRequest) throws -> [ClipboardHistoryItem] {
         guard request.parsedQuery.terms.isEmpty == false else {
             return try fetchSearchCandidates(request: request)
@@ -508,9 +522,16 @@ final class ClipboardHistoryRepository {
             after: cursor,
             pageSize: clampedPageSize
         )
+        return try fetchSearchCandidatePage(query: query, pageSize: clampedPageSize)
+    }
+
+    private func fetchSearchCandidatePage(
+        query: SearchCandidateSQL,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
         let fetchedItems = try fetchSearchCandidates(query: query)
-        let pageItems = Array(fetchedItems.prefix(clampedPageSize))
-        guard fetchedItems.count > clampedPageSize,
+        let pageItems = Array(fetchedItems.prefix(pageSize))
+        guard fetchedItems.count > pageSize,
               let lastItem = pageItems.last else {
             return SearchCandidatePage(items: pageItems, nextCursor: nil)
         }

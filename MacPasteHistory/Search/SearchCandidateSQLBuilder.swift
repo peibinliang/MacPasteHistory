@@ -46,6 +46,26 @@ struct SearchCandidateSQLBuilder {
     }
 
     func build(request: SearchCandidateRequest) -> SearchCandidateSQL {
+        build(request: request, after: nil, fetchLimit: request.limit)
+    }
+
+    func buildPage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) -> SearchCandidateSQL {
+        build(
+            request: request,
+            after: cursor,
+            fetchLimit: SearchCandidatePage.clampedPageSize(pageSize) + 1
+        )
+    }
+
+    private func build(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        fetchLimit: Int
+    ) -> SearchCandidateSQL {
         var conditions: [String] = []
         var conditionBindings: [SearchCandidateSQLBinding] = []
 
@@ -57,12 +77,13 @@ struct SearchCandidateSQLBuilder {
         appendSourceCondition(for: request, to: &conditions, bindings: &conditionBindings)
         appendTagConditions(for: request.parsedQuery.tags, to: &conditions, bindings: &conditionBindings)
         appendInvalidTagOnlyFailClosedCondition(for: request.parsedQuery, to: &conditions)
+        appendCursorCondition(cursor, to: &conditions, bindings: &conditionBindings)
 
         var keywordBindings: [SearchCandidateSQLBinding] = []
         let keywordBucketExpression = keywordBucketExpression(for: request.parsedQuery.terms, bindings: &keywordBindings)
         let whereClause = conditions.isEmpty ? "" : "WHERE \(conditions.joined(separator: " AND "))"
         var bindings = keywordBindings + conditionBindings
-        bindings.append(.integer(request.limit))
+        bindings.append(.integer(fetchLimit))
         let selectSQL = ClipboardHistoryRepository.selectHistorySQL.replacingOccurrences(
             of: "\nFROM clipboard_history",
             with: ",\n    \(keywordBucketExpression) AS keyword_bucket\nFROM clipboard_history"
@@ -77,6 +98,18 @@ struct SearchCandidateSQLBuilder {
             """,
             bindings: bindings
         )
+    }
+
+    private func appendCursorCondition(
+        _ cursor: SearchCandidateCursor?,
+        to conditions: inout [String],
+        bindings: inout [SearchCandidateSQLBinding]
+    ) {
+        guard let cursor else { return }
+        conditions.append("(last_captured_at < ? OR (last_captured_at = ? AND id < ?))")
+        bindings.append(.date(cursor.lastCapturedAt))
+        bindings.append(.date(cursor.lastCapturedAt))
+        bindings.append(.integer(Int(cursor.id)))
     }
 
     private func appendStorageContentTypeCondition(
