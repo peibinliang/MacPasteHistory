@@ -41,4 +41,18 @@ final class FTSScaleFixtureTests: XCTestCase {
         XCTAssertTrue(manifest.taggedFavoriteTerminalIDs.contains(888))
         XCTAssertFalse(manifest.taggedFavoriteTerminalIDs.contains(1))
     }
+
+    func testManifest_rankedExpectationsApplyFavoriteContractWithoutCallingSearchRanker() {
+        let manifest = FTSScaleFixtureGenerator().expectedManifest(rowCount: 50_000)
+        let favoriteCommonIDs = manifest.commonMatchIDs
+            .intersection(manifest.taggedFavoriteTerminalIDs)
+            .sorted(by: >)
+        let ordinaryCommonIDs = manifest.commonMatchIDs
+            .subtracting(manifest.taggedFavoriteTerminalIDs)
+            .sorted(by: >)
+
+        XCTAssertEqual(favoriteCommonIDs, [45_238, 30_159, 15_080])
+        XCTAssertEqual(manifest.commonRankedIDs, favoriteCommonIDs + ordinaryCommonIDs)
+        XCTAssertEqual(manifest.selectiveRankedIDs, manifest.selectiveMatchIDs.sorted(by: >))
+    }
 }

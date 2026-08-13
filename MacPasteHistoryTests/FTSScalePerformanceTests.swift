@@ -46,11 +46,11 @@ final class FTSScalePerformanceTests: XCTestCase {
         let commonWarmup = try await provider.indexedCandidates(for: commonRequest)
         XCTAssertEqual(
             ranker.rank(items: selectiveWarmup, terms: ["selectivequartz"]).map(\.item.id),
-            manifest.selectiveMatchIDs.sorted(by: >)
+            manifest.selectiveRankedIDs
         )
         XCTAssertEqual(
             ranker.rank(items: commonWarmup, terms: ["commonneedle"]).map(\.item.id),
-            manifest.commonMatchIDs.sorted(by: >)
+            manifest.commonRankedIDs
         )
         let compatibility = try await provider.compatibilityCandidates(
             for: request(query: "短词甲"),

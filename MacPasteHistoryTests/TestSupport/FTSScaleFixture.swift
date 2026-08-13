@@ -42,7 +42,9 @@ struct FTSScaleExpectedManifest: Equatable {
     let rowCount: Int
     let deletedIDs: Set<Int64>
     let selectiveMatchIDs: Set<Int64>
+    let selectiveRankedIDs: [Int64]
     let commonMatchIDs: Set<Int64>
+    let commonRankedIDs: [Int64]
     let chineseMatchIDs: Set<Int64>
     let mixedScriptMatchIDs: Set<Int64>
     let emojiMatchIDs: Set<Int64>
@@ -110,7 +112,15 @@ struct FTSScaleFixtureGenerator {
             rowCount: rowCount,
             deletedIDs: deletedIDs,
             selectiveMatchIDs: retained(selectiveIDs),
+            selectiveRankedIDs: expectedRankedIDs(
+                matching: retained(selectiveIDs),
+                favorite: retained(filteredIDs)
+            ),
             commonMatchIDs: retained(commonIDs),
+            commonRankedIDs: expectedRankedIDs(
+                matching: retained(commonIDs),
+                favorite: retained(filteredIDs)
+            ),
             chineseMatchIDs: retained(chineseIDs),
             mixedScriptMatchIDs: retained(mixedIDs),
             emojiMatchIDs: retained(emojiIDs),
@@ -119,6 +129,12 @@ struct FTSScaleFixtureGenerator {
             derivedMatchIDs: retained(derivedIDs),
             taggedFavoriteTerminalIDs: retained(filteredIDs)
         )
+    }
+
+    private func expectedRankedIDs(matching: Set<Int64>, favorite: Set<Int64>) -> [Int64] {
+        let favoriteMatches = matching.intersection(favorite).sorted(by: >)
+        let ordinaryMatches = matching.subtracting(favorite).sorted(by: >)
+        return favoriteMatches + ordinaryMatches
     }
 
     func removeIndexedRowForControlledCorruption(id: Int64, database: DatabaseConnection) throws {
