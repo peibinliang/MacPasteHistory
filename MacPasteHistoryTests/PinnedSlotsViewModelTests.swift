@@ -96,6 +96,38 @@ final class PinnedSlotsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.feedback, .assigned(number))
     }
 
+    func testAssignHistoryImage_whenImageExceedsSlotLimit_shouldExposeSpecificFailure() async throws {
+        let stored = try makeStoredHistoryImage()
+        let number = try PinnedSlotNumber(validating: 3)
+        let constrainedStorage = PinnedSlotImageStorage(
+            rootDirectory: slotAssetsURL,
+            sourcePolicy: PinnedSlotImageSourcePolicy(
+                historyImagesDirectory: historyImagesURL,
+                historyThumbnailsDirectory: historyThumbnailsURL
+            ),
+            maxImageSizeInBytesProvider: { 0 }
+        )
+        let constrainedViewModel = PinnedSlotsViewModel(
+            repository: repository,
+            imageAssignmentService: PinnedSlotImageAssignmentService(
+                repository: repository,
+                imageStorage: constrainedStorage
+            ),
+            requestFactory: PinnedSlotPasteRequestFactory(
+                repository: repository,
+                managedAssetsDirectory: slotAssetsURL.appendingPathComponent("assets", isDirectory: true)
+            )
+        )
+
+        await constrainedViewModel.assign(
+            historyItem: historyImageItem(id: 52, image: stored),
+            to: number
+        )
+
+        XCTAssertNotEqual(constrainedViewModel.feedback, .failed(.operationFailed))
+        XCTAssertNil(try repository.fetchSlot(number))
+    }
+
     func testAssignCustomText_whenBlank_shouldRejectWithoutPendingReplacementOrSensitiveFeedback() async throws {
         let number = try PinnedSlotNumber(validating: 4)
 

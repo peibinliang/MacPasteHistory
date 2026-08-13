@@ -47,6 +47,37 @@ final class PinnedSlotRepositoryTests: XCTestCase {
         XCTAssertEqual(reopened?.revision, 1)
     }
 
+    func testAssignedSlots_shouldPersistAfterClosingAndReopeningDatabaseFile() throws {
+        let databaseURL = temporary.url
+        let textNumber = try PinnedSlotNumber(validating: 2)
+        let customNumber = try PinnedSlotNumber(validating: 8)
+        _ = try repository.assign(
+            .text("relaunch history snapshot", sourceHistoryID: 81),
+            to: textNumber,
+            expecting: .empty
+        )
+        _ = try repository.assign(
+            .customText("relaunch custom snapshot"),
+            to: customNumber,
+            expecting: .empty
+        )
+
+        try temporary.connection.close()
+        let reopenedConnection = try DatabaseConnection(databaseURL: databaseURL)
+        defer { try? reopenedConnection.close() }
+        let reopened = try PinnedSlotRepository(database: reopenedConnection).fetchSlots()
+
+        XCTAssertEqual(reopened.map(\.number.rawValue), Array(1...9))
+        XCTAssertEqual(
+            reopened.first { $0.number == textNumber }?.snapshot,
+            .text("relaunch history snapshot", sourceHistoryID: 81)
+        )
+        XCTAssertEqual(
+            reopened.first { $0.number == customNumber }?.snapshot,
+            .customText("relaunch custom snapshot")
+        )
+    }
+
     func testAssignCustomText_shouldTrimOuterWhitespaceAndRejectBlankValue() throws {
         let number = try PinnedSlotNumber(validating: 1)
 

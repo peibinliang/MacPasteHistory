@@ -2,6 +2,19 @@ import XCTest
 @testable import MacPasteHistory
 
 final class LocalizationCoverageTests: XCTestCase {
+    private let pinnedSlotKeys = [
+        "Pinned", "Press 1–9 to reuse", "Pin to Slot", "Slot %lld", "Empty", "Image",
+        "Copy or Paste", "Edit Custom Text", "Clear Slot", "Edit Slot %lld",
+        "Replace Pinned Slot?", "Replace", "The existing slot content will be replaced.",
+        "Pinned slot is unavailable.", "Copy Slot", "Paste Slot", "Pinned slot saved.",
+        "Pinned slot cleared.", "Enter non-empty text within the allowed limit.",
+        "The pinned slot changed. Try again.", "Pinned slot operation failed.",
+        "pinned.accessibility.empty", "pinned.accessibility.text", "pinned.accessibility.image",
+        "pinned.error.image-too-large", "pinned.error.invalid-image", "pinned.error.storage-unavailable",
+        "pinned.shortcut.conflict", "pinned.shortcut.invalid", "pinned.shortcut.unregistered",
+        "Pinned Slot Shortcuts"
+    ]
+
     func testEnhancedFeatureKeys_existInEverySupportedLocalization() throws {
         let requiredKeys = [
             "Automatic", "Recommended Actions", "All Actions", "Search actions", "Copy Result", "Paste Result", "Save as New Record", "Restore Result",
@@ -79,6 +92,68 @@ final class LocalizationCoverageTests: XCTestCase {
             let values = try strings(for: localization)
             XCTAssertTrue(Set(actionKeys + typeKeys).isSubset(of: Set(values.keys)))
         }
+    }
+
+    func testPinnedSlotKeys_existAndAreNonEmptyInEverySupportedLocalization() throws {
+        for localization in ["en", "zh-Hans", "zh-Hant"] {
+            let values = try strings(for: localization)
+
+            XCTAssertTrue(
+                Set(pinnedSlotKeys).isSubset(of: Set(values.keys)),
+                "Missing Pinned Slot key in \(localization)"
+            )
+            XCTAssertFalse(
+                pinnedSlotKeys.contains { values[$0]?.isEmpty ?? true },
+                "Empty Pinned Slot value in \(localization)"
+            )
+        }
+    }
+
+    func testPinnedSlotInterpolations_haveMatchingArgumentSignaturesInEveryLocalization() throws {
+        let interpolatedKeys = [
+            "Slot %lld",
+            "Edit Slot %lld",
+            "pinned.accessibility.empty",
+            "pinned.accessibility.text",
+            "pinned.accessibility.image"
+        ]
+        let english = try strings(for: "en")
+
+        for localization in ["zh-Hans", "zh-Hant"] {
+            let values = try strings(for: localization)
+            for key in interpolatedKeys {
+                XCTAssertEqual(
+                    formatArguments(in: values[key]),
+                    formatArguments(in: english[key]),
+                    "Format arguments for \(key) differ in \(localization)"
+                )
+            }
+        }
+    }
+
+    func testPinnedSlotString_whenSystemLocaleIsUnsupported_shouldFallBackToEnglish() {
+        let suiteName = UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Unable to create isolated defaults")
+        }
+        defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+        defaults.set(AppLanguage.system.rawValue, forKey: LanguageManager.preferredLanguageKey)
+        defaults.set(["fr-FR"], forKey: "AppleLanguages")
+
+        XCTAssertEqual(L10n.string("Pinned", defaults: defaults), "Pinned")
+        XCTAssertEqual(
+            String(format: L10n.string("Slot %lld", defaults: defaults), 6),
+            "Slot 6"
+        )
+    }
+
+    private func formatArguments(in value: String?) -> [String] {
+        guard let value else { return [] }
+        let expression = try? NSRegularExpression(pattern: #"%(?:\d+\$)?(?:@|lld)"#)
+        let range = NSRange(value.startIndex..<value.endIndex, in: value)
+        return expression?.matches(in: value, range: range).compactMap { match in
+            Range(match.range, in: value).map { String(value[$0]) }
+        } ?? []
     }
 
     private func strings(for language: String) throws -> [String: String] {
