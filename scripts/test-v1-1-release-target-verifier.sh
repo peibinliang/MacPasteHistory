@@ -86,6 +86,12 @@ append_stale_verifier_constant() {
     printf '\nEXPECTED_VERSION="1.0.5"\n' >> "$fixture/scripts/verify-sparkle-configuration.sh"
 }
 
+append_stale_scoped_workflow_wording() {
+    local fixture="$1"
+    perl -0pi -e 's/(\| Quit and relaunch \|[^\n]*\| ⬜ Not run \|[^\n]*?)( \|\n)/$1 It is retained as scoped evidence above because no V1.1 release version\/build has been assigned.$2/' \
+        "$fixture/docs/release/manual-qa-record.md"
+}
+
 copy_fixture
 expect_success "current V1.1 target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 replace_current_bundle_version "$FIXTURE" 1.0.5 7
@@ -106,5 +112,8 @@ expect_failure "stale current QA build target is rejected" "$FIXTURE/scripts/ver
 restore_fixture
 append_stale_verifier_constant "$FIXTURE"
 expect_failure "stale current verifier constant is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+restore_fixture
+append_stale_scoped_workflow_wording "$FIXTURE"
+expect_failure "stale scoped workflow wording is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 
 echo "Status: PASS"

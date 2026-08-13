@@ -249,7 +249,7 @@ final release gate.
 |---|---|---|---|---|
 | First launch | Open Release app from Finder or `scripts/preview-release-app.sh` | Menu bar icon appears and app stays running. | ⬜ Not run | TBD |
 | Open history | Click menu bar icon, choose Open History if needed | History window opens and is usable. | ⬜ Not run | TBD |
-| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | The unmodified development build later completed application-menu Quit, confirmed process exit, and reopened the same isolated profile. It is retained as scoped evidence above because no V1.1 release version/build has been assigned. |
+| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | The unmodified development build later completed application-menu Quit, confirmed process exit, and reopened the same isolated profile. It is retained only as scoped reference: the current formal target is `1.1.0 (8)`, but this earlier embedded `1.0.5 (7)` pre-RC source build is not exact `1.1.0 (8)` RC/final evidence. |
 | Restart persistence | Copy sample text/image, quit, relaunch | Existing history remains visible. | ⬜ Not run | Scoped QA Harness observation only: six pre-seeded synthetic rows remained visible, but the required text/image copy-after-launch sequence was not exercised. |
 | Restore text | Click restore on a text item, paste into TextEdit | Pasted text matches source. | ⬜ Not run | TBD |
 | Double-click paste | Open history from a text-field app, double-click a text history item | History window closes, focus returns to the original app, and matching text is pasted; grant Accessibility permission first if prompted. | ⬜ Not run | TBD |

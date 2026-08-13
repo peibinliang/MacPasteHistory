@@ -118,6 +118,9 @@ require_literal "$MANUAL_QA_RECORD" "$EXPECTED_UPGRADE_HEADING" \
 forbid_literal_in_section "$MANUAL_QA_RECORD" "## Build Under Test" "## Environment Coverage" \
     "1.0.5 (7)" \
     "Manual QA Build Under Test retains a stale V1.0.5 target."
+forbid_literal_in_section "$MANUAL_QA_RECORD" "## Release App Workflow" "## " \
+    "no V1.1 release version/build has been assigned" \
+    "Manual QA workflow retains stale unassigned-V1.1 wording."
 
 require_literal "$RELEASE_NOTES" "V1.1 internal RC artifacts append \`-rc.<short-sha>\`" \
     "V1.1 notes do not document commit-scoped RC artifacts."
