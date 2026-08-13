@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEST_ROOT="$(mktemp -d /private/tmp/macpastehistory-release-dmg.XXXXXX)"
+BUILDER="$REPO_ROOT/scripts/build-release-dmg.sh"
+VERIFIER="$REPO_ROOT/scripts/verify-release-dmg.sh"
+EXPECTED_VERSION="1.1.0"
+EXPECTED_BUILD="8"
+EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
+CANDIDATE_NAME="rc.0123456789ab"
+MOUNTED_DEVICES=()
+FAILURES=()
+
+case "$TEST_ROOT" in
+    /private/tmp/macpastehistory-release-dmg.*) ;;
+    *) echo "Unsafe test root: $TEST_ROOT" >&2; exit 1 ;;
+esac
+
+cleanup() {
+    local device
+    for device in "${MOUNTED_DEVICES[@]-}"; do
+        [[ -n "$device" ]] && /usr/bin/hdiutil detach "$device" -force >/dev/null 2>&1 || true
+    done
+    rm -rf "$TEST_ROOT"
+}
+trap cleanup EXIT
+
+add_failure() {
+    FAILURES+=("$1")
+}
+
+expect_success() {
+    local label="$1"
+    shift
+    local output=""
+    if ! output="$("$@" 2>&1)"; then
+        add_failure "$label: command failed: $output"
+    fi
+}
+
+expect_failure() {
+    local label="$1"
+    shift
+    local output=""
+    if output="$("$@" 2>&1)"; then
+        add_failure "$label: command unexpectedly passed: $output"
+    fi
+}
+
+create_fixture_app() {
+    local app_path="$1"
+    local bundle_id="${2:-$EXPECTED_BUNDLE_ID}"
+    local version="${3:-$EXPECTED_VERSION}"
+    local build="${4:-$EXPECTED_BUILD}"
+    local executable_source="${5:-/usr/bin/true}"
+    local entitlements="$TEST_ROOT/entitlements-$RANDOM.plist"
+
+    mkdir -p "$app_path/Contents/MacOS"
+    /usr/bin/plutil -create xml1 "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleExecutable -string 粘易 "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleIdentifier -string "$bundle_id" "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleShortVersionString -string "$version" "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleVersion -string "$build" "$app_path/Contents/Info.plist"
+    cp "$executable_source" "$app_path/Contents/MacOS/粘易"
+    chmod +x "$app_path/Contents/MacOS/粘易"
+    /usr/bin/plutil -create xml1 "$entitlements"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' "$entitlements"
+    /usr/bin/codesign --force --deep --sign - --entitlements "$entitlements" "$app_path" >/dev/null
+    rm -f "$entitlements"
+}
+
+create_dmg_from_directory() {
+    local source_dir="$1"
+    local dmg_path="$2"
+    /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -srcfolder "$source_dir" "$dmg_path"
+    (
+        cd "$(dirname "$dmg_path")"
+        /usr/bin/shasum -a 256 "$(basename "$dmg_path")" >"$(basename "$dmg_path").sha256"
+    )
+}
+
+create_dmg_fixture() {
+    local label="$1"
+    local source_app="$2"
+    local layout="$TEST_ROOT/layout-$label"
+    local dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-$label.dmg"
+    mkdir "$layout"
+    /usr/bin/ditto "$source_app" "$layout/粘易.app"
+    ln -s /Applications "$layout/Applications"
+    create_dmg_from_directory "$layout" "$dmg"
+    printf '%s\n' "$dmg"
+}
+
+app_digest() {
+    "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$1"
+}
+
+verify_candidate() {
+    local dmg="$1"
+    local expected_digest="$2"
+    "$VERIFIER" \
+        --candidate-name "$CANDIDATE_NAME" \
+        --expected-app-digest "$expected_digest" \
+        "$dmg"
+}
+
+assert_builder_output() {
+    local app="$1"
+    local output="$2"
+    local checksum="$output.sha256"
+    [[ -s "$output" ]] || add_failure "one universal app and Applications link: DMG missing"
+    [[ -s "$checksum" ]] || add_failure "one universal app and Applications link: checksum missing"
+    if [[ -s "$checksum" ]]; then
+        local line_count checksum_name
+        line_count="$(awk 'NF {count++} END {print count + 0}' "$checksum")"
+        checksum_name="$(awk 'NF {$1=""; sub(/^[ *]+/, ""); print; exit}' "$checksum")"
+        [[ "$line_count" == "1" && "$checksum_name" == "$(basename "$output")" ]] \
+            || add_failure "one universal app and Applications link: checksum does not name the adjacent DMG exactly"
+    fi
+    expect_success "one universal app and Applications link verifier" verify_candidate "$output" "$(app_digest "$app")"
+}
+
+[[ -x "$BUILDER" ]] || add_failure "builder script does not exist or is not executable"
+[[ -x "$VERIFIER" ]] || add_failure "verifier script does not exist or is not executable"
+
+if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
+    source_app="$TEST_ROOT/source/粘易.app"
+    create_fixture_app "$source_app"
+    candidate_output="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
+    expect_success "one universal app and Applications link" "$BUILDER" --app "$source_app" --output "$candidate_output"
+    assert_builder_output "$source_app" "$candidate_output"
+
+    existing_output="$TEST_ROOT/existing.dmg"
+    printf '%s\n' immutable >"$existing_output"
+    existing_digest="$(/usr/bin/shasum -a 256 "$existing_output")"
+    expect_failure "existing output" "$BUILDER" --app "$source_app" --output "$existing_output"
+    [[ "$(/usr/bin/shasum -a 256 "$existing_output")" == "$existing_digest" ]] \
+        || add_failure "existing output: builder modified the existing target"
+
+    symlink_source="$TEST_ROOT/symlink-source/粘易.app"
+    mkdir -p "$(dirname "$symlink_source")"
+    ln -s "$source_app" "$symlink_source"
+    expect_failure "symlink source app" "$BUILDER" --app "$symlink_source" --output "$TEST_ROOT/symlink-source.dmg"
+
+    multiple_layout="$TEST_ROOT/layout-multiple"
+    mkdir "$multiple_layout"
+    /usr/bin/ditto "$source_app" "$multiple_layout/粘易.app"
+    /usr/bin/ditto "$source_app" "$multiple_layout/Extra.app"
+    multiple_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-multiple.dmg"
+    create_dmg_from_directory "$multiple_layout" "$multiple_dmg"
+    expect_failure "multiple apps" verify_candidate "$multiple_dmg" "$(app_digest "$source_app")"
+
+    unexpected_layout="$TEST_ROOT/layout-unexpected"
+    mkdir "$unexpected_layout"
+    /usr/bin/ditto "$source_app" "$unexpected_layout/粘易.app"
+    printf '%s\n' unexpected >"$unexpected_layout/README.txt"
+    unexpected_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-unexpected.dmg"
+    create_dmg_from_directory "$unexpected_layout" "$unexpected_dmg"
+    expect_failure "unexpected regular file" verify_candidate "$unexpected_dmg" "$(app_digest "$source_app")"
+
+    symlink_layout="$TEST_ROOT/layout-symlink-app"
+    mkdir "$symlink_layout"
+    ln -s "$source_app" "$symlink_layout/粘易.app"
+    symlink_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-symlink.dmg"
+    create_dmg_from_directory "$symlink_layout" "$symlink_dmg"
+    expect_failure "symlink app" verify_candidate "$symlink_dmg" "$(app_digest "$source_app")"
+
+    unsafe_link_layout="$TEST_ROOT/layout-unsafe-link"
+    mkdir "$unsafe_link_layout"
+    /usr/bin/ditto "$source_app" "$unsafe_link_layout/粘易.app"
+    ln -s /tmp "$unsafe_link_layout/Applications"
+    unsafe_link_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-unsafe-link.dmg"
+    create_dmg_from_directory "$unsafe_link_layout" "$unsafe_link_dmg"
+    expect_failure "unsafe Applications symlink" verify_candidate "$unsafe_link_dmg" "$(app_digest "$source_app")"
+
+    mismatch_bundle_app="$TEST_ROOT/mismatch-bundle/粘易.app"
+    create_fixture_app "$mismatch_bundle_app" com.example.Wrong
+    mismatch_bundle_dmg="$(create_dmg_fixture mismatch-bundle "$mismatch_bundle_app")"
+    expect_failure "bundle ID mismatch" verify_candidate "$mismatch_bundle_dmg" "$(app_digest "$mismatch_bundle_app")"
+
+    mismatch_version_app="$TEST_ROOT/mismatch-version/粘易.app"
+    create_fixture_app "$mismatch_version_app" "$EXPECTED_BUNDLE_ID" 1.1.1 9
+    mismatch_version_dmg="$(create_dmg_fixture mismatch-version "$mismatch_version_app")"
+    expect_failure "version or build mismatch" verify_candidate "$mismatch_version_dmg" "$(app_digest "$mismatch_version_app")"
+
+    thin_binary="$TEST_ROOT/thin-executable"
+    /usr/bin/lipo /usr/bin/true -thin x86_64 -output "$thin_binary"
+    nonuniversal_app="$TEST_ROOT/nonuniversal/粘易.app"
+    create_fixture_app "$nonuniversal_app" "$EXPECTED_BUNDLE_ID" "$EXPECTED_VERSION" "$EXPECTED_BUILD" "$thin_binary"
+    nonuniversal_dmg="$(create_dmg_fixture nonuniversal "$nonuniversal_app")"
+    expect_failure "non-universal executable" verify_candidate "$nonuniversal_dmg" "$(app_digest "$nonuniversal_app")"
+
+    wrong_digest="$(printf '%064d' 0)"
+    expect_failure "app tree digest mismatch" verify_candidate "$candidate_output" "$wrong_digest"
+
+    cp "$candidate_output.sha256" "$TEST_ROOT/original-checksum"
+    printf '%064d  %s\n' 0 "$(basename "$candidate_output")" >"$candidate_output.sha256"
+    expect_failure "checksum mismatch" verify_candidate "$candidate_output" "$(app_digest "$source_app")"
+    mv "$TEST_ROOT/original-checksum" "$candidate_output.sha256"
+
+    unsigned_app="$TEST_ROOT/unsigned/粘易.app"
+    /usr/bin/ditto "$source_app" "$unsigned_app"
+    printf '%s\n' tamper >>"$unsigned_app/Contents/MacOS/粘易"
+    unsigned_dmg="$(create_dmg_fixture unsigned "$unsigned_app")"
+    expect_failure "strict code signature" verify_candidate "$unsigned_dmg" "$(app_digest "$unsigned_app")"
+
+    no_sandbox_app="$TEST_ROOT/no-sandbox/粘易.app"
+    create_fixture_app "$no_sandbox_app"
+    /usr/bin/codesign --force --deep --sign - "$no_sandbox_app" >/dev/null
+    no_sandbox_dmg="$(create_dmg_fixture no-sandbox "$no_sandbox_app")"
+    expect_failure "boolean sandbox" verify_candidate "$no_sandbox_dmg" "$(app_digest "$no_sandbox_app")"
+
+    expect_failure "formal mode rejects ad-hoc RC" "$VERIFIER" --formal "$candidate_output"
+
+    stale_partial="$TEST_ROOT/failure-output.dmg"
+    expect_failure "builder rejects version mismatch" "$BUILDER" --app "$mismatch_version_app" --output "$stale_partial"
+    [[ ! -e "$stale_partial" && ! -e "$stale_partial.sha256" ]] \
+        || add_failure "builder failure left a partial DMG or checksum"
+fi
+
+if [[ "${#FAILURES[@]}" -gt 0 ]]; then
+    printf 'Release DMG tooling contract: FAIL (%s case(s))\n' "${#FAILURES[@]}" >&2
+    printf ' - %s\n' "${FAILURES[@]}" >&2
+    exit 1
+fi
+
+echo "Release DMG tooling contract: PASS"
