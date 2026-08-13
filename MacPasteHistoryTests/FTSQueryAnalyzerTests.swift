@@ -79,7 +79,7 @@ final class FTSQueryAnalyzerTests: XCTestCase {
         XCTAssertTrue(analysis.canUseIndexedRecall)
         XCTAssertTrue(analysis.requiresCompatibilityFallback)
         XCTAssertEqual(analysis.normalizedTerms.count, 3)
-        XCTAssertEqual(analysis.indexedTerms.count, 2)
+        XCTAssertEqual(analysis.indexedTerms, ["indexed"])
         XCTAssertEqual(analysis.compatibilityTerms.count, 2)
     }
 }

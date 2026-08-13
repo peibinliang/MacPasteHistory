@@ -40,10 +40,12 @@ struct FTSQueryAnalyzer: Sendable {
             let termReasons = compatibilityReasons(for: trimmed, normalized: normalized)
             reasons.formUnion(termReasons)
             let canFormTrigram = canFormStableTrigram(normalized)
-            if canFormTrigram || normalized.unicodeScalars.contains(where: isCJK) {
+            let isIndexSafe = canFormTrigram
+                && termReasons.contains(.normalizationSensitive) == false
+            if isIndexSafe {
                 indexedTerms.append(normalized)
             }
-            hasStableIndexedTerm = hasStableIndexedTerm || canFormTrigram
+            hasStableIndexedTerm = hasStableIndexedTerm || isIndexSafe
             if termReasons.isEmpty == false {
                 compatibilityTerms.append(normalized)
             }
