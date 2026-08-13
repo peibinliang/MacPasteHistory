@@ -222,9 +222,13 @@ short_sha="$(git rev-parse --short=12 HEAD)"
 candidate_name="rc.$short_sha"
 archive_name="MacPasteHistory-$version-$build_number-$candidate_name.zip"
 checksum_name="$archive_name.sha256"
+dmg_name="MacPasteHistory-$version-$build_number-$candidate_name.dmg"
+dmg_checksum_name="$dmg_name.sha256"
 notes_name="MacPasteHistory-$version-$build_number-$candidate_name-release-notes.md"
 manifest_name="release-candidate-manifest.md"
-for output_name in "$archive_name" "$checksum_name" "$notes_name" "$manifest_name"; do
+for output_name in \
+    "$archive_name" "$checksum_name" "$dmg_name" "$dmg_checksum_name" \
+    "$notes_name" "$manifest_name"; do
     [[ ! -e "$output_dir/$output_name" ]] || {
         echo "Refusing to overwrite existing release candidate artifact: $output_dir/$output_name" >&2
         exit 1
@@ -237,6 +241,8 @@ archive_path="$stage_dir/$archive_name"
 checksum_path="$stage_dir/$checksum_name"
 notes_path="$stage_dir/$notes_name"
 manifest_path="$stage_dir/$manifest_name"
+dmg_path="$stage_dir/$dmg_name"
+dmg_checksum_path="$stage_dir/$dmg_checksum_name"
 
 ditto -c -k --sequesterRsrc --keepParent "$app_path" "$archive_path"
 (
@@ -258,7 +264,14 @@ source_app_checksum="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py"
     echo "Staged candidate archive app digest does not match the source app" >&2
     exit 1
 }
+"$REPO_ROOT/scripts/build-release-dmg.sh" --app "$app_path" --output "$dmg_path" >/dev/null
+"$REPO_ROOT/scripts/verify-release-dmg.sh" \
+    --candidate-name "$candidate_name" \
+    --expected-commit "$commit" \
+    --expected-app-digest "$source_app_checksum" \
+    "$dmg_path" >/dev/null
 archive_checksum="$(shasum -a 256 "$archive_path" | awk '{print $1}')"
+dmg_checksum="$(shasum -a 256 "$dmg_path" | awk '{print $1}')"
 codesign_output="$(codesign -dvvv "$app_path" 2>&1 || true)"
 signature="$(printf '%s\n' "$codesign_output" | awk -F= '/^Signature=/ {print $2; exit}')"
 authority="$(printf '%s\n' "$codesign_output" | awk -F= '/^Authority=/ {print $2; exit}')"
@@ -283,10 +296,14 @@ fi
     printf '| Source app | `%s` |\n' "$app_path"
     printf '| Zip | `%s` |\n' "$archive_name"
     printf '| SHA-256 file | `%s` |\n' "$checksum_name"
+    printf '| DMG | `%s` |\n' "$dmg_name"
+    printf '| DMG SHA-256 file | `%s` |\n' "$dmg_checksum_name"
     printf '| Release notes | `%s` |\n' "$notes_name"
     printf '| App SHA-256 | `%s` |\n' "$app_checksum"
     printf '| Source app SHA-256 | `%s` |\n' "$source_app_checksum"
     printf '| Archive SHA-256 | `%s` |\n' "$archive_checksum"
+    printf '| DMG SHA-256 | `%s` |\n' "$dmg_checksum"
+    printf '| DMG app SHA-256 | `%s` |\n' "$source_app_checksum"
     printf '| Architectures | `%s` |\n' "$architectures"
     printf '| Signature | `%s` |\n' "$signature"
     printf '| Authority | `%s` |\n' "$authority"
@@ -309,15 +326,20 @@ if ! test_hook after-first-publish "$output_dir/$archive_name"; then
     exit 1
 fi
 publish_no_clobber "$checksum_path" "$output_dir/$checksum_name"
+publish_no_clobber "$dmg_path" "$output_dir/$dmg_name"
+publish_no_clobber "$dmg_checksum_path" "$output_dir/$dmg_checksum_name"
 publish_no_clobber "$notes_path" "$output_dir/$notes_name"
 publish_no_clobber "$manifest_path" "$output_dir/$manifest_name"
 published_files=()
 rm -rf "$archive_extract_dir"
-rm -f "$archive_path" "$checksum_path" "$notes_path" "$manifest_path"
+rm -f \
+    "$archive_path" "$checksum_path" "$dmg_path" "$dmg_checksum_path" \
+    "$notes_path" "$manifest_path"
 rmdir "$stage_dir"
 stage_dir=""
 
 echo "Internal V1.1 release candidate artifacts created:"
 echo "  Archive: $output_dir/$archive_name"
+echo "  DMG: $output_dir/$dmg_name"
 echo "  Manifest: $output_dir/$manifest_name"
 echo "  Distribution status: Internal RC only"

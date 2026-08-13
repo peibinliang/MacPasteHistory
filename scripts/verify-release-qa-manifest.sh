@@ -161,9 +161,13 @@ if [[ -n "$candidate_name" ]]; then
         "Source app"
         "Zip"
         "SHA-256 file"
+        "DMG"
+        "DMG SHA-256 file"
         "App SHA-256"
         "Source app SHA-256"
         "Archive SHA-256"
+        "DMG SHA-256"
+        "DMG app SHA-256"
         "Architectures"
         "Signature"
         "Team ID"
@@ -199,12 +203,16 @@ source_app="$(table_value "$manifest_path" "Source app")"
 bundle_identifier="$(table_value "$manifest_path" "Bundle identifier")"
 zip_path="$(table_value "$manifest_path" "Zip")"
 checksum_path="$(table_value "$manifest_path" "SHA-256 file")"
+dmg_path="$(table_value "$manifest_path" "DMG")"
+dmg_checksum_path="$(table_value "$manifest_path" "DMG SHA-256 file")"
 architectures="$(table_value "$manifest_path" "Architectures")"
 version_build="$(table_value "$manifest_path" "Version / build")"
 
 packaged_app_resolved=""
 zip_resolved=""
 checksum_resolved=""
+dmg_resolved=""
+dmg_checksum_resolved=""
 if [[ -n "$packaged_app" ]]; then
     packaged_app_resolved="$(resolve_path "$packaged_app" "$manifest_dir")"
 fi
@@ -218,12 +226,24 @@ fi
 if [[ -n "$checksum_path" ]]; then
     checksum_resolved="$(resolve_path "$checksum_path" "$manifest_dir")"
 fi
+if [[ -n "$dmg_path" ]]; then
+    dmg_resolved="$(resolve_path "$dmg_path" "$manifest_dir")"
+fi
+if [[ -n "$dmg_checksum_path" ]]; then
+    dmg_checksum_resolved="$(resolve_path "$dmg_checksum_path" "$manifest_dir")"
+fi
 
 if [[ -z "$candidate_name" ]]; then
     [[ -n "$packaged_app_resolved" && -d "$packaged_app_resolved" ]] || add_violation "Packaged app does not exist: $packaged_app"
 fi
 [[ -n "$zip_resolved" && -s "$zip_resolved" ]] || add_violation "Zip does not exist or is empty: $zip_path"
 [[ -n "$checksum_resolved" && -s "$checksum_resolved" ]] || add_violation "SHA-256 file does not exist or is empty: $checksum_path"
+if [[ -n "$candidate_name" ]]; then
+    [[ -n "$dmg_resolved" && -s "$dmg_resolved" && ! -L "$dmg_resolved" ]] \
+        || add_violation "DMG does not exist, is empty, or is not physical: $dmg_path"
+    [[ -n "$dmg_checksum_resolved" && -s "$dmg_checksum_resolved" && ! -L "$dmg_checksum_resolved" ]] \
+        || add_violation "DMG SHA-256 file does not exist, is empty, or is not physical: $dmg_checksum_path"
+fi
 
 if [[ -n "$checksum_resolved" && -s "$checksum_resolved" ]]; then
     checksum_dir="$(cd "$(dirname "$checksum_resolved")" && pwd)"
@@ -246,6 +266,8 @@ if [[ -n "$candidate_name" ]]; then
     app_checksum="$(table_value "$manifest_path" "App SHA-256")"
     source_app_checksum="$(table_value "$manifest_path" "Source app SHA-256")"
     archive_checksum="$(table_value "$manifest_path" "Archive SHA-256")"
+    dmg_checksum="$(table_value "$manifest_path" "DMG SHA-256")"
+    dmg_app_checksum="$(table_value "$manifest_path" "DMG app SHA-256")"
     distribution_status="$(table_value "$manifest_path" "Distribution status")"
     manifest_version="${version_build%% *}"
     manifest_build="${version_build#*(}"
@@ -255,8 +277,16 @@ if [[ -n "$candidate_name" ]]; then
     [[ "$app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "App SHA-256 is not a SHA-256 digest."
     [[ "$source_app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Source app SHA-256 is not a SHA-256 digest."
     [[ "$archive_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Archive SHA-256 is not a SHA-256 digest."
+    [[ "$dmg_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "DMG SHA-256 is not a SHA-256 digest."
+    [[ "$dmg_app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "DMG app SHA-256 is not a SHA-256 digest."
     [[ "$(shasum -a 256 "$zip_resolved" | awk '{print $1}')" == "$archive_checksum" ]] \
         || add_violation "Archive SHA-256 does not match the zip."
+    if [[ -s "$dmg_resolved" ]]; then
+        [[ "$(shasum -a 256 "$dmg_resolved" | awk '{print $1}')" == "$dmg_checksum" ]] \
+            || add_violation "DMG SHA-256 does not match the disk image."
+    fi
+    [[ "$dmg_app_checksum" == "$source_app_checksum" ]] \
+        || add_violation "DMG app SHA-256 does not match source app SHA-256."
     candidate_package_verified=0
     if "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
         --candidate-name "$candidate_name" "$zip_resolved" \
@@ -268,6 +298,17 @@ if [[ -n "$candidate_name" ]]; then
     if [[ -d "$source_app_resolved" && ! -L "$source_app_resolved" ]]; then
         [[ "$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$source_app_resolved")" == "$source_app_checksum" ]] \
             || add_violation "Source app SHA-256 does not match the source app tree."
+    fi
+    if [[ -s "$dmg_resolved" && -s "$dmg_checksum_resolved" \
+        && "$dmg_app_checksum" =~ ^[0-9a-f]{64}$ ]]; then
+        if ! "$REPO_ROOT/scripts/verify-release-dmg.sh" \
+            --candidate-name "$candidate_name" \
+            --expected-commit "$manifest_commit" \
+            --expected-app-digest "$dmg_app_checksum" \
+            "$dmg_resolved" \
+            >/tmp/macpastehistory-manifest-candidate-dmg.log 2>&1; then
+            add_violation "Candidate DMG verification failed."
+        fi
     fi
     archive_extract_dir=""
     cleanup_candidate_extract() {
@@ -308,6 +349,8 @@ if [[ -n "$candidate_name" ]]; then
         || add_violation "Candidate manifest has an unexpected bundle identifier."
     [[ "$(basename "$zip_path")" == "MacPasteHistory-$manifest_version-$manifest_build-$candidate_name.zip" ]] \
         || add_violation "Zip name does not match version/build and candidate name."
+    [[ "$(basename "$dmg_path")" == "MacPasteHistory-$manifest_version-$manifest_build-$candidate_name.dmg" ]] \
+        || add_violation "DMG name does not match version/build and candidate name."
 fi
 
 baseline_status="not applicable"
