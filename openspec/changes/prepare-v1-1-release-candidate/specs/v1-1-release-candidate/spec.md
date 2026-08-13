@@ -58,5 +58,7 @@ The system SHALL treat merge, tag, push, artifact upload, GitHub Release publica
 - **THEN** the system SHALL NOT mark the candidate release-ready or perform a publication action
 
 #### Scenario: Final release is authorized after candidate completion
-- **WHEN** every release gate is complete and the user separately authorizes a final release action
-- **THEN** the system SHALL rebuild and reverify final artifacts from the approved clean `main` commit before the separately authorized merge, tag, push, artifact upload, GitHub Release, or public appcast action occurs
+- **WHEN** every release gate is complete and the user separately authorizes merging `release/v1.1` into `main`
+- **THEN** the system SHALL merge `release/v1.1` into `main`
+- **AND** after the merge succeeds, the system SHALL rebuild and reverify final artifacts from the resulting clean `main` commit
+- **AND** the system SHALL require separate user authorization before each tag, push, artifact-upload, GitHub Release, and public-appcast action
