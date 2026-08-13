@@ -99,6 +99,50 @@ run_packager() {
     )
 }
 
+run_packager_with_test_hook() {
+    local hook_name="$1"
+    local app_path="$2"
+    local output_dir="$3"
+
+    (
+        cd "$TEST_REPO"
+        MACPASTE_HISTORY_RC_TEST_MODE=1 \
+            MACPASTE_HISTORY_RC_TEST_HOOK="$hook_name" \
+            "$PACKAGER" \
+                --app "$app_path" \
+                --output-dir "$output_dir" \
+                --release-notes "$RELEASE_NOTES"
+    )
+}
+
+create_candidate_archive() {
+    local app_path="$1"
+    local archive_path="$2"
+    local archive_parent
+
+    archive_parent="$(dirname "$archive_path")"
+    mkdir -p "$archive_parent"
+    /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_path" "$archive_path"
+    (
+        cd "$archive_parent"
+        /usr/bin/shasum -a 256 "$(basename "$archive_path")" >"$(basename "$archive_path").sha256"
+    )
+}
+
+create_fixture_app_without_sandbox() {
+    local app_path="$1"
+
+    mkdir -p "$app_path/Contents/MacOS"
+    /usr/bin/plutil -create xml1 "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleExecutable -string 粘易 "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleIdentifier -string "$EXPECTED_BUNDLE_ID" "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleShortVersionString -string "$EXPECTED_VERSION" "$app_path/Contents/Info.plist"
+    /usr/bin/plutil -insert CFBundleVersion -string "$EXPECTED_BUILD" "$app_path/Contents/Info.plist"
+    cp /usr/bin/true "$app_path/Contents/MacOS/粘易"
+    chmod +x "$app_path/Contents/MacOS/粘易"
+    /usr/bin/codesign --force --deep --sign - "$app_path" >/dev/null
+}
+
 assert_success_artifacts() {
     local output_dir="$1"
     local short_sha="$2"
@@ -279,13 +323,100 @@ PY
         "$PACKAGE_VERIFIER" \
         --candidate-name "rc.$existing_short_sha" \
         "$multiple_apps_archive"
+
+    tampered_dir="$TEST_ROOT/tampered-manifest"
+    tampered_archive="$tampered_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    tampered_extract="$TEST_ROOT/tampered-extract"
+    mkdir "$tampered_dir" "$tampered_extract"
+    /usr/bin/ditto -x -k "$success_output/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip" "$tampered_extract"
+    /usr/libexec/PlistBuddy -c 'Add :FixtureTamperMarker string changed-after-packaging' \
+        "$tampered_extract/粘易.app/Contents/Info.plist"
+    /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$tampered_extract/粘易.app" "$tampered_archive"
+    (
+        cd "$tampered_dir"
+        /usr/bin/shasum -a 256 "$(basename "$tampered_archive")" >"$(basename "$tampered_archive").sha256"
+    )
+    tampered_manifest="$tampered_dir/release-candidate-manifest.md"
+    cp "$success_output/release-candidate-manifest.md" "$tampered_manifest"
+    tampered_archive_digest="$(/usr/bin/shasum -a 256 "$tampered_archive" | awk '{print $1}')"
+    perl -pi -e 's/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$tampered_archive_digest'` |/' \
+        "$tampered_manifest"
+    expect_failure \
+        "manifest rejects a non-executable archived app change" \
+        "$MANIFEST_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
+        "$tampered_manifest"
+
+    broken_signature_app="$TEST_ROOT/fixtures/broken-signature/粘易.app"
+    broken_signature_archive="$TEST_ROOT/broken-signature/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    create_fixture_app "$broken_signature_app"
+    /usr/libexec/PlistBuddy -c 'Add :FixtureTamperMarker string breaks-signature' \
+        "$broken_signature_app/Contents/Info.plist"
+    create_candidate_archive "$broken_signature_app" "$broken_signature_archive"
+    expect_failure \
+        "candidate verifier rejects broken signature" \
+        "$PACKAGE_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        "$broken_signature_archive"
+
+    missing_sandbox_app="$TEST_ROOT/fixtures/missing-sandbox/粘易.app"
+    missing_sandbox_archive="$TEST_ROOT/no-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    create_fixture_app_without_sandbox "$missing_sandbox_app"
+    create_candidate_archive "$missing_sandbox_app" "$missing_sandbox_archive"
+    expect_failure \
+        "candidate verifier rejects missing sandbox entitlement" \
+        "$PACKAGE_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        "$missing_sandbox_archive"
+
+    wrong_version_app="$TEST_ROOT/fixtures/wrong-version/粘易.app"
+    wrong_version_dir="$TEST_ROOT/wrong-version"
+    wrong_version_archive="$wrong_version_dir/MacPasteHistory-1.1.1-9-rc.$existing_short_sha.zip"
+    create_fixture_app "$wrong_version_app" 1.1.1 9
+    create_candidate_archive "$wrong_version_app" "$wrong_version_archive"
+    expect_failure \
+        "candidate package verifier rejects self-consistent wrong version and build" \
+        "$PACKAGE_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        "$wrong_version_archive"
+    wrong_version_manifest="$wrong_version_dir/release-candidate-manifest.md"
+    cp "$success_output/release-candidate-manifest.md" "$wrong_version_manifest"
+    wrong_version_archive_digest="$(/usr/bin/shasum -a 256 "$wrong_version_archive" | awk '{print $1}')"
+    perl -pi -e 's/\| Version \/ build \| `1\.1\.0 \(8\)` \|/| Version \/ build | `1.1.1 (9)` |/; s/MacPasteHistory-1\.1\.0-8-/MacPasteHistory-1.1.1-9-/g; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$wrong_version_archive_digest'` |/' \
+        "$wrong_version_manifest"
+    expect_failure \
+        "candidate manifest verifier rejects self-consistent wrong version and build" \
+        "$MANIFEST_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
+        "$wrong_version_manifest"
+
+    collision_output="$TEST_ROOT/collision-output"
+    mkdir "$collision_output"
+    expect_failure \
+        "publish collision rolls back without overwriting" \
+        run_packager_with_test_hook collision-before-publish "$SOURCE_APP" "$collision_output"
+    collision_archive="$collision_output/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    [[ "$(cat "$collision_archive" 2>/dev/null || true)" == "test collision sentinel" ]] \
+        || add_failure "publish collision: existing archive was not preserved."
+    [[ -z "$(find "$collision_output" -mindepth 1 -maxdepth 1 ! -name "$(basename "$collision_archive")" -print -quit)" ]] \
+        || add_failure "publish collision: partial candidate artifacts were published."
+
+    rollback_output="$TEST_ROOT/rollback-output"
+    mkdir "$rollback_output"
+    expect_failure \
+        "publish failure rolls back every final artifact" \
+        run_packager_with_test_hook fail-after-first-publish "$SOURCE_APP" "$rollback_output"
+    [[ -z "$(find "$rollback_output" -mindepth 1 -maxdepth 1 -print -quit)" ]] \
+        || add_failure "publish failure: partial candidate artifacts remain."
 fi
 
 echo "# V1.1 Release Candidate Packaging Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Contract cases | \`9\` |"
+echo "| Contract cases | \`16\` |"
 echo "| Fixture bundle | \`$EXPECTED_BUNDLE_ID $EXPECTED_VERSION ($EXPECTED_BUILD)\` |"
 echo "| Fixture executable | \`universal\` |"
 echo "| Failures | \`${#failures[@]}\` |"
