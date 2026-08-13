@@ -77,4 +77,3 @@ device identifier. The final zero-residual-mount assertion passes.
 - Developer ID/notarization or a separately approved V1.1-only distribution
   waiver remains a release gate, together with the existing PD-014 through
   PD-018 and manual QA decisions tracked by the release plan.
-

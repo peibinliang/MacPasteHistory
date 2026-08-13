@@ -5,6 +5,26 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest_path=""
 candidate_name=""
 expected_commit=""
+checksum_log=""
+baseline_log=""
+candidate_package_log=""
+candidate_dmg_log=""
+archive_extract_dir=""
+
+cleanup_manifest_temporary_files() {
+    rm -f \
+        "${checksum_log:-}" \
+        "${baseline_log:-}" \
+        "${candidate_package_log:-}" \
+        "${candidate_dmg_log:-}"
+    if [[ -n "$archive_extract_dir" && -d "$archive_extract_dir" ]]; then
+        case "$archive_extract_dir" in
+            "${TMPDIR:-/tmp}"/macpastehistory-candidate-manifest.*) rm -rf "$archive_extract_dir" ;;
+            *) echo "Refusing to remove unexpected candidate manifest extraction directory" >&2 ;;
+        esac
+    fi
+}
+trap cleanup_manifest_temporary_files EXIT
 
 required_fields=(
     "Git commit"
@@ -122,7 +142,6 @@ if [[ -n "$expected_commit" && -z "$candidate_name" ]]; then
 fi
 
 violations=()
-rm -f /tmp/macpastehistory-manifest-checksum.log /tmp/macpastehistory-manifest-baseline.log
 
 if [[ ! -s "$manifest_path" ]]; then
     echo "# Release QA Manifest Verification"
@@ -150,6 +169,11 @@ require_command shasum
 require_command ditto
 require_command python3
 require_command rm
+
+checksum_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-checksum.XXXXXX")"
+baseline_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-baseline.XXXXXX")"
+candidate_package_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-package.XXXXXX")"
+candidate_dmg_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-dmg.XXXXXX")"
 
 manifest_dir="$(cd "$(dirname "$manifest_path")" && pwd)"
 
@@ -248,7 +272,7 @@ fi
 if [[ -n "$checksum_resolved" && -s "$checksum_resolved" ]]; then
     checksum_dir="$(cd "$(dirname "$checksum_resolved")" && pwd)"
     checksum_file="$(basename "$checksum_resolved")"
-    if ! (cd "$checksum_dir" && shasum -a 256 -c "$checksum_file" >/tmp/macpastehistory-manifest-checksum.log 2>&1); then
+    if ! (cd "$checksum_dir" && shasum -a 256 -c "$checksum_file" >"$checksum_log" 2>&1); then
         add_violation "Manifest SHA-256 verification failed."
     fi
 fi
@@ -287,10 +311,26 @@ if [[ -n "$candidate_name" ]]; then
     fi
     [[ "$dmg_app_checksum" == "$source_app_checksum" ]] \
         || add_violation "DMG app SHA-256 does not match source app SHA-256."
+    expected_dmg_checksum_name="$(basename "$dmg_path").sha256"
+    if [[ "$(basename "$dmg_checksum_path")" != "$expected_dmg_checksum_name" \
+        || "$(dirname "$dmg_checksum_resolved")" != "$(dirname "$dmg_resolved")" ]]; then
+        add_violation "DMG SHA-256 file must be the adjacent <DMG basename>.sha256 file."
+    elif [[ -s "$dmg_checksum_resolved" ]]; then
+        dmg_checksum_line_count="$(awk 'NF {count++} END {print count + 0}' "$dmg_checksum_resolved")"
+        dmg_checksum_file_digest="$(awk 'NF {print $1; exit}' "$dmg_checksum_resolved")"
+        dmg_checksum_file_name="$(awk 'NF {$1=""; sub(/^[ *]+/, ""); print; exit}' "$dmg_checksum_resolved")"
+        if [[ "$dmg_checksum_line_count" != "1" \
+            || ! "$dmg_checksum_file_digest" =~ ^[0-9a-f]{64}$ \
+            || "$dmg_checksum_file_name" != "$(basename "$dmg_resolved")" ]]; then
+            add_violation "DMG SHA-256 file must contain one lowercase SHA-256 and the exact DMG basename."
+        elif [[ "$dmg_checksum_file_digest" != "$dmg_checksum" ]]; then
+            add_violation "DMG SHA-256 file digest does not match the manifest digest."
+        fi
+    fi
     candidate_package_verified=0
     if "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
         --candidate-name "$candidate_name" "$zip_resolved" \
-        >/tmp/macpastehistory-manifest-candidate-package.log 2>&1; then
+        >"$candidate_package_log" 2>&1; then
         candidate_package_verified=1
     else
         add_violation "Candidate archive package verification failed."
@@ -306,22 +346,12 @@ if [[ -n "$candidate_name" ]]; then
             --expected-commit "$manifest_commit" \
             --expected-app-digest "$dmg_app_checksum" \
             "$dmg_resolved" \
-            >/tmp/macpastehistory-manifest-candidate-dmg.log 2>&1; then
+            >"$candidate_dmg_log" 2>&1; then
             add_violation "Candidate DMG verification failed."
         fi
     fi
-    archive_extract_dir=""
-    cleanup_candidate_extract() {
-        if [[ -n "$archive_extract_dir" && -d "$archive_extract_dir" ]]; then
-            case "$archive_extract_dir" in
-                "${TMPDIR:-/tmp}"/macpastehistory-candidate-manifest.*) rm -rf "$archive_extract_dir" ;;
-                *) echo "Refusing to remove unexpected candidate manifest extraction directory" >&2 ;;
-            esac
-        fi
-    }
     if [[ "$candidate_package_verified" -eq 1 ]]; then
         archive_extract_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpastehistory-candidate-manifest.XXXXXX")"
-        trap cleanup_candidate_extract EXIT
     fi
     if [[ "$candidate_package_verified" -eq 1 ]] \
         && ditto -x -k "$zip_resolved" "$archive_extract_dir" >/dev/null 2>&1; then
@@ -338,7 +368,7 @@ if [[ -n "$candidate_name" ]]; then
     elif [[ "$candidate_package_verified" -eq 1 ]]; then
         add_violation "Candidate archive could not be extracted for app-tree verification."
     fi
-    cleanup_candidate_extract
+    cleanup_manifest_temporary_files
     archive_extract_dir=""
     [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "8" ]] \
         || add_violation "Candidate manifest must identify as version 1.1.0 build 8."
@@ -360,7 +390,7 @@ if [[ -z "$candidate_name" ]]; then
 
     baseline_status="not checked"
     if [[ -s "$baseline_tmp" ]]; then
-        if scripts/verify-release-qa-baseline.sh "$baseline_tmp" >/tmp/macpastehistory-manifest-baseline.log 2>&1; then
+        if scripts/verify-release-qa-baseline.sh "$baseline_tmp" >"$baseline_log" 2>&1; then
             baseline_status="passed"
         else
             baseline_status="failed"
@@ -398,21 +428,21 @@ for violation in "${violations[@]}"; do
     echo "- $violation"
 done
 
-if [[ -s /tmp/macpastehistory-manifest-checksum.log ]]; then
+if [[ -s "$checksum_log" ]]; then
     echo
     echo "## Checksum Output"
     echo
     echo '```text'
-    cat /tmp/macpastehistory-manifest-checksum.log
+    cat "$checksum_log"
     echo '```'
 fi
 
-if [[ -s /tmp/macpastehistory-manifest-baseline.log ]]; then
+if [[ -s "$baseline_log" ]]; then
     echo
     echo "## Baseline Output"
     echo
     echo '```text'
-    cat /tmp/macpastehistory-manifest-baseline.log
+    cat "$baseline_log"
     echo '```'
 fi
 

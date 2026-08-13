@@ -12,7 +12,7 @@ expected_commit=""
 expected_app_digest=""
 formal=0
 mount_dir=""
-attached_device=""
+attached_devices=()
 attach_plist=""
 entitlements_path=""
 
@@ -39,12 +39,14 @@ require_command() {
 }
 
 cleanup() {
-    if [[ -n "$attached_device" ]]; then
-        /usr/bin/hdiutil detach "$attached_device" >/dev/null 2>&1 \
-            || /usr/bin/hdiutil detach "$attached_device" -force >/dev/null 2>&1 \
-            || echo "Failed to detach verified DMG device: $attached_device" >&2
-        attached_device=""
-    fi
+    local device
+    for device in "${attached_devices[@]-}"; do
+        [[ -n "$device" ]] || continue
+        /usr/bin/hdiutil detach "$device" >/dev/null 2>&1 \
+            || /usr/bin/hdiutil detach "$device" -force >/dev/null 2>&1 \
+            || echo "Failed to detach verified DMG device: $device" >&2
+    done
+    attached_devices=()
     if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
         case "$mount_dir" in
             "${TMPDIR:-/tmp}"/macpastehistory-dmg-mount.*) rmdir "$mount_dir" 2>/dev/null || true ;;
@@ -136,40 +138,68 @@ fi
 
 mount_dir="$(mktemp -d "${TMPDIR:-/tmp}/macpastehistory-dmg-mount.XXXXXX")"
 attach_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-attach.XXXXXX")"
-/usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" -plist "$dmg_path" >"$attach_plist"
-attached_device="$(/usr/bin/python3 - "$attach_plist" "$mount_dir" <<'PY'
+hdiutil_command="/usr/bin/hdiutil"
+if [[ "${MACPASTE_HISTORY_DMG_TEST_MODE:-}" == "1" \
+    && -n "${MACPASTE_HISTORY_HDIUTIL:-}" ]]; then
+    hdiutil_command="$MACPASTE_HISTORY_HDIUTIL"
+fi
+"$hdiutil_command" attach -readonly -nobrowse -mountpoint "$mount_dir" -plist "$dmg_path" >"$attach_plist"
+
+while IFS= read -r device; do
+    [[ -n "$device" ]] && attached_devices+=("$device")
+done < <(/usr/bin/python3 - "$attach_plist" <<'PY'
+import re
+import sys
+
+payload = open(sys.argv[1], "rb").read()
+devices = sorted(set(match.decode("ascii") for match in re.findall(rb"/dev/disk[0-9]+(?:s[0-9]+)*", payload)))
+for device in devices:
+    print(device)
+PY
+)
+[[ "${#attached_devices[@]}" -gt 0 ]] \
+    || fail "hdiutil attach succeeded but returned no safely recoverable device identifiers"
+
+mounted_entity_output="$(/usr/bin/python3 - "$attach_plist" <<'PY'
 import plistlib
+import re
 import sys
 
 with open(sys.argv[1], "rb") as source:
     data = plistlib.load(source)
 entities = data.get("system-entities", [])
-matching = [
-    entity.get("dev-entry", "")
-    for entity in entities
-    if entity.get("mount-point") and entity.get("dev-entry", "").startswith("/dev/")
-]
-if len(matching) != 1 or not matching[0].startswith("/dev/"):
+if not isinstance(entities, list) or not all(isinstance(entity, dict) for entity in entities):
     raise SystemExit(1)
-print(matching[0])
-PY
-)" || fail "Could not parse the exact mounted device from hdiutil plist output"
-mounted_path="$(/usr/bin/python3 - "$attach_plist" <<'PY'
-import plistlib
-import sys
-
-with open(sys.argv[1], "rb") as source:
-    data = plistlib.load(source)
 matching = [
-    entity.get("mount-point", "")
-    for entity in data.get("system-entities", [])
-    if entity.get("mount-point") and entity.get("dev-entry", "").startswith("/dev/")
+    (entity.get("dev-entry", ""), entity.get("mount-point", ""))
+    for entity in entities
+    if entity.get("mount-point")
 ]
 if len(matching) != 1:
     raise SystemExit(1)
-print(matching[0])
+device, mountpoint = matching[0]
+if not isinstance(device, str) or not re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device):
+    raise SystemExit(1)
+if not isinstance(mountpoint, str) or not mountpoint.startswith("/"):
+    raise SystemExit(1)
+print(device)
+print(mountpoint)
 PY
-)" || fail "Could not parse the mounted path from hdiutil plist output"
+)" || fail "Could not parse one valid mounted entity from hdiutil plist output"
+mounted_entity=()
+while IFS= read -r value; do
+    mounted_entity+=("$value")
+done <<<"$mounted_entity_output"
+[[ "${#mounted_entity[@]}" -eq 2 ]] \
+    || fail "Could not parse one valid mounted entity from hdiutil plist output"
+attached_device="${mounted_entity[0]}"
+mounted_path="${mounted_entity[1]}"
+device_is_recoverable=0
+for device in "${attached_devices[@]}"; do
+    [[ "$device" == "$attached_device" ]] && device_is_recoverable=1
+done
+[[ "$device_is_recoverable" -eq 1 ]] \
+    || fail "Mounted device is not present in the recoverable hdiutil device set"
 [[ "$(cd "$mounted_path" && pwd -P)" == "$(cd "$mount_dir" && pwd -P)" ]] \
     || fail "hdiutil mounted the DMG at an unexpected path"
 
@@ -249,7 +279,11 @@ verified_device="$attached_device"
 if ! /usr/bin/hdiutil detach "$attached_device" >/dev/null 2>&1; then
     fail "Failed to detach verified DMG device: $attached_device"
 fi
-attached_device=""
+remaining_devices=()
+for device in "${attached_devices[@]}"; do
+    [[ "$device" != "$attached_device" ]] && remaining_devices+=("$device")
+done
+attached_devices=("${remaining_devices[@]-}")
 
 echo "# Release DMG Verification"
 echo
