@@ -1369,10 +1369,14 @@ final class ClipboardHistoryRepository {
 struct SQLiteDateCodec {
     private let fractionalFormatter: DateFormatter
     private let legacyFormatter: DateFormatter
+    private let fractionalParser: Date.ISO8601FormatStyle
+    private let legacyParser: Date.ISO8601FormatStyle
 
     init() {
         fractionalFormatter = Self.makeFormatter(format: "yyyy-MM-dd HH:mm:ss.SSSSSS")
         legacyFormatter = Self.makeFormatter(format: "yyyy-MM-dd HH:mm:ss")
+        fractionalParser = Self.makeParser(includingFractionalSeconds: true)
+        legacyParser = Self.makeParser(includingFractionalSeconds: false)
     }
 
     func string(from date: Date) -> String {
@@ -1380,7 +1384,8 @@ struct SQLiteDateCodec {
     }
 
     func date(from value: String) -> Date? {
-        fractionalFormatter.date(from: value) ?? legacyFormatter.date(from: value)
+        let utcValue = value + "Z"
+        return (try? fractionalParser.parse(utcValue)) ?? (try? legacyParser.parse(utcValue))
     }
 
     private static func makeFormatter(format: String) -> DateFormatter {
@@ -1389,6 +1394,17 @@ struct SQLiteDateCodec {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = format
         return formatter
+    }
+
+    private static func makeParser(includingFractionalSeconds: Bool) -> Date.ISO8601FormatStyle {
+        Date.ISO8601FormatStyle(
+            dateSeparator: .dash,
+            dateTimeSeparator: .space,
+            timeSeparator: .colon,
+            timeZoneSeparator: .omitted,
+            includingFractionalSeconds: includingFractionalSeconds,
+            timeZone: TimeZone(secondsFromGMT: 0) ?? .gmt
+        )
     }
 }
 
