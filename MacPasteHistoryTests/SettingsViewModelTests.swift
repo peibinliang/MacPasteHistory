@@ -429,6 +429,88 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testApplicationRuleEditor_whenEditedIdentityIsInvalid_shouldKeepEditorAndPersistedRuleUnchanged() throws {
+        let original = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        config.applicationRules = [original]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.beginEditingApplicationRule(original)
+        viewModel.applicationRuleBundleID = "not a bundle identifier"
+        viewModel.applicationRuleDisplayName = "Invalid replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules, [original])
+        XCTAssertEqual(viewModel.applicationRules, [original])
+        XCTAssertEqual(viewModel.editingApplicationRuleID, original.bundleID)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "not a bundle identifier")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "Invalid replacement")
+        XCTAssertEqual(viewModel.applicationRuleAction, .record)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testApplicationRuleEditor_whenEditingTargetBecomesStale_shouldAddCurrentFieldsAsNewRule() throws {
+        let removed = try ApplicationRule(
+            bundleID: "com.example.removed",
+            displayName: "Removed",
+            action: .dontRecord
+        )
+        config.applicationRules = [removed]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.beginEditingApplicationRule(removed)
+        viewModel.removeApplicationRule(removed)
+        viewModel.applicationRuleBundleID = "com.example.replacement"
+        viewModel.applicationRuleDisplayName = "Replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules.map(\.bundleID), ["com.example.replacement"])
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Replacement")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertNil(viewModel.editingApplicationRuleID)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "")
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testApplicationRuleCommands_whenRuleIsStale_shouldNotMutatePersistedRules() throws {
+        let persisted = try ApplicationRule(
+            bundleID: "com.example.persisted",
+            displayName: "Persisted",
+            action: .record
+        )
+        let stale = try ApplicationRule(
+            bundleID: "com.example.stale",
+            displayName: "Stale",
+            action: .dontRecord
+        )
+        config.applicationRules = [persisted]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            stale,
+            bundleID: "com.example.replacement",
+            displayName: "Replacement",
+            action: .dontRecord
+        )
+        viewModel.setApplicationRuleEnabled(stale, isEnabled: false)
+
+        XCTAssertEqual(config.applicationRules, [persisted])
+        XCTAssertEqual(viewModel.applicationRules, [persisted])
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
     func testAddLastExternalApplicationToRules_shouldUsePreviouslyObservedExternalApplicationNotCurrentSelf() {
         let provider = SettingsStubSourceApplicationProvider(
             current: SourceApplication(name: "MacPasteHistory", bundleID: "com.peibin.MacPasteHistory"),

@@ -121,6 +121,76 @@ final class SearchCoordinatorTests: XCTestCase {
         )
     }
 
+    func testProviderCancellation_shouldReturnSafeCancelledErrorAndLogCategory() async {
+        let logger = RecordingSearchErrorLogger()
+        let coordinator = SearchCoordinator(
+            provider: ThrowingSearchCandidateProvider(error: CancellationError()),
+            sleeper: ImmediateSearchErrorSleeper(),
+            errorLogger: logger
+        )
+
+        let response = await coordinator.search(
+            input: "cancelled provider query",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let entries = await logger.entries()
+
+        XCTAssertTrue(response.isCurrent)
+        XCTAssertTrue(response.results.isEmpty)
+        XCTAssertEqual(response.errorDescription, "Search was cancelled.")
+        XCTAssertEqual(entries.map(\.category), [.cancelled])
+        XCTAssertEqual(entries.map(\.candidateCount), [0])
+    }
+
+    func testProviderFailure_whenSearchIsCancelledWhileErrorLoggerSuspends_shouldReturnStaleResponse() async {
+        let logger = BlockingSearchErrorLogger()
+        let coordinator = SearchCoordinator(
+            provider: ThrowingSearchCandidateProvider(error: InjectedSearchFailure(message: "failure")),
+            sleeper: ImmediateSearchErrorSleeper(),
+            errorLogger: logger
+        )
+        let task = Task {
+            await coordinator.search(input: "stale failure", loadedItems: [], filters: SearchUIFilters())
+        }
+        await logger.waitUntilLogging()
+
+        await coordinator.cancelCurrentSearch()
+        await logger.resume()
+        let response = await task.value
+
+        XCTAssertFalse(response.isCurrent)
+        XCTAssertTrue(response.results.isEmpty)
+        XCTAssertNil(response.errorDescription)
+        let entries = await logger.entries()
+        XCTAssertEqual(entries.map(\.category), [.unknown])
+    }
+
+    func testParserFailure_whenSearchIsCancelledWhileErrorLoggerSuspends_shouldReturnStaleResponse() async {
+        let logger = BlockingSearchErrorLogger()
+        let coordinator = SearchCoordinator(
+            provider: CountingSearchCandidateProvider(),
+            parser: ThrowingSearchQueryParser(message: "invalid"),
+            sleeper: ImmediateSearchErrorSleeper(),
+            errorLogger: logger
+        )
+        let task = Task {
+            await coordinator.search(input: "stale parser", loadedItems: [], filters: SearchUIFilters())
+        }
+        await logger.waitUntilLogging()
+
+        await coordinator.cancelCurrentSearch()
+        await logger.resume()
+        let response = await task.value
+
+        XCTAssertFalse(response.isCurrent)
+        XCTAssertTrue(response.results.isEmpty)
+        XCTAssertEqual(response.parsedQuery.rawInput, "")
+        XCTAssertNil(response.errorDescription)
+        let entries = await logger.entries()
+        XCTAssertEqual(entries.map(\.category), [.invalidQuery])
+    }
+
     func testSearchSources_shouldNotPropagateRawErrorsOrLogSensitiveSearchValues() throws {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let repositoryURL = testFileURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -262,12 +332,46 @@ final class SearchCoordinatorTests: XCTestCase {
         XCTAssertEqual(requestCount, 0)
     }
 
+    func testImmediateResults_shouldApplySelectedTimeRangeWhenQueryHasNoExplicitDates() async {
+        let coordinator = SearchCoordinator(provider: CountingSearchCandidateProvider())
+        let recent = item(id: 1, text: "recent", createdAt: Date())
+        let old = item(
+            id: 2,
+            text: "old",
+            createdAt: Calendar.current.date(byAdding: .day, value: -40, to: Date()) ?? .distantPast
+        )
+
+        let response = await coordinator.immediateResults(
+            input: "",
+            loadedItems: [recent, old],
+            filters: SearchUIFilters(selectedTimeRange: .last30Days)
+        )
+
+        XCTAssertEqual(response.results.map(\.item.id), [recent.id])
+    }
+
+    func testImmediateResults_shouldApplyExplicitAfterAndBeforeDatesInsteadOfSelectedTimeRange() async {
+        let coordinator = SearchCoordinator(provider: CountingSearchCandidateProvider())
+        let beforeWindow = item(id: 1, text: "before", createdAt: date("1990-01-01"))
+        let insideWindow = item(id: 2, text: "inside", createdAt: date("2010-01-01"))
+        let afterWindow = item(id: 3, text: "after", createdAt: date("2030-01-01"))
+
+        let response = await coordinator.immediateResults(
+            input: "after:2000-01-01 before:2020-01-01",
+            loadedItems: [beforeWindow, insideWindow, afterWindow],
+            filters: SearchUIFilters(selectedTimeRange: .today)
+        )
+
+        XCTAssertEqual(response.results.map(\.item.id), [insideWindow.id])
+    }
+
     private func item(
         id: Int64,
         text: String,
         sourceApp: String? = nil,
         isFavorite: Bool = false,
-        tags: [HistoryTag] = []
+        tags: [HistoryTag] = [],
+        createdAt: Date = Date()
     ) -> ClipboardHistoryItem {
         ClipboardHistoryItem(
             id: id,
@@ -285,11 +389,15 @@ final class SearchCoordinatorTests: XCTestCase {
             imageFormat: nil,
             isFavorite: isFavorite,
             isSensitive: false,
-            createdAt: Date(),
-            updatedAt: Date(),
+            createdAt: createdAt,
+            updatedAt: createdAt,
             searchableText: text,
             tags: tags
         )
+    }
+
+    private func date(_ value: String) -> Date {
+        ISO8601DateFormatter().date(from: "\(value)T00:00:00Z") ?? .distantPast
     }
 
     private func tag(id: Int64, name: String, normalizedKey: String) -> HistoryTag {
@@ -372,6 +480,31 @@ private actor RecordingSearchErrorLogger: SearchErrorLogging {
 
     func log(category: SearchError, candidateCount: Int) async {
         recordedEntries.append(RecordedSearchError(category: category, candidateCount: candidateCount))
+    }
+
+    func entries() -> [RecordedSearchError] { recordedEntries }
+}
+
+private actor BlockingSearchErrorLogger: SearchErrorLogging {
+    private var recordedEntries: [RecordedSearchError] = []
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func log(category: SearchError, candidateCount: Int) async {
+        recordedEntries.append(RecordedSearchError(category: category, candidateCount: candidateCount))
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func waitUntilLogging() async {
+        while recordedEntries.isEmpty {
+            await Task.yield()
+        }
+    }
+
+    func resume() {
+        continuation?.resume()
+        continuation = nil
     }
 
     func entries() -> [RecordedSearchError] { recordedEntries }

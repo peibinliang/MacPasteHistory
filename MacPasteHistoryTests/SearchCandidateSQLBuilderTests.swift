@@ -78,6 +78,48 @@ final class SearchCandidateSQLBuilderTests: XCTestCase {
         XCTAssertEqual(query.bindings, [.integer(50)])
     }
 
+    func testBuildPage_withCursor_shouldUseCompositeKeysetAndClampFetchLimit() {
+        let cursorDate = Date(timeIntervalSince1970: 1_740_000_000)
+        let cursor = SearchCandidateCursor(lastCapturedAt: cursorDate, id: 42)
+
+        let query = SearchCandidateSQLBuilder().buildPage(
+            request: request(input: ""),
+            after: cursor,
+            pageSize: Int.max
+        )
+
+        XCTAssertTrue(query.sql.contains("last_captured_at < ? OR (last_captured_at = ? AND id < ?)"))
+        XCTAssertEqual(
+            query.bindings,
+            [.date(cursorDate), .date(cursorDate), .integer(42), .integer(SearchCandidatePage.maximumPageSize + 1)]
+        )
+    }
+
+    func testBuild_shouldBindStartDateForEachNonAllTimeRange() throws {
+        let referenceDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let calendar = Calendar.current
+        let cases: [(HistoryQuery.TimeRange, Date?)] = [
+            (.today, calendar.startOfDay(for: referenceDate)),
+            (.last7Days, calendar.date(byAdding: .day, value: -7, to: referenceDate)),
+            (.last30Days, calendar.date(byAdding: .day, value: -30, to: referenceDate))
+        ]
+
+        for (timeRange, expectedStartDate) in cases {
+            let query = SearchCandidateSQLBuilder(now: { referenceDate }).build(
+                request: request(input: "", now: referenceDate, timeRange: timeRange)
+            )
+
+            XCTAssertTrue(query.sql.contains("julianday(last_captured_at) >= julianday(?)"))
+            XCTAssertEqual(query.bindings, [.date(try XCTUnwrap(expectedStartDate)), .integer(50)])
+        }
+
+        let allTimeQuery = SearchCandidateSQLBuilder(now: { referenceDate }).build(
+            request: request(input: "", now: referenceDate, timeRange: .all)
+        )
+        XCTAssertFalse(allTimeQuery.sql.contains("julianday(last_captured_at) >= julianday(?)"))
+        XCTAssertEqual(allTimeQuery.bindings, [.integer(50)])
+    }
+
     private func request(
         input: String,
         now: Date = Date(timeIntervalSince1970: 1_750_000_000),
