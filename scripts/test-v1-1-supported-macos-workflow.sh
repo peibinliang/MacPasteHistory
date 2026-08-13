@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORKFLOW="$REPO_ROOT/.github/workflows/v1-1-supported-macos.yml"
+
+fail() {
+    echo "FAIL: $1" >&2
+    exit 1
+}
+
+require_pattern() {
+    local description="$1"
+    local pattern="$2"
+
+    if ! grep -Eq "$pattern" "$WORKFLOW"; then
+        fail "$description"
+    fi
+}
+
+reject_pattern() {
+    local description="$1"
+    local pattern="$2"
+
+    if grep -Eiq "$pattern" "$WORKFLOW"; then
+        fail "$description"
+    fi
+}
+
+[[ -f "$WORKFLOW" ]] || fail "missing workflow: .github/workflows/v1-1-supported-macos.yml"
+
+require_pattern "workflow must declare an on block" '^on:[[:space:]]*$'
+require_pattern "workflow must support workflow_dispatch" \
+    '^[[:space:]]{2}workflow_dispatch:[[:space:]]*(\{\})?[[:space:]]*$'
+if ! awk '
+    /^on:[[:space:]]*$/ { in_on = 1; next }
+    in_on && /^[^[:space:]#]/ { exit }
+    in_on && /^  [[:alnum:]_-]+:/ {
+        trigger = $1
+        sub(/:.*/, "", trigger)
+        if (trigger != "workflow_dispatch") {
+            exit 1
+        }
+    }
+' "$WORKFLOW"; then
+    fail "workflow_dispatch must be the only trigger"
+fi
+
+require_pattern "matrix must contain exactly macos-14 and macos-15" \
+    '^[[:space:]]+os:[[:space:]]*\[[[:space:]]*macos-14[[:space:]]*,[[:space:]]*macos-15[[:space:]]*\][[:space:]]*$'
+reject_pattern "matrix must not add another macOS runner" \
+    'macos-(10|11|12|13|16|[2-9][0-9])'
+require_pattern "job must run on the matrix OS" 'runs-on:[[:space:]]*\$\{\{[[:space:]]*matrix\.os[[:space:]]*\}\}'
+
+require_pattern "checkout must be pinned to actions/checkout@v4" 'uses:[[:space:]]*actions/checkout@v4([[:space:]]|$)'
+if grep -E 'uses:[[:space:]]*actions/checkout@' "$WORKFLOW" \
+    | grep -Ev 'uses:[[:space:]]*actions/checkout@v4([[:space:]]|$)' >/dev/null
+then
+    fail "every checkout step must be pinned to actions/checkout@v4"
+fi
+require_pattern "environment summary must record sw_vers" '(^|[[:space:]/])sw_vers([[:space:]>]|$)'
+require_pattern "environment summary must record xcodebuild version" 'xcodebuild[[:space:]]+(-version|--version)'
+require_pattern "file-reference validation must avoid regeneration" \
+    'scripts/validate-xcode-file-references\.sh[[:space:]]+--skip-generate'
+
+require_pattern "workflow must run the complete XCTest suite" 'xcodebuild([^#]*[[:space:]])test([[:space:]\\]|$)'
+reject_pattern "workflow must not narrow the XCTest suite" '-only-testing:|-skip-testing:'
+require_pattern "workflow must perform a Debug build" \
+    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Debug([^#]*[[:space:]])build([[:space:]\\]|$)'
+require_pattern "workflow must perform a Release build" \
+    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Release([^#]*[[:space:]])build([[:space:]\\]|$)'
+
+for change in \
+    add-v1-1-pinned-slots \
+    add-v1-1-tags-and-smart-collections \
+    add-v1-1-application-rules \
+    add-v1-1-fts5-search-v2
+do
+    require_pattern "workflow must strictly validate $change" \
+        "openspec[[:space:]]+validate[[:space:]]+$change[[:space:]]+--strict"
+done
+
+require_pattern "workflow must upload evidence with upload-artifact@v4" \
+    'uses:[[:space:]]*actions/upload-artifact@v4([[:space:]]|$)'
+require_pattern "evidence upload must run even after a failure" \
+    'if:[[:space:]]*\$\{\{[[:space:]]*always\(\)[[:space:]]*\}\}'
+require_pattern "uploaded evidence must include xcresult bundles" '\.xcresult'
+require_pattern "uploaded evidence must include logs" '\.log'
+require_pattern "uploaded evidence must include an environment summary" \
+    '(environment|environment-summary|environment_summary|environment\.txt)'
+
+reject_pattern "workflow must not access repository secrets" '\$\{\{[[:space:]]*secrets\.'
+reject_pattern "workflow must not sign or notarize artifacts" \
+    '(^|[^[:alnum:]_])(codesign|notarytool|altool)([^[:alnum:]_]|$)|DEVELOPMENT_TEAM|CODE_SIGN_IDENTITY'
+reject_pattern "workflow must not publish a release" \
+    'gh[[:space:]]+(release|api[^#]*/releases)|actions/create-release|upload-release-asset|softprops/action-gh-release|ncipollo/release-action|create-pull-request|git[[:space:]]+tag'
+reject_pattern "workflow must not push repository changes" \
+    'git[[:space:]]+push|ad-m/github-push-action|stefanzweifel/git-auto-commit-action'
+
+echo "PASS: V1.1 supported-macOS workflow contract is satisfied."
