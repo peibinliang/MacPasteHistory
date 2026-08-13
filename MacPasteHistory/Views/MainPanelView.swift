@@ -754,6 +754,12 @@ struct MainPanelView: View {
             return
         case .failed(.invalidCustomText):
             toastMessage = L10n.string("Enter non-empty text within the allowed limit.")
+        case .failed(.imageTooLarge):
+            toastMessage = L10n.string("pinned.error.image-too-large")
+        case .failed(.invalidImage):
+            toastMessage = L10n.string("pinned.error.invalid-image")
+        case .failed(.storageUnavailable):
+            toastMessage = L10n.string("pinned.error.storage-unavailable")
         case .failed(.staleReplacement):
             toastMessage = L10n.string("The pinned slot changed. Try again.")
         case .failed:

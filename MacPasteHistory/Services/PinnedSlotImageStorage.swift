@@ -34,8 +34,10 @@ struct PinnedSlotImageStorageUsage: Equatable {
 
 enum PinnedSlotImageStorageError: Error, Equatable {
     case invalidSource
+    case invalidImage
     case invalidManagedPath
     case imageTooLarge
+    case storageUnavailable
     case rollbackFailed
 }
 
@@ -61,17 +63,23 @@ final class PinnedSlotImageStorage: @unchecked Sendable {
     }
 
     func prepareDirectories() throws {
-        try validateRootBoundaryIfPresent()
-        for directory in [rootDirectory, stagingDirectory, assetsDirectory, trashDirectory] {
-            try fileManager.createDirectory(
-                at: directory,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: NSNumber(value: 0o700)]
-            )
-            try fileManager.setAttributes(
-                [.posixPermissions: NSNumber(value: 0o700)],
-                ofItemAtPath: directory.path
-            )
+        do {
+            try validateRootBoundaryIfPresent()
+            for directory in [rootDirectory, stagingDirectory, assetsDirectory, trashDirectory] {
+                try fileManager.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: NSNumber(value: 0o700)]
+                )
+                try fileManager.setAttributes(
+                    [.posixPermissions: NSNumber(value: 0o700)],
+                    ofItemAtPath: directory.path
+                )
+            }
+        } catch let error as PinnedSlotImageStorageError {
+            throw error
+        } catch {
+            throw PinnedSlotImageStorageError.storageUnavailable
         }
     }
 
@@ -84,18 +92,26 @@ final class PinnedSlotImageStorage: @unchecked Sendable {
               isRegularFile(source.thumbnailURL, within: sourcePolicy.historyThumbnailsDirectory),
               source.fileSize >= 0,
               maximumSize >= 0,
-              source.fileSize <= maximumSize,
               source.width > 0,
-              source.height > 0,
-              let originalData = try? Data(contentsOf: source.fileURL),
-              originalData.count == source.fileSize,
-              NSImage(data: originalData) != nil,
-              let thumbnailData = try? Data(contentsOf: source.thumbnailURL),
-              NSImage(data: thumbnailData) != nil else {
-            if maximumSize >= 0, source.fileSize > maximumSize {
-                throw PinnedSlotImageStorageError.imageTooLarge
-            }
+              source.height > 0 else {
             throw PinnedSlotImageStorageError.invalidSource
+        }
+        guard source.fileSize <= maximumSize else {
+            throw PinnedSlotImageStorageError.imageTooLarge
+        }
+
+        let originalData: Data
+        let thumbnailData: Data
+        do {
+            originalData = try Data(contentsOf: source.fileURL)
+            thumbnailData = try Data(contentsOf: source.thumbnailURL)
+        } catch {
+            throw PinnedSlotImageStorageError.storageUnavailable
+        }
+        guard originalData.count == source.fileSize,
+              NSImage(data: originalData) != nil,
+              NSImage(data: thumbnailData) != nil else {
+            throw PinnedSlotImageStorageError.invalidImage
         }
 
         try afterSourceValidation()
@@ -129,7 +145,7 @@ final class PinnedSlotImageStorage: @unchecked Sendable {
             )
         } catch {
             try? removeManagedDirectory(directory, within: stagingDirectory)
-            throw error
+            throw PinnedSlotImageStorageError.storageUnavailable
         }
     }
 
@@ -150,9 +166,12 @@ final class PinnedSlotImageStorage: @unchecked Sendable {
                 format: staged.format,
                 sourceHistoryID: staged.sourceHistoryID
             )
-        } catch {
+        } catch let error as PinnedSlotImageStorageError {
             try? removeManagedDirectory(staged.directoryURL, within: stagingDirectory)
             throw error
+        } catch {
+            try? removeManagedDirectory(staged.directoryURL, within: stagingDirectory)
+            throw PinnedSlotImageStorageError.storageUnavailable
         }
     }
 

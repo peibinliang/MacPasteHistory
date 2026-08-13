@@ -367,6 +367,12 @@
 "Enter non-empty text within the allowed limit." = "请输入不为空且未超出长度限制的文本。";
 "The pinned slot changed. Try again." = "固定槽位已发生变化，请重试。";
 "Pinned slot operation failed." = "固定槽位操作失败。";
+"pinned.accessibility.empty" = "槽位 %lld，空";
+"pinned.accessibility.text" = "槽位 %lld，文本，%@";
+"pinned.accessibility.image" = "槽位 %lld，图片";
+"pinned.error.image-too-large" = "图片过大，无法固定到槽位。";
+"pinned.error.invalid-image" = "图片无效或不可用，无法固定到槽位。";
+"pinned.error.storage-unavailable" = "固定槽位存储不可用，请重试。";
 "pinned.shortcut.conflict" = "此快捷键与系统或其他应用快捷键冲突，请为该槽位选择其他快捷键。";
 "pinned.shortcut.invalid" = "请选择至少含一个修饰键且未被保留的快捷键。";
 "pinned.shortcut.unregistered" = "此槽位快捷键尚未注册。";

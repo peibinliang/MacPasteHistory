@@ -367,6 +367,12 @@
 "Enter non-empty text within the allowed limit." = "Enter non-empty text within the allowed limit.";
 "The pinned slot changed. Try again." = "The pinned slot changed. Try again.";
 "Pinned slot operation failed." = "Pinned slot operation failed.";
+"pinned.accessibility.empty" = "Slot %lld, Empty";
+"pinned.accessibility.text" = "Slot %lld, Text, %@";
+"pinned.accessibility.image" = "Slot %lld, Image";
+"pinned.error.image-too-large" = "This image is too large to pin.";
+"pinned.error.invalid-image" = "This image cannot be pinned because it is invalid or unavailable.";
+"pinned.error.storage-unavailable" = "Pinned slot storage is unavailable. Try again.";
 "pinned.shortcut.conflict" = "This shortcut conflicts with another system or app shortcut. Choose a different shortcut for this slot.";
 "pinned.shortcut.invalid" = "Choose a shortcut with at least one modifier and a non-reserved key.";
 "pinned.shortcut.unregistered" = "This slot shortcut is not registered.";

@@ -11,6 +11,9 @@ enum PinnedSlotsFeedback: Equatable {
 enum PinnedSlotsFailure: Equatable {
     case invalidCustomText
     case invalidHistoryItem
+    case imageTooLarge
+    case invalidImage
+    case storageUnavailable
     case staleReplacement(PinnedSlotNumber)
     case operationFailed
 }
@@ -169,7 +172,21 @@ final class PinnedSlotsViewModel: ObservableObject {
         } catch PinnedSlotRepositoryError.staleExpectedState {
             feedback = .failed(.staleReplacement(number))
         } catch {
-            feedback = .failed(.operationFailed)
+            feedback = .failed(failure(for: error))
+        }
+    }
+
+    private func failure(for error: Error) -> PinnedSlotsFailure {
+        guard let storageError = error as? PinnedSlotImageStorageError else {
+            return .operationFailed
+        }
+        switch storageError {
+        case .imageTooLarge:
+            return .imageTooLarge
+        case .invalidSource, .invalidImage:
+            return .invalidImage
+        case .invalidManagedPath, .rollbackFailed, .storageUnavailable:
+            return .storageUnavailable
         }
     }
 
