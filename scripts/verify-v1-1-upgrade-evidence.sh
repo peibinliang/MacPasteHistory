@@ -152,11 +152,21 @@ fi
 
 run_id="$(plist_raw "$supported" evidenceRunID || true)"
 [[ -n "$run_id" ]] || { echo "Evidence run ID is missing." >&2; exit 1; }
+for summary in "$supported" "$unavailable" "$rollback" "$reopen"; do
+    require_value "$summary" candidateCommit "$expected_commit" "Attachment candidate commit mismatch"
+    require_value "$summary" evidenceRunID "$run_id" "Attachment run ID mismatch"
+    require_value "$summary" sourceTag "$EXPECTED_SOURCE_TAG" "Attachment source tag mismatch"
+    require_value "$summary" sourceCommit "$EXPECTED_SOURCE_COMMIT" "Attachment source commit mismatch"
+    require_value "$summary" sourceContractSHA256 "$EXPECTED_BASELINE_SHA" "Attachment source contract mismatch"
+done
 source_tree="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceTree"])' "$producer_marker" 2>/dev/null || true)"
 if [[ "$test_mode" == "1" ]]; then
     [[ "$source_tree" == test-fixture ]] || { echo "Test fixture source tree mismatch." >&2; exit 1; }
 else
-    [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]] || { echo "Candidate source tree is missing." >&2; exit 1; }
+    expected_tree="$(/usr/bin/git -C "$REPO_ROOT" rev-parse "$expected_commit^{tree}" 2>/dev/null || true)"
+    [[ "$expected_tree" =~ ^[0-9a-f]{40}$ && "$source_tree" == "$expected_tree" ]] || {
+        echo "Candidate commit object or exact source tree is missing/mismatched." >&2; exit 1;
+    }
 fi
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" --verify \
     "$evidence_dir" "$expected_commit" "$run_id" "$source_tree" "$producer_marker"

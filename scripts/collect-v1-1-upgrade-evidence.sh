@@ -26,9 +26,14 @@ done
 [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$xcresult" == /* ]] || usage
 [[ "$output_dir" == /* && ! -e "$output_dir" ]] || usage
+output_parent="$(dirname "$output_dir")"
+[[ -d "$output_parent" && ! -L "$output_parent" ]] || usage
+output_parent="$(cd "$output_parent" && pwd -P)"
+[[ "$output_dir" == "$output_parent/$(basename "$output_dir")" ]] || usage
 
 XCRUN=/usr/bin/xcrun
 source_tree=""
+result_owned=0
 verify_candidate_source() {
     [[ "$test_mode" == "1" ]] && return 0
     [[ "$(/usr/bin/git -C "$REPO_ROOT" rev-parse HEAD)" == "$candidate_commit" \
@@ -64,6 +69,7 @@ else
     }
     verify_candidate_source
     run_id="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    result_owned=1
     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
         /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
         -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' \
@@ -75,7 +81,19 @@ else
 fi
 
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
-cleanup() { rm -rf "$work"; }
+stage="$(mktemp -d "$output_parent/.macpastehistory-v11-evidence.XXXXXX")"
+stage_owned=1
+published_owned=0
+published_identity=""
+cleanup() {
+    rm -rf "$work"
+    if [[ "$stage_owned" == 1 && -d "$stage" && ! -L "$stage" ]]; then rm -rf "$stage"; fi
+    if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
+        && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]]; then
+        rm -rf "$output_dir"
+    fi
+    if [[ "$result_owned" == 1 && -d "$xcresult" && ! -L "$xcresult" ]]; then rm -rf "$xcresult"; fi
+}
 trap cleanup EXIT
 "$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json"
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json"
@@ -132,25 +150,33 @@ if /usr/bin/grep -REin 'TBD|TODO|PLACEHOLDER|clipboard[_ -]?payload|clipboard[_ 
     echo "Machine test evidence contains placeholder or payload-shaped fields." >&2; exit 1
 fi
 
-mkdir "$output_dir"
-/usr/bin/ditto "$xcresult" "$output_dir/focused-upgrade-tests.xcresult"
-printf '%s  v1.0.5-v4-baseline\n' "$baseline" >"$output_dir/baseline.sha256"
-/usr/bin/plutil -create xml1 "$output_dir/upgrade-evidence.plist"
-meta="$output_dir/upgrade-evidence.plist"
+/usr/bin/ditto "$xcresult" "$stage/focused-upgrade-tests.xcresult"
+printf '%s  v1.0.5-v4-baseline\n' "$baseline" >"$stage/baseline.sha256"
+/usr/bin/plutil -create xml1 "$stage/upgrade-evidence.plist"
+meta="$stage/upgrade-evidence.plist"
 for entry in 'sourceVersion:string:1.0.5' 'sourceBuild:string:7' 'sourceTag:string:v1.0.5' "sourceCommit:string:$EXPECTED_SOURCE_COMMIT" 'candidateVersion:string:1.1.0' 'candidateBuild:string:8' "candidateCommit:string:$candidate_commit" "baselineSHA256Before:string:$baseline" "baselineSHA256After:string:$baseline" 'focusedXCResult:string:focused-upgrade-tests.xcresult' 'evidenceScope:string:Database migration, preferences, and local credential presence only' 'guiOrSparkleClaim:string:Not claimed by database tests'; do
     key="${entry%%:*}"; remainder="${entry#*:}"; type="${remainder%%:*}"; value="${remainder#*:}"
     /usr/bin/plutil -insert "$key" "-$type" "$value" "$meta"
 done
 
-/bin/cp "$test_evidence_dir/supported.plist" "$output_dir/supported-capability-summary.plist"
-/bin/cp "$test_evidence_dir/unavailable.plist" "$output_dir/unavailable-capability-summary.plist"
-/bin/cp "$test_evidence_dir/rollback.plist" "$output_dir/rollback-retry-summary.plist"
-/bin/cp "$test_evidence_dir/reopen.plist" "$output_dir/reopen-summary.plist"
-/usr/bin/plutil -create xml1 "$output_dir/database-health.plist"
-/usr/bin/plutil -insert integrityCheck -string "$(plist_raw "$test_evidence_dir/supported.plist" integrityCheck)" "$output_dir/database-health.plist"
-/usr/bin/plutil -insert foreignKeyViolationCount -integer "$(plist_raw "$test_evidence_dir/supported.plist" foreignKeyViolationCount)" "$output_dir/database-health.plist"
-if [[ "$test_mode" == "1" ]]; then : >"$output_dir/.upgrade-evidence-test-fixture"; fi
+/bin/cp "$test_evidence_dir/supported.plist" "$stage/supported-capability-summary.plist"
+/bin/cp "$test_evidence_dir/unavailable.plist" "$stage/unavailable-capability-summary.plist"
+/bin/cp "$test_evidence_dir/rollback.plist" "$stage/rollback-retry-summary.plist"
+/bin/cp "$test_evidence_dir/reopen.plist" "$stage/reopen-summary.plist"
+/usr/bin/plutil -create xml1 "$stage/database-health.plist"
+/usr/bin/plutil -insert integrityCheck -string "$(plist_raw "$test_evidence_dir/supported.plist" integrityCheck)" "$stage/database-health.plist"
+/usr/bin/plutil -insert foreignKeyViolationCount -integer "$(plist_raw "$test_evidence_dir/supported.plist" foreignKeyViolationCount)" "$stage/database-health.plist"
+if [[ "$test_mode" == "1" ]]; then : >"$stage/.upgrade-evidence-test-fixture"; fi
 verify_candidate_source
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-    "$output_dir" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" "$output_dir/.upgrade-evidence-produced"
+    "$stage" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" "$stage/.upgrade-evidence-produced"
+verify_candidate_source
+[[ ! -e "$output_dir" ]] || { echo "Evidence output appeared during collection." >&2; exit 1; }
+/bin/mv -n "$stage" "$output_dir"
+[[ -d "$output_dir" && ! -e "$stage" ]] || { echo "Atomic evidence publication failed." >&2; exit 1; }
+stage_owned=0
+published_owned=1
+published_identity="$(/usr/bin/stat -f '%d:%i' "$output_dir")"
+verify_candidate_source
+published_owned=0
 echo "PASS: collected machine-bound V1.1 upgrade evidence"

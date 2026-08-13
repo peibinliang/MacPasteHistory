@@ -115,6 +115,12 @@ create_fixture() {
     for file in supported-capability-summary unavailable-capability-summary rollback-retry-summary reopen-summary database-health; do
         /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$FIXTURE/$file.plist"
     done
+    for file in supported-capability-summary unavailable-capability-summary rollback-retry-summary reopen-summary; do
+        /usr/bin/plutil -insert candidateCommit -string "$EXPECTED_COMMIT" "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert sourceTag -string v1.0.5 "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert sourceContractSHA256 -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
+    done
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
         "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
 }
@@ -162,7 +168,7 @@ else
     fi
 
     create_fixture
-    /usr/bin/plutil -insert candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
+    /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
         "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
         "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
