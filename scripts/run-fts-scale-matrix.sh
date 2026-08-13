@@ -28,6 +28,7 @@ for tier in "${TIERS[@]}"; do
         -destination "$DESTINATION" \
         -only-testing:MacPasteHistoryTests/FTSScaleFixtureTests \
         -only-testing:MacPasteHistoryTests/FTSScalePerformanceTests \
+        ENABLE_TESTABILITY=YES \
         test
     launchctl unsetenv MACPASTE_FTS_SCALE_TIER
     launchctl unsetenv MACPASTE_FTS_SAMPLE_COUNT
