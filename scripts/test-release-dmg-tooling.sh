@@ -298,6 +298,22 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
     fi
 fi
 
+remaining_mounts="$(/usr/bin/hdiutil info -plist | /usr/bin/python3 -c '
+import plistlib
+import sys
+root = sys.argv[1]
+data = plistlib.loads(sys.stdin.buffer.read())
+print(sum(
+    1
+    for image in data.get("images", [])
+    if image.get("image-path", "").startswith(root + "/")
+    for entity in image.get("system-entities", [])
+    if entity.get("mount-point")
+))
+' "$TEST_ROOT")"
+[[ "$remaining_mounts" == "0" ]] \
+    || add_failure "mount cleanup: $remaining_mounts Task 4 DMG mount(s) remain attached"
+
 if [[ "${#FAILURES[@]}" -gt 0 ]]; then
     printf 'Release DMG tooling contract: FAIL (%s case(s))\n' "${#FAILURES[@]}" >&2
     printf ' - %s\n' "${FAILURES[@]}" >&2

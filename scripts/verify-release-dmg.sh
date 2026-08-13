@@ -139,23 +139,39 @@ attach_plist="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-dmg-attach.XXXXXX")"
 /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" -plist "$dmg_path" >"$attach_plist"
 attached_device="$(/usr/bin/python3 - "$attach_plist" "$mount_dir" <<'PY'
 import plistlib
-import os
 import sys
 
 with open(sys.argv[1], "rb") as source:
     data = plistlib.load(source)
-mountpoint = os.path.realpath(sys.argv[2])
 entities = data.get("system-entities", [])
 matching = [
     entity.get("dev-entry", "")
     for entity in entities
-    if entity.get("mount-point") and os.path.realpath(entity["mount-point"]) == mountpoint
+    if entity.get("mount-point") and entity.get("dev-entry", "").startswith("/dev/")
 ]
 if len(matching) != 1 or not matching[0].startswith("/dev/"):
     raise SystemExit(1)
 print(matching[0])
 PY
 )" || fail "Could not parse the exact mounted device from hdiutil plist output"
+mounted_path="$(/usr/bin/python3 - "$attach_plist" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+matching = [
+    entity.get("mount-point", "")
+    for entity in data.get("system-entities", [])
+    if entity.get("mount-point") and entity.get("dev-entry", "").startswith("/dev/")
+]
+if len(matching) != 1:
+    raise SystemExit(1)
+print(matching[0])
+PY
+)" || fail "Could not parse the mounted path from hdiutil plist output"
+[[ "$(cd "$mounted_path" && pwd -P)" == "$(cd "$mount_dir" && pwd -P)" ]] \
+    || fail "hdiutil mounted the DMG at an unexpected path"
 
 root_entries=()
 while IFS= read -r -d '' entry; do
@@ -229,12 +245,18 @@ if [[ "$formal" -eq 1 ]]; then
     distribution_status="Formal distribution checks passed"
 fi
 
+verified_device="$attached_device"
+if ! /usr/bin/hdiutil detach "$attached_device" >/dev/null 2>&1; then
+    fail "Failed to detach verified DMG device: $attached_device"
+fi
+attached_device=""
+
 echo "# Release DMG Verification"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
 echo "| DMG | \`$dmg_path\` |"
-echo "| Mounted device | \`$attached_device\` |"
+echo "| Mounted device | \`$verified_device\` |"
 echo "| Bundle identifier | \`$bundle_id\` |"
 echo "| Version / build | \`$version ($build)\` |"
 echo "| Architectures | \`$architectures\` |"
