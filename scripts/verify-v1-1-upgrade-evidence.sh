@@ -138,6 +138,25 @@ trap cleanup EXIT
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json" || exit 1
 /usr/bin/python3 "$REPO_ROOT/scripts/verify-v1-1-upgrade-xcresult.py" "$work/summary.json" "$work/tests.json"
 
+if [[ "$test_mode" != "1" ]]; then
+    "$XCRUN" xcresulttool export attachments --path "$xcresult" --output-path "$work/exported"
+    /usr/bin/python3 "$REPO_ROOT/scripts/extract-v1-1-upgrade-attachments.py" "$work/exported" "$work/machine"
+    extracted=(supported unavailable rollback reopen)
+    produced=(supported-capability-summary unavailable-capability-summary rollback-retry-summary reopen-summary)
+    for index in 0 1 2 3; do
+        for key in evidenceRunID candidateCommit testIdentifier sourceTag sourceCommit sourceContractSHA256 actualBaselineSHA256Before actualBaselineSHA256After; do
+            require_value "$work/machine/${extracted[$index]}.plist" "$key" \
+                "$(plist_raw "$evidence_dir/${produced[$index]}.plist" "$key" || true)" \
+                "Retained xcresult attachment mismatch"
+        done
+    done
+fi
+
+run_id="$(plist_raw "$supported" evidenceRunID || true)"
+[[ -n "$run_id" ]] || { echo "Evidence run ID is missing." >&2; exit 1; }
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" --verify \
+    "$evidence_dir" "$expected_commit" "$run_id" "$producer_marker"
+
 require_value "$supported" capability supported "Supported capability summary mismatch"
 require_value "$supported" sourceSchema 4 "Supported source schema mismatch"
 require_value "$supported" finalSchema 7 "Supported final schema mismatch"

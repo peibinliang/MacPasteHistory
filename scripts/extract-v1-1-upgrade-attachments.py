@@ -15,7 +15,13 @@ if len(sys.argv) != 3:
     raise SystemExit("usage: extract-v1-1-upgrade-attachments.py EXPORTED OUTPUT")
 source = pathlib.Path(sys.argv[1])
 output = pathlib.Path(sys.argv[2])
-with (source / "manifest.json").open(encoding="utf-8") as stream:
+if not source.is_absolute() or source.is_symlink() or not source.is_dir():
+    raise SystemExit("export source must be a physical absolute directory")
+source = source.resolve(strict=True)
+manifest_path = source / "manifest.json"
+if manifest_path.is_symlink() or not manifest_path.is_file():
+    raise SystemExit("attachment manifest must be a physical file")
+with manifest_path.open(encoding="utf-8") as stream:
     manifest = json.load(stream)
 rows = {row.get("testIdentifier"): row for row in manifest}
 if set(rows) != set(EXPECTED):
@@ -32,7 +38,20 @@ for identifier, name in EXPECTED.items():
     if not suggested.startswith(name + "_") or not suggested.endswith(".plist"):
         raise SystemExit(f"unexpected machine attachment name: {suggested}")
     exported = attachment.get("exportedFileName", "")
-    exported_path = source / exported
-    if not exported or exported_path.is_symlink() or not exported_path.is_file():
+    relative = pathlib.PurePosixPath(exported)
+    if not exported or relative.is_absolute() or ".." in relative.parts:
+        raise SystemExit(f"unsafe exported attachment path: {exported}")
+    exported_path = source.joinpath(*relative.parts)
+    resolved = exported_path.resolve(strict=True)
+    try:
+        resolved.relative_to(source)
+    except ValueError:
+        raise SystemExit(f"exported attachment escapes source: {exported}")
+    if exported_path.is_symlink() or not resolved.is_file():
         raise SystemExit(f"missing physical exported attachment: {exported}")
-    shutil.copyfile(exported_path, output / f"{name}.plist")
+    current = exported_path.parent
+    while current != source:
+        if current.is_symlink() or not current.is_dir():
+            raise SystemExit(f"unsafe exported attachment parent: {exported}")
+        current = current.parent
+    shutil.copyfile(resolved, output / f"{name}.plist")

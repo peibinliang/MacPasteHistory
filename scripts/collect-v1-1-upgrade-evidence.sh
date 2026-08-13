@@ -24,12 +24,13 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || usage
-[[ "$xcresult" == /* && -d "$xcresult" && ! -L "$xcresult" ]] || usage
+[[ "$xcresult" == /* ]] || usage
 [[ "$output_dir" == /* && ! -e "$output_dir" ]] || usage
 
 XCRUN=/usr/bin/xcrun
 test_mode="${MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE:-0}"
 if [[ "$test_mode" == "1" ]]; then
+    [[ -d "$xcresult" && ! -L "$xcresult" ]] || usage
     [[ "$test_evidence_dir" == /* && -d "$test_evidence_dir" && ! -L "$test_evidence_dir" ]] || usage
     [[ -f "$test_evidence_dir/.upgrade-evidence-test-fixture" ]] || {
         echo "Test-mode evidence directory is not marked as a fixture." >&2; exit 1;
@@ -40,6 +41,9 @@ elif [[ -n "${MACPASTE_HISTORY_XCRUN:-}" ]]; then
     echo "Production evidence collection cannot override /usr/bin/xcrun." >&2
     exit 1
 else
+    [[ ! -e "$xcresult" ]] || {
+        echo "Production collector requires an absent xcresult path for its attested run." >&2; exit 1;
+    }
     head_commit="$(/usr/bin/git -C "$REPO_ROOT" rev-parse HEAD)"
     [[ "$head_commit" == "$candidate_commit" ]] || {
         echo "Candidate commit is not the checked-out repository commit." >&2; exit 1;
@@ -47,6 +51,14 @@ else
     [[ -z "$(/usr/bin/git -C "$REPO_ROOT" status --porcelain)" ]] || {
         echo "Production evidence collection requires a clean candidate worktree." >&2; exit 1;
     }
+    run_id="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+        /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
+        -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' \
+        -resultBundlePath "$xcresult" \
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests \
+        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceCommit=$candidate_commit" \
+        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceRunID=$run_id" test
 fi
 
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
@@ -64,11 +76,6 @@ if [[ "$test_mode" != "1" ]]; then
     /usr/bin/python3 "$REPO_ROOT/scripts/extract-v1-1-upgrade-attachments.py" \
         "$work/exported" "$work/machine"
     test_evidence_dir="$work/machine"
-    run_id="$(/usr/bin/shasum -a 256 "$work/exported/manifest.json" | /usr/bin/awk '{print $1}')"
-    for file in supported unavailable rollback reopen; do
-        /usr/bin/plutil -insert evidenceRunID -string "$run_id" "$test_evidence_dir/$file.plist"
-        /usr/bin/plutil -insert candidateCommit -string "$candidate_commit" "$test_evidence_dir/$file.plist"
-    done
 fi
 
 attachments=(supported unavailable rollback reopen)
@@ -80,7 +87,7 @@ test_ids=(
 )
 plist_raw() { /usr/bin/plutil -extract "$2" raw -o - -- "$1" 2>/dev/null; }
 
-run_id="${run_id:-}"; baseline=""
+run_id="${run_id:-}"; baseline=""; actual_baseline=""
 for index in 0 1 2 3; do
     file="$test_evidence_dir/${attachments[$index]}.plist"
     [[ -f "$file" && ! -L "$file" ]] || { echo "Missing machine test evidence: $file" >&2; exit 1; }
@@ -91,10 +98,17 @@ for index in 0 1 2 3; do
     item_run="$(plist_raw "$file" evidenceRunID || true)"
     before="$(plist_raw "$file" baselineSHA256Before || true)"
     after="$(plist_raw "$file" baselineSHA256After || true)"
-    [[ -n "$item_run" && "$before" =~ ^[0-9a-f]{64}$ && "$before" == "$after" ]] || { echo "Invalid machine evidence provenance." >&2; exit 1; }
+    actual_before="$(plist_raw "$file" actualBaselineSHA256Before || true)"
+    actual_after="$(plist_raw "$file" actualBaselineSHA256After || true)"
+    source_contract="$(plist_raw "$file" sourceContractSHA256 || true)"
+    [[ -n "$item_run" && "$before" =~ ^[0-9a-f]{64}$ && "$before" == "$after" \
+        && "$actual_before" =~ ^[0-9a-f]{64}$ && "$actual_before" == "$actual_after" \
+        && "$source_contract" == "$EXPECTED_BASELINE_SHA" ]] || { echo "Invalid machine evidence provenance." >&2; exit 1; }
     [[ -z "$run_id" || "$run_id" == "$item_run" ]] || { echo "Mixed evidence runs are forbidden." >&2; exit 1; }
     [[ -z "$baseline" || "$baseline" == "$before" ]] || { echo "Mixed baseline checksums are forbidden." >&2; exit 1; }
+    [[ -z "$actual_baseline" || "$actual_baseline" == "$actual_before" ]] || { echo "Mixed actual baseline checksums are forbidden." >&2; exit 1; }
     run_id="$item_run"; baseline="$before"
+    actual_baseline="$actual_before"
 done
 [[ "$baseline" == "$EXPECTED_BASELINE_SHA" ]] || {
     echo "Machine evidence does not match the committed V1.0.5 baseline checksum." >&2; exit 1;
@@ -120,6 +134,7 @@ done
 /bin/cp "$test_evidence_dir/rollback.plist" "$output_dir/rollback-retry-summary.plist"
 /bin/cp "$test_evidence_dir/reopen.plist" "$output_dir/reopen-summary.plist"
 /bin/cp "$test_evidence_dir/supported.plist" "$output_dir/database-health.plist"
-printf 'format=1\nrun=%s\n' "$run_id" >"$output_dir/.upgrade-evidence-produced"
 if [[ "$test_mode" == "1" ]]; then : >"$output_dir/.upgrade-evidence-test-fixture"; fi
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+    "$output_dir" "$candidate_commit" "$run_id" "$output_dir/.upgrade-evidence-produced"
 echo "PASS: collected machine-bound V1.1 upgrade evidence"

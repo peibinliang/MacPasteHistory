@@ -32,7 +32,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "supported",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()",
-            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            baselineChecksum: originalChecksum,
             fields: [
                 "sourceSchema": 4, "finalSchema": 7, "integrityCheck": "ok",
                 "foreignKeyViolationCount": 0, "historyPreserved": true,
@@ -82,7 +82,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "unavailable",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()",
-            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            baselineChecksum: originalChecksum,
             fields: [
                 "stoppedSchema": 6, "relationalFallbackUsable": true,
                 "retryUsedFreshCopy": true, "retryFinalSchema": 7
@@ -136,7 +136,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "rollback",
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()",
-            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            baselineChecksum: originalChecksum,
             fields: fields
         )
     }
@@ -201,7 +201,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         try writeMachineEvidence(
             named: "reopen",
             testIdentifier: "V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()",
-            baselineChecksum: LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            baselineChecksum: originalChecksum,
             fields: [
                 "slotsPreserved": true, "tagsPreserved": true,
                 "collectionsPreserved": true, "rulesPreservedAfterReopen": true,
@@ -238,16 +238,26 @@ private extension V11UpgradeEvidenceTests {
         fields: [String: Any]
     ) throws {
         let environment = ProcessInfo.processInfo.environment
-        let directoryPath = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_DIR"]
-        let runID = environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_RUN_ID"]
-        let candidateCommit = environment["MACPASTE_HISTORY_CANDIDATE_COMMIT"]
+        let runID = environment["MACPASTE_UPGRADE_EVIDENCE_RUN_ID"]
+            ?? environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_RUN_ID"]
+            ?? Bundle(for: Self.self).object(forInfoDictionaryKey: "MACPASTEUpgradeEvidenceRunID") as? String
+        let candidateCommit = environment["MACPASTE_UPGRADE_EVIDENCE_COMMIT"]
+            ?? environment["MACPASTE_HISTORY_CANDIDATE_COMMIT"]
+            ?? Bundle(for: Self.self).object(forInfoDictionaryKey: "MACPASTEUpgradeEvidenceCommit") as? String
         var evidence = fields
         evidence["testIdentifier"] = testIdentifier
         evidence["sourceTag"] = LegacyMigrationFixtures.publishedV105Tag
         evidence["sourceCommit"] = LegacyMigrationFixtures.publishedV105Commit
-        evidence["baselineSHA256Before"] = baselineChecksum
-        evidence["baselineSHA256After"] = baselineChecksum
-        var data = try PropertyListSerialization.data(
+        evidence["baselineSHA256Before"] = LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256
+        evidence["baselineSHA256After"] = LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256
+        evidence["sourceContractSHA256"] = LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256
+        evidence["actualBaselineSHA256Before"] = baselineChecksum
+        evidence["actualBaselineSHA256After"] = baselineChecksum
+        if let runID, let candidateCommit {
+            evidence["evidenceRunID"] = runID
+            evidence["candidateCommit"] = candidateCommit
+        }
+        let data = try PropertyListSerialization.data(
             fromPropertyList: evidence,
             format: .xml,
             options: 0
@@ -256,30 +266,11 @@ private extension V11UpgradeEvidenceTests {
         attachment.name = "\(name).plist"
         attachment.lifetime = .keepAlways
         add(attachment)
-        if directoryPath == nil, runID == nil, candidateCommit == nil { return }
-        guard let directoryPath, directoryPath.hasPrefix("/"),
-              let runID, runID.isEmpty == false,
+        guard let runID, runID.isEmpty == false,
               let candidateCommit,
               candidateCommit.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil else {
-            throw DatabaseError.invalidInput("Upgrade evidence environment is incomplete or invalid")
+            return
         }
-        let directoryURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: directoryPath, isDirectory: &isDirectory),
-              isDirectory.boolValue else {
-            throw DatabaseError.invalidInput("Upgrade evidence directory must already exist")
-        }
-        evidence["evidenceRunID"] = runID
-        evidence["candidateCommit"] = candidateCommit
-        data = try PropertyListSerialization.data(
-            fromPropertyList: evidence,
-            format: .xml,
-            options: 0
-        )
-        try data.write(
-            to: directoryURL.appendingPathComponent("\(name).plist"),
-            options: .atomic
-        )
     }
 
     func prepareFailure(stage: UpgradeMigrationStage, database: DatabaseConnection) throws {

@@ -64,7 +64,6 @@ create_fixture() {
     rm -rf "$FIXTURE"
     mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
     : >"$FIXTURE/.upgrade-evidence-test-fixture"
-    printf '%s\n' 'format=1' >"$FIXTURE/.upgrade-evidence-produced"
     /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
     printf '%s  v1.0.5-v4-baseline\n' "$BASELINE_SHA" >"$FIXTURE/baseline.sha256"
     /usr/bin/plutil -create xml1 "$FIXTURE/upgrade-evidence.plist"
@@ -111,6 +110,11 @@ create_fixture() {
     for key in slotsPreserved tagsPreserved collectionsPreserved rulesPreservedAfterReopen searchPreserved; do
         /usr/bin/plutil -insert "$key" -bool true "$FIXTURE/reopen-summary.plist"
     done
+    for file in supported-capability-summary unavailable-capability-summary rollback-retry-summary reopen-summary database-health; do
+        /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$FIXTURE/$file.plist"
+    done
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$FIXTURE/.upgrade-evidence-produced"
 }
 
 cat >"$FAKE_XCRUN" <<'EOF'
