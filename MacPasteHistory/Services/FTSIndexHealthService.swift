@@ -78,15 +78,18 @@ enum FTSIndexHealthServiceError: Error, Equatable, CustomStringConvertible {
 
 final class FTSIndexHealthService {
     private let databaseURL: URL
+    private let maintenanceCoordinator: PersistenceMaintenanceCoordinator
     private let diagnosticHooks: FTSIndexDiagnosticHooks
     private let rebuildHooks: FTSIndexRebuildHooks
 
     init(
         databaseURL: URL,
+        maintenanceCoordinator: PersistenceMaintenanceCoordinator = PersistenceMaintenanceCoordinator(),
         diagnosticHooks: FTSIndexDiagnosticHooks = FTSIndexDiagnosticHooks(),
         rebuildHooks: FTSIndexRebuildHooks = FTSIndexRebuildHooks()
     ) {
         self.databaseURL = databaseURL
+        self.maintenanceCoordinator = maintenanceCoordinator
         self.diagnosticHooks = diagnosticHooks
         self.rebuildHooks = rebuildHooks
     }
@@ -101,6 +104,13 @@ final class FTSIndexHealthService {
     }
 
     func rebuild() async throws -> FTSIndexRebuildResult {
+        try Task.checkCancellation()
+        return try maintenanceCoordinator.withExclusiveMaintenance {
+            try rebuildWithExclusiveOwnership()
+        }
+    }
+
+    private func rebuildWithExclusiveOwnership() throws -> FTSIndexRebuildResult {
         try Task.checkCancellation()
         let database = try DatabaseConnection(databaseURL: databaseURL)
         defer { try? database.close() }

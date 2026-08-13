@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applicationSupportOverrideURL: Self.applicationSupportOverrideURL()
     )
     private let restorationState = ClipboardRestorationState()
+    private let persistenceMaintenanceCoordinator = PersistenceMaintenanceCoordinator()
     private lazy var databaseInitializer = DatabaseInitializer(
         applicationSupportService: applicationSupportService,
         logger: Logger(category: "DatabaseInitializer")
@@ -47,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: NSWindowController?
     private var settingsWindowController: NSWindowController?
     private var clipboardHistoryRepository: ClipboardHistoryRepository?
+    private var ftsIndexHealthService: FTSIndexHealthService?
     private var historyTagRepository: HistoryTagRepository?
     private var smartCollectionRepository: SmartCollectionRepository?
     private var pinnedSlotRepository: PinnedSlotRepository?
@@ -268,7 +270,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 logger.error("Database connection unavailable after initialization")
                 return
             }
-            let repository = ClipboardHistoryRepository(database: database)
+            let repository = ClipboardHistoryRepository(
+                database: database,
+                maintenanceCoordinator: persistenceMaintenanceCoordinator
+            )
+            ftsIndexHealthService = FTSIndexHealthService(
+                databaseURL: try applicationSupportService.databaseURL,
+                maintenanceCoordinator: persistenceMaintenanceCoordinator
+            )
             let writer = ClipboardWriter(restorationState: restorationState)
             let imageStorageService = ImageStorageService(
                 imagesDirectory: try applicationSupportService.imagesURL,
