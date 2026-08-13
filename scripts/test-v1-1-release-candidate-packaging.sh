@@ -153,6 +153,16 @@ create_fixture_app_with_disabled_sandbox() {
     /usr/bin/codesign --force --deep --sign - --entitlements "$entitlements_path" "$app_path" >/dev/null
 }
 
+create_fixture_app_with_string_sandbox() {
+    local app_path="$1"
+    local entitlements_path="$TEST_ROOT/string-sandbox-entitlements.plist"
+
+    create_fixture_app "$app_path"
+    /usr/bin/plutil -create xml1 "$entitlements_path"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox string true' "$entitlements_path"
+    /usr/bin/codesign --force --deep --sign - --entitlements "$entitlements_path" "$app_path" >/dev/null
+}
+
 assert_manifest_does_not_extract_rejected_archive() {
     local manifest_path="$1"
     local candidate_name="$2"
@@ -427,6 +437,21 @@ PY
         "packager rejects sandbox entitlement false" \
         run_packager "$disabled_sandbox_app" "$disabled_sandbox_output"
 
+    string_sandbox_app="$TEST_ROOT/fixtures/string-sandbox/粘易.app"
+    string_sandbox_archive="$TEST_ROOT/string-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    string_sandbox_output="$TEST_ROOT/string-sandbox-output"
+    create_fixture_app_with_string_sandbox "$string_sandbox_app"
+    create_candidate_archive "$string_sandbox_app" "$string_sandbox_archive"
+    expect_failure \
+        "candidate verifier rejects sandbox entitlement string true" \
+        "$PACKAGE_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        "$string_sandbox_archive"
+    mkdir "$string_sandbox_output"
+    expect_failure \
+        "packager rejects sandbox entitlement string true" \
+        run_packager "$string_sandbox_app" "$string_sandbox_output"
+
     wrong_version_app="$TEST_ROOT/fixtures/wrong-version/粘易.app"
     wrong_version_dir="$TEST_ROOT/wrong-version"
     wrong_version_archive="$wrong_version_dir/MacPasteHistory-1.1.1-9-rc.$existing_short_sha.zip"
@@ -486,7 +511,7 @@ echo "# V1.1 Release Candidate Packaging Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Contract cases | \`19\` |"
+echo "| Contract cases | \`21\` |"
 echo "| Fixture bundle | \`$EXPECTED_BUNDLE_ID $EXPECTED_VERSION ($EXPECTED_BUILD)\` |"
 echo "| Fixture executable | \`universal\` |"
 echo "| Failures | \`${#failures[@]}\` |"
