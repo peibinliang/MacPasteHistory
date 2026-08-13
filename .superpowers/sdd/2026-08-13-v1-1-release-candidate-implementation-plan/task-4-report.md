@@ -33,19 +33,27 @@ Application identity and notarized Gatekeeper acceptance.
     and tests that no Task 4 mount remains.
 - `e02fee3` — test isolation: `test: isolate release dmg mountpoints`
   - pins all test verifier mountpoints below the per-run private test root.
+- `570dc62` — Fix Round 1 RED: `test: cover dmg verifier cleanup and checksum binding`
+  - three malformed post-attach plist shapes were incorrectly accepted, and
+    an unrelated non-empty DMG checksum file was incorrectly accepted.
+- `bef5920` — Fix Round 1 GREEN: `fix: close release dmg verification gaps`
+  - retains every safely recoverable device from the exact attach output
+    before semantic parsing, detaches that set on every later failure, binds
+    the manifest checksum to the adjacent DMG checksum path and strict single
+    line content, and replaces shared candidate-DMG logs with private files.
 
 ## Final Verification Evidence
 
 All commands below were run against the committed implementation through
-`e02fee3` unless noted otherwise.
+`bef5920`.
 
 | Verification | Result |
 |---|---|
-| `scripts/test-release-dmg-tooling.sh` | PASS; positive build/verify, negative layout, identity, architecture, checksum, app-tree digest, signature, sandbox, formal-mode, no-clobber, partial-output, orchestration, manifest-tamper, and zero-residual-mount checks |
-| `scripts/test-v1-1-release-candidate-packaging.sh` | PASS; 21 contract cases, 0 failures (run after production fix `9bbb5ac`; `e02fee3` is test-only isolation) |
+| `scripts/test-release-dmg-tooling.sh` | PASS; includes malformed, multiple-mounted-entity, and invalid-field post-attach failures with zero residual mounts, strict adjacent checksum binding, and all prior positive/negative contracts |
+| `scripts/test-v1-1-release-candidate-packaging.sh` | PASS; 21 contract cases, 0 failures |
 | `scripts/test-sparkle-release-artifact-tooling.sh` | PASS; 0 failures |
 | `bash -n` for all modified shell scripts | PASS |
-| `git diff --check` | PASS |
+| `git diff --check 150b7f5..HEAD` | PASS |
 | `git status --short docs/appcast.xml` | empty; public appcast unchanged |
 
 The real `hdiutil` contract requires macOS disk-image facilities that are not
