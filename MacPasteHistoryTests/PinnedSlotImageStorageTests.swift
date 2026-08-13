@@ -416,6 +416,48 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         }
     }
 
+    func testClearAll_whenSlotIsAssignedAfterQuarantine_shouldPreserveConcurrentAssignment() throws {
+        let originalNumber = try PinnedSlotNumber(validating: 1)
+        let assignedNumber = try PinnedSlotNumber(validating: 2)
+        let original = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 13, height: 9),
+            sourceHistoryID: 1351,
+            to: originalNumber,
+            expecting: .empty
+        )
+        let originalSnapshot = try imageSnapshot(from: original)
+        let concurrentSource = try makeStoredHistoryImage(width: 25, height: 18)
+        var concurrentAssignment: PinnedSlot?
+        let interleavingFileManager = QuarantineInterleavingFileManager(
+            assetsDirectory: slotAssetsURL.appendingPathComponent("assets", isDirectory: true),
+            trashDirectory: slotAssetsURL.appendingPathComponent("trash", isDirectory: true)
+        ) { [assignmentService] in
+            concurrentAssignment = try assignmentService?.assignHistoryImage(
+                concurrentSource,
+                sourceHistoryID: 1352,
+                to: assignedNumber,
+                expecting: .empty
+            )
+        }
+        let clearService = PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: makeImageStorage(fileManager: interleavingFileManager)
+        )
+
+        XCTAssertThrowsError(try clearService.clearAll()) { error in
+            XCTAssertEqual(error as? PinnedSlotRepositoryError, .staleExpectedState(assignedNumber))
+        }
+
+        let committedAssignment = try XCTUnwrap(concurrentAssignment)
+        let concurrentSnapshot = try imageSnapshot(from: committedAssignment)
+        XCTAssertEqual(try repository.fetchSlot(assignedNumber), committedAssignment)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: concurrentSnapshot.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: concurrentSnapshot.thumbnailURL.path))
+        XCTAssertEqual(try repository.fetchSlot(originalNumber), original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: originalSnapshot.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: originalSnapshot.thumbnailURL.path))
+    }
+
     func testClearAll_whenDatabaseDeleteAndRestoreFail_shouldReportRollbackFailure() throws {
         let assigned = try assignmentService.assignHistoryImage(
             try makeStoredHistoryImage(width: 15, height: 9),
