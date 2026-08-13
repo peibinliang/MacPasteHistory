@@ -3,7 +3,7 @@
 - [x] 1.1 Confirm `add-v1-1-pinned-slots` has landed migration V5 on `release/v1.1`, record the V1–V5 schema baseline, and reserve this change exclusively for immutable additive migration V6.
 - [x] 1.2 Inventory the existing structured-search parser, immediate loaded-item filter, database candidate provider, generation ownership, History hydration, cleanup, Clear All Data, localization, and repository transaction boundaries without changing production behavior.
 - [ ] 1.3 Run the current file-reference validation, focused search/database tests, complete test suite, Debug build, and privacy-log scan; record baseline failures separately from this change.
-- [ ] 1.4 Prepare fresh, V1.0.5 V4, and Pinned Slots V5 database fixtures plus Unicode Tag/Collection fixtures covering composed/decomposed, compatibility, non-ASCII case, whitespace, Emoji, control characters, and length boundaries.
+- [x] 1.4 Prepare fresh, V1.0.5 V4, and Pinned Slots V5 database fixtures plus Unicode Tag/Collection fixtures covering composed/decomposed, compatibility, non-ASCII case, whitespace, Emoji, control characters, and length boundaries.
 
 ## 2. TDD RED Checkpoint
 
@@ -30,7 +30,7 @@
 - [x] 4.4 Implement atomic History-Tag attach/detach operations, enforce at most 20 distinct Tags per History record inside the write transaction, and return the affected hydrated History snapshot.
 - [x] 4.5 Implement Smart Collection models and repository create/read/edit/delete operations with normalized name uniqueness, original query plus `query_version = 1`, the 100-item bound, and payload-free rows.
 - [x] 4.6 Implement append, reorder, and delete compaction with `BEGIN IMMEDIATE`, a collision-safe temporary ordering phase, and final contiguous zero-based unique `sort_order` values.
-- [ ] 4.7 Verify fresh, V4-to-V6, and V5-to-V6 databases converge on the same schema/data behavior; verify a failed migration leaves no partial tables or migration record and an older compatible binary can ignore V6 without destructive downgrade.
+- [x] 4.7 Verify fresh, V4-to-V6, and V5-to-V6 databases converge on the same schema/data behavior; verify a failed migration leaves no partial tables or migration record and an older compatible binary can ignore V6 without destructive downgrade.
 
 ## 5. Tag Hydration And Mutation Freshness
 

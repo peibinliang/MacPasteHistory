@@ -2,7 +2,7 @@
 
 - [x] 1.1 Confirm migration V6 and the accepted `tag:` parser/filter contract from `add-v1-1-tags-and-smart-collections` are present, then record V7 as the next append-only SQLite migration without changing the released `DELETE` journal policy.
 - [x] 1.2 Run strict OpenSpec validation and capture the current search architecture, 500-candidate `LIKE` ceiling, structured-filter SQL, matcher/ranker ownership, cancellation boundary, and all canonical `searchable_text` mutation entrypoints in implementation notes.
-- [ ] 1.3 Add deterministic pre-V7 database fixtures covering old records beyond position 500, Latin and case variants, Chinese, mixed scripts, Emoji, OCR text, derived records, tags, empty/`NULL` searchable text, and every supported structured filter.
+- [x] 1.3 Add deterministic pre-V7 database fixtures covering old records beyond position 500, Latin and case variants, Chinese, mixed scripts, Emoji, OCR text, derived records, tags, empty/`NULL` searchable text, and every supported structured filter.
 - [x] 1.4 Add characterization tests proving the existing parser, `SearchTextMatcher`, `SearchRanker`, immediate loaded-item filtering, cancellation, and latest-generation publication semantics before changing recall.
 
 ## 2. TDD RED Checkpoint
@@ -21,8 +21,8 @@
 - [x] 3.2 Implement migration V7 with `clipboard_history_fts` as a trigram external-content table whose authoritative source is `clipboard_history.searchable_text` and whose row identity maps to the base history ID.
 - [x] 3.3 Add `AFTER INSERT`, `AFTER DELETE`, and `AFTER UPDATE OF searchable_text` triggers using the required external-content delete protocol so base and index mutations share the caller transaction.
 - [x] 3.4 Backfill pre-V7 rows with the FTS5 external-content rebuild command, verify FTS integrity plus deterministic base/index coverage, and advance `user_version` only after every check succeeds.
-- [ ] 3.5 Prove with migration fault injection that capability, DDL, trigger, rebuild, and verification failures roll back atomically, retain the prior schema version, and never delete or rewrite base history.
-- [ ] 3.6 Verify fresh-database creation and upgrades from every supported prior schema version reach identical V7 schema, trigger, row-coverage, journal-mode, and history-content states.
+- [x] 3.5 Prove with migration fault injection that capability, DDL, trigger, rebuild, and verification failures roll back atomically, retain the prior schema version, and never delete or rewrite base history.
+- [x] 3.6 Verify fresh-database creation and upgrades from every supported prior schema version reach identical V7 schema, trigger, row-coverage, journal-mode, and history-content states.
 
 ## 4. Safe Indexed Recall
 
