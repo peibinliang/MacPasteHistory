@@ -270,7 +270,7 @@ require_command mktemp
 require_command python3
 require_command rm
 require_command shasum
-if [[ "$formal_update" -eq 1 ]]; then
+if [[ "$formal_update" -eq 1 || -n "$candidate_name" ]]; then
     require_command grep
     require_command spctl
 fi
@@ -408,6 +408,10 @@ if [[ "$formal_update" -eq 1 ]]; then
     notarization="accepted (Notarized Developer ID)"
     "$REPO_ROOT/scripts/verify-sparkle-release-bundle.sh" "$app_path" >/dev/null
 elif [[ -n "$candidate_name" ]]; then
+    if [[ "$version" != "1.1.0" || "$build_number" != "8" ]]; then
+        echo "Candidate app must identify as version 1.1.0 build 8" >&2
+        exit 1
+    fi
     if [[ -z "$version" || "$version" == "unknown" || -z "$build_number" || "$build_number" == "unknown" ]]; then
         echo "Candidate app must contain version and build metadata" >&2
         exit 1
@@ -431,22 +435,14 @@ fi
 
 sandbox_status="present"
 if ! printf "%s\n" "$entitlements_output" | grep -q "com.apple.security.app-sandbox"; then
-    if [[ -n "$candidate_name" ]]; then
-        sandbox_status="missing; non-distributable internal RC"
-    else
-        echo "App Sandbox entitlement is missing" >&2
-        exit 1
-    fi
+    echo "App Sandbox entitlement is missing" >&2
+    exit 1
 fi
 
 signature_validation="passed"
 if ! codesign --verify --deep --strict "$app_path" >/dev/null 2>&1; then
-    if [[ -n "$candidate_name" ]]; then
-        signature_validation="failed; non-distributable internal RC"
-    else
-        echo "App failed strict code-signature verification" >&2
-        exit 1
-    fi
+    echo "App failed strict code-signature verification" >&2
+    exit 1
 fi
 
 echo

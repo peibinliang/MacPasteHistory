@@ -10,6 +10,7 @@ app_path=""
 output_dir=""
 release_notes=""
 stage_dir=""
+published_files=()
 
 usage() {
     cat <<'EOF'
@@ -69,6 +70,47 @@ cleanup_stage() {
     fi
 }
 
+rollback_published_files() {
+    local published_file
+    for published_file in "${published_files[@]-}"; do
+        rm -f "$published_file"
+    done
+    published_files=()
+}
+
+test_hook() {
+    local hook_name="$1"
+    local archive_target="$2"
+
+    [[ "${MACPASTE_HISTORY_RC_TEST_MODE:-}" == "1" ]] || return 0
+    case "${MACPASTE_HISTORY_RC_TEST_HOOK:-}" in
+        collision-before-publish)
+            [[ "$hook_name" == "before-publish" ]] || return 0
+            printf '%s\n' 'test collision sentinel' >"$archive_target"
+            ;;
+        fail-after-first-publish)
+            [[ "$hook_name" == "after-first-publish" ]] || return 0
+            return 1
+            ;;
+        "") ;;
+        *)
+            echo "Unsupported release-candidate test hook" >&2
+            return 1
+            ;;
+    esac
+}
+
+publish_no_clobber() {
+    local source_path="$1"
+    local target_path="$2"
+
+    if ! ln "$source_path" "$target_path"; then
+        echo "Refusing to overwrite existing release candidate artifact: $target_path" >&2
+        return 1
+    fi
+    published_files+=("$target_path")
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --app)
@@ -108,7 +150,7 @@ done
     exit 2
 }
 
-for command_name in codesign cp ditto find git lipo mktemp mv plutil python3 shasum; do
+for command_name in codesign cp ditto find git lipo ln mktemp plutil python3 shasum; do
     require_command "$command_name"
 done
 
@@ -190,7 +232,7 @@ for output_name in "$archive_name" "$checksum_name" "$notes_name" "$manifest_nam
 done
 
 stage_dir="$(mktemp -d "$output_dir/.v1-1-rc-stage.XXXXXX")"
-trap cleanup_stage EXIT
+trap 'rollback_published_files; cleanup_stage' EXIT
 archive_path="$stage_dir/$archive_name"
 checksum_path="$stage_dir/$checksum_name"
 notes_path="$stage_dir/$notes_name"
@@ -202,7 +244,20 @@ ditto -c -k --sequesterRsrc --keepParent "$app_path" "$archive_path"
     shasum -a 256 "$archive_name" >"$checksum_name"
 )
 cp "$release_notes" "$notes_path"
-app_checksum="$(shasum -a 256 "$executable_path" | awk '{print $1}')"
+archive_extract_dir="$stage_dir/archive-extract"
+mkdir "$archive_extract_dir"
+ditto -x -k "$archive_path" "$archive_extract_dir"
+archived_app="$archive_extract_dir/粘易.app"
+[[ -d "$archived_app" && ! -L "$archived_app" ]] || {
+    echo "Staged candidate archive does not contain one physical 粘易.app" >&2
+    exit 1
+}
+app_checksum="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$archived_app")"
+source_app_checksum="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$app_path")"
+[[ "$app_checksum" == "$source_app_checksum" ]] || {
+    echo "Staged candidate archive app digest does not match the source app" >&2
+    exit 1
+}
 archive_checksum="$(shasum -a 256 "$archive_path" | awk '{print $1}')"
 codesign_output="$(codesign -dvvv "$app_path" 2>&1 || true)"
 signature="$(printf '%s\n' "$codesign_output" | awk -F= '/^Signature=/ {print $2; exit}')"
@@ -230,6 +285,7 @@ fi
     printf '| SHA-256 file | `%s` |\n' "$checksum_name"
     printf '| Release notes | `%s` |\n' "$notes_name"
     printf '| App SHA-256 | `%s` |\n' "$app_checksum"
+    printf '| Source app SHA-256 | `%s` |\n' "$source_app_checksum"
     printf '| Archive SHA-256 | `%s` |\n' "$archive_checksum"
     printf '| Architectures | `%s` |\n' "$architectures"
     printf '| Signature | `%s` |\n' "$signature"
@@ -244,12 +300,20 @@ fi
 "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" \
     --candidate-name "$candidate_name" \
     --expected-commit "$commit" \
-    "$manifest_path" >/dev/null
+    "$manifest_path"
 
-mv "$archive_path" "$output_dir/$archive_name"
-mv "$checksum_path" "$output_dir/$checksum_name"
-mv "$notes_path" "$output_dir/$notes_name"
-mv "$manifest_path" "$output_dir/$manifest_name"
+test_hook before-publish "$output_dir/$archive_name"
+publish_no_clobber "$archive_path" "$output_dir/$archive_name"
+if ! test_hook after-first-publish "$output_dir/$archive_name"; then
+    echo "Release candidate test hook interrupted publication" >&2
+    exit 1
+fi
+publish_no_clobber "$checksum_path" "$output_dir/$checksum_name"
+publish_no_clobber "$notes_path" "$output_dir/$notes_name"
+publish_no_clobber "$manifest_path" "$output_dir/$manifest_name"
+published_files=()
+rm -rf "$archive_extract_dir"
+rm -f "$archive_path" "$checksum_path" "$notes_path" "$manifest_path"
 rmdir "$stage_dir"
 stage_dir=""
 

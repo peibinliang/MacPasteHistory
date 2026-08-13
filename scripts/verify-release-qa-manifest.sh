@@ -147,6 +147,9 @@ require_command awk
 require_command grep
 require_command mktemp
 require_command shasum
+require_command ditto
+require_command python3
+require_command rm
 
 manifest_dir="$(cd "$(dirname "$manifest_path")" && pwd)"
 
@@ -159,6 +162,7 @@ if [[ -n "$candidate_name" ]]; then
         "Zip"
         "SHA-256 file"
         "App SHA-256"
+        "Source app SHA-256"
         "Archive SHA-256"
         "Architectures"
         "Signature"
@@ -192,6 +196,7 @@ done
 
 packaged_app="$(table_value "$manifest_path" "Packaged app")"
 source_app="$(table_value "$manifest_path" "Source app")"
+bundle_identifier="$(table_value "$manifest_path" "Bundle identifier")"
 zip_path="$(table_value "$manifest_path" "Zip")"
 checksum_path="$(table_value "$manifest_path" "SHA-256 file")"
 architectures="$(table_value "$manifest_path" "Architectures")"
@@ -239,6 +244,7 @@ if [[ -n "$candidate_name" ]]; then
     manifest_candidate_name="$(table_value "$manifest_path" "Candidate name")"
     manifest_commit="$(table_value "$manifest_path" "Git commit")"
     app_checksum="$(table_value "$manifest_path" "App SHA-256")"
+    source_app_checksum="$(table_value "$manifest_path" "Source app SHA-256")"
     archive_checksum="$(table_value "$manifest_path" "Archive SHA-256")"
     distribution_status="$(table_value "$manifest_path" "Distribution status")"
     manifest_version="${version_build%% *}"
@@ -247,18 +253,44 @@ if [[ -n "$candidate_name" ]]; then
     [[ "$manifest_candidate_name" == "$candidate_name" ]] || add_violation "Candidate name does not match: $manifest_candidate_name"
     [[ -z "$expected_commit" || "$manifest_commit" == "$expected_commit" ]] || add_violation "Git commit does not match expected commit."
     [[ "$app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "App SHA-256 is not a SHA-256 digest."
+    [[ "$source_app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Source app SHA-256 is not a SHA-256 digest."
     [[ "$archive_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Archive SHA-256 is not a SHA-256 digest."
     [[ "$(shasum -a 256 "$zip_resolved" | awk '{print $1}')" == "$archive_checksum" ]] \
         || add_violation "Archive SHA-256 does not match the zip."
-    source_executable="$source_app_resolved/Contents/MacOS/粘易"
-    [[ -x "$source_executable" ]] || add_violation "Source app executable is missing: $source_executable"
-    if [[ -x "$source_executable" ]]; then
-        [[ "$(shasum -a 256 "$source_executable" | awk '{print $1}')" == "$app_checksum" ]] \
-            || add_violation "App SHA-256 does not match the source app executable."
+    if ! "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+        --candidate-name "$candidate_name" "$zip_resolved" \
+        >/tmp/macpastehistory-manifest-candidate-package.log 2>&1; then
+        add_violation "Candidate archive package verification failed."
     fi
+    if [[ -d "$source_app_resolved" && ! -L "$source_app_resolved" ]]; then
+        [[ "$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$source_app_resolved")" == "$source_app_checksum" ]] \
+            || add_violation "Source app SHA-256 does not match the source app tree."
+    fi
+    archive_extract_dir="$manifest_dir/.candidate-manifest-extract"
+    rm -rf "$archive_extract_dir"
+    mkdir "$archive_extract_dir"
+    if ditto -x -k "$zip_resolved" "$archive_extract_dir" >/dev/null 2>&1; then
+        archived_app="$archive_extract_dir/粘易.app"
+        if [[ -d "$archived_app" && ! -L "$archived_app" ]]; then
+            archived_app_digest="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$archived_app" 2>/dev/null || true)"
+            [[ "$archived_app_digest" == "$app_checksum" ]] \
+                || add_violation "App SHA-256 does not match the archived app tree."
+            [[ "$app_checksum" == "$source_app_checksum" ]] \
+                || add_violation "Archived app SHA-256 does not match source app SHA-256."
+        else
+            add_violation "Candidate archive does not contain one physical 粘易.app."
+        fi
+    else
+        add_violation "Candidate archive could not be extracted for app-tree verification."
+    fi
+    rm -rf "$archive_extract_dir"
+    [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "8" ]] \
+        || add_violation "Candidate manifest must identify as version 1.1.0 build 8."
     [[ "$architectures" == *x86_64* && "$architectures" == *arm64* ]] \
         || add_violation "Candidate architectures must include x86_64 and arm64."
     [[ "$distribution_status" == "Internal RC only" ]] || add_violation "Distribution status must be Internal RC only."
+    [[ "$bundle_identifier" == "com.peibin.MacPasteHistory" ]] \
+        || add_violation "Candidate manifest has an unexpected bundle identifier."
     [[ "$(basename "$zip_path")" == "MacPasteHistory-$manifest_version-$manifest_build-$candidate_name.zip" ]] \
         || add_violation "Zip name does not match version/build and candidate name."
 fi

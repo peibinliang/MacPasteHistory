@@ -827,8 +827,17 @@ candidate_root="$TEST_ROOT/candidate-root"
 candidate_app="$candidate_root/粘易.app"
 mkdir -p "$candidate_root"
 /usr/bin/ditto "$archive_app" "$candidate_app"
+/usr/bin/plutil -create xml1 "$TEST_ROOT/candidate-entitlements.plist"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' \
+    "$TEST_ROOT/candidate-entitlements.plist"
+/usr/bin/codesign --force --deep --sign - \
+    --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
+    "$candidate_app" >/dev/null
 /usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$candidate_app/Contents/Info.plist"
 /usr/bin/plutil -replace CFBundleVersion -string 8 "$candidate_app/Contents/Info.plist"
+/usr/bin/codesign --force --deep --sign - \
+    --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
+    "$candidate_app" >/dev/null
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$candidate_app" "$candidate_archive"
 (
     cd "$(dirname "$candidate_archive")"
