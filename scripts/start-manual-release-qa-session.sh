@@ -5,6 +5,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_OUTPUT_ROOT="$REPO_ROOT/build/manual-release-qa-session"
 OUTPUT_DIR=""
 should_build=1
+candidate_manifest=""
+candidate_dmg=""
+candidate_zip=""
+candidate_appcast=""
 
 usage() {
     cat <<'EOF'
@@ -15,6 +19,10 @@ Prepare a timestamped manual Release QA session workspace.
 Options:
   --no-build       Reuse the existing Release build when packaging.
   --output-dir DIR Write the session files to DIR instead of build/manual-release-qa-session/<timestamp>.
+  --candidate-manifest PATH  Use an existing immutable V1.1 RC manifest.
+  --candidate-dmg PATH       Use the matching immutable V1.1 RC DMG.
+  --candidate-zip PATH       Use the matching immutable V1.1 RC ZIP.
+  --candidate-appcast PATH   Record the matching isolated local appcast.
   -h, --help       Show this help.
 EOF
 }
@@ -50,6 +58,16 @@ while [[ $# -gt 0 ]]; do
                 exit 2
             fi
             OUTPUT_DIR="$2"
+            shift
+            ;;
+        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast)
+            [[ $# -ge 2 ]] || { echo "$1 requires a path" >&2; exit 2; }
+            case "$1" in
+                --candidate-manifest) candidate_manifest="$2" ;;
+                --candidate-dmg) candidate_dmg="$2" ;;
+                --candidate-zip) candidate_zip="$2" ;;
+                --candidate-appcast) candidate_appcast="$2" ;;
+            esac
             shift
             ;;
         -h|--help)
@@ -92,18 +110,48 @@ session_verification_path="$OUTPUT_DIR/session-verification.md"
 
 mkdir -p "$package_dir" "$fixture_dir"
 
-package_args=(--output-dir "$package_dir")
-if [[ "$should_build" -eq 0 ]]; then
-    package_args=(--no-build "${package_args[@]}")
+candidate_mode=0
+if [[ -n "$candidate_manifest$candidate_dmg$candidate_zip" ]]; then
+    [[ -n "$candidate_manifest" && -n "$candidate_dmg" && -n "$candidate_zip" ]] \
+        || { echo "Candidate sessions require --candidate-manifest, --candidate-dmg, and --candidate-zip together" >&2; exit 2; }
+    for candidate_file in "$candidate_manifest" "$candidate_dmg" "$candidate_zip"; do
+        [[ "$candidate_file" = /* && -f "$candidate_file" && ! -L "$candidate_file" ]] \
+            || { echo "Candidate input must be an absolute physical file: $candidate_file" >&2; exit 2; }
+    done
+    candidate_mode=1
+    manifest_path="$candidate_manifest"
+    zip_path="$candidate_zip"
+    checksum_path="$zip_path.sha256"
+    candidate_name="$(awk -F'|' '$2 ~ /Candidate name/ {gsub(/[ `]/, "", $3); print $3; exit}' "$manifest_path")"
+    candidate_commit="$(awk -F'|' '$2 ~ /Git commit/ {gsub(/[ `]/, "", $3); print $3; exit}' "$manifest_path")"
+    package_app_path="$(awk -F'|' '$2 ~ /Source app/ {gsub(/^[ `]+|[ `]+$/, "", $3); print $3; exit}' "$manifest_path")"
+    scripts/verify-release-qa-manifest.sh --candidate-name "$candidate_name" --expected-commit "$candidate_commit" "$manifest_path" >"$verification_path"
+    scripts/verify-release-dmg.sh --candidate-name "$candidate_name" --expected-commit "$candidate_commit" --expected-app-digest "$(awk -F'|' '$2 ~ /App SHA-256/ {gsub(/[ `]/, "", $3); print $3; exit}' "$manifest_path")" "$candidate_dmg" >>"$verification_path"
+    scripts/verify-release-qa-package.sh --candidate-name "$candidate_name" "$zip_path" >>"$verification_path"
+    cat >"$OUTPUT_DIR/candidate-evidence.md" <<EOF
+# V1.1 Candidate Evidence
+
+| Field | Value |
+|---|---|
+| Candidate manifest | `$candidate_manifest` |
+| Candidate DMG | `$candidate_dmg` |
+| Candidate ZIP | `$candidate_zip` |
+| Candidate appcast | `${candidate_appcast:-not provided}` |
+| Candidate name | `$candidate_name` |
+| Git commit | `$candidate_commit` |
+EOF
+else
+    package_args=(--output-dir "$package_dir")
+    if [[ "$should_build" -eq 0 ]]; then
+        package_args=(--no-build "${package_args[@]}")
+    fi
+    echo "Creating Release QA package..."
+    scripts/package-release-qa-build.sh "${package_args[@]}"
+    zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
+    package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
+    manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
+    checksum_path="$zip_path.sha256"
 fi
-
-echo "Creating Release QA package..."
-scripts/package-release-qa-build.sh "${package_args[@]}"
-
-zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
-package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
-manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
-checksum_path="$zip_path.sha256"
 
 if [[ -z "$zip_path" || ! -f "$zip_path" ]]; then
     echo "Could not find generated QA zip in $package_dir" >&2
@@ -118,8 +166,10 @@ if [[ -z "$manifest_path" || ! -f "$manifest_path" ]]; then
     exit 1
 fi
 
-echo "Verifying Release QA package..."
-scripts/verify-release-qa-package.sh "$zip_path" >"$verification_path"
+if [[ "$candidate_mode" -eq 0 ]]; then
+    echo "Verifying Release QA package..."
+    scripts/verify-release-qa-package.sh "$zip_path" >"$verification_path"
+fi
 
 echo "Generating manual QA fixtures..."
 scripts/generate-manual-qa-fixtures.swift "$fixture_dir" >"$fixture_log_path"
@@ -152,6 +202,7 @@ Generated: $(date '+%Y-%m-%d %H:%M:%S %z')
 | SHA-256 file | \`$checksum_path\` |
 | Package manifest | \`$manifest_path\` |
 | Package verification | \`$verification_path\` |
+| Candidate evidence index | \`$([[ "$candidate_mode" -eq 1 ]] && printf '%s' "$OUTPUT_DIR/candidate-evidence.md" || printf 'not applicable')\` |
 | Release baseline | \`$baseline_path\` |
 | Fixture directory | \`$fixture_dir\` |
 | Manual QA record copy | \`$manual_record_path\` |
@@ -176,13 +227,14 @@ Generated: $(date '+%Y-%m-%d %H:%M:%S %z')
 6. Use files in \`$fixture_dir\` for Chrome, Safari, VS Code, WeChat, DingTalk, large-text, and image-copy scenarios.
 7. Fill every manual result in \`$manual_record_path\` with tester, date, environment, result, and screenshot or note references.
 8. After filling the record, run \`scripts/validate-manual-qa-record.sh "$manual_record_path"\`. Use \`--allow-adhoc\` only for internal QA before distribution signing exists.
-9. Run \`scripts/release-readiness-report.sh --manual-record "$manual_record_path" --qa-session "$OUTPUT_DIR" --output "$OUTPUT_DIR/release-readiness-report.md" --json-output "$OUTPUT_DIR/release-readiness-report.json" --strict-final\` as the final release gate; add \`--allow-adhoc\` only for internal QA before distribution signing exists.
+9. Run \`scripts/release-readiness-report.sh\` with the exact candidate manifest, DMG, ZIP, isolated appcast, attested upgrade directory, supported-macOS, coverage, and scale evidence paths. Add \`--allow-adhoc\` only for internal RC inspection; it is incompatible with \`--strict-final\`.
 10. Keep OpenSpec release tasks unchecked until the corresponding manual evidence is actually filled, validated, and reviewed.
 
 ## Important Boundaries
 
 - This session only prepares evidence inputs; it does not prove menu bar, restore, Clear All Data, Launch at login, Intel Mac, or multi-macOS manual QA.
 - Current ad-hoc signed packages are suitable for local/internal QA only. Formal distribution still needs a valid Apple signing identity.
+- Candidate sessions reference immutable commit-scoped artifacts in place and never copy an isolated appcast to \`docs/appcast.xml\`.
 EOF
 
 echo "Verifying manual Release QA session directory..."

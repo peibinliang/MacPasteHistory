@@ -19,6 +19,29 @@ openspec_change="add-local-ai-credentials-and-translation"
 readiness_extract_dir=""
 formal_app_path=""
 formal_archive_verified=0
+candidate_manifest=""
+candidate_dmg=""
+candidate_zip=""
+candidate_appcast=""
+upgrade_evidence=""
+supported_macos_evidence=""
+coverage_evidence=""
+scale_evidence=""
+candidate_name=""
+candidate_commit=""
+candidate_app_digest=""
+candidate_zip_digest=""
+candidate_dmg_digest=""
+candidate_manifest_verified=0
+candidate_zip_verified=0
+candidate_dmg_verified=0
+v11_changes=(
+    "add-v1-1-pinned-slots"
+    "add-v1-1-tags-and-smart-collections"
+    "add-v1-1-application-rules"
+    "add-v1-1-fts5-search-v2"
+    "prepare-v1-1-release-candidate"
+)
 
 usage() {
     cat <<'EOF'
@@ -40,6 +63,19 @@ Options:
   --formal-update-archive PATH
                         Verify an explicit version/build-matched formal update ZIP.
   --appcast PATH        Verify an explicit appcast against the formal update archive.
+  --candidate-manifest PATH
+                        Verify the exact commit-scoped V1.1 RC manifest.
+  --candidate-dmg PATH  Verify the exact commit-scoped V1.1 RC DMG.
+  --candidate-zip PATH  Verify the exact commit-scoped V1.1 RC ZIP.
+  --candidate-appcast PATH
+                        Verify an isolated local V1.1 appcast; never publishes it.
+  --upgrade-evidence PATH
+                        Verify an attested V1.0.5 to V1.1.0 evidence directory.
+  --supported-macos-evidence PATH
+                        Consume direct macOS 14 and macOS 15 evidence.
+  --coverage-evidence PATH
+                        Consume retained differential-coverage evidence.
+  --scale-evidence PATH Consume retained Search V2 10k/50k/100k evidence.
   --previous-release-app PATH
                         Compare the prior public app identity with the candidate.
   --expected-team-id ID Expected Apple Developer Team ID for both releases.
@@ -137,6 +173,23 @@ while [[ $# -gt 0 ]]; do
                 exit 2
             fi
             appcast_path="$2"
+            shift
+            ;;
+        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast|--upgrade-evidence|--supported-macos-evidence|--coverage-evidence|--scale-evidence)
+            if [[ $# -lt 2 ]]; then
+                echo "$1 requires a path" >&2
+                exit 2
+            fi
+            case "$1" in
+                --candidate-manifest) candidate_manifest="$2" ;;
+                --candidate-dmg) candidate_dmg="$2" ;;
+                --candidate-zip) candidate_zip="$2" ;;
+                --candidate-appcast) candidate_appcast="$2" ;;
+                --upgrade-evidence) upgrade_evidence="$2" ;;
+                --supported-macos-evidence) supported_macos_evidence="$2" ;;
+                --coverage-evidence) coverage_evidence="$2" ;;
+                --scale-evidence) scale_evidence="$2" ;;
+            esac
             shift
             ;;
         --previous-release-app)
@@ -258,6 +311,160 @@ run_capture() {
     return "$status"
 }
 
+table_value() {
+    local file_path="$1"
+    local field_name="$2"
+    awk -F'|' -v field="$field_name" '
+        function trim(value) {
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+            gsub(/^`|`$/, "", value)
+            return value
+        }
+        $2 && trim($2) == field { print trim($3); exit }
+    ' "$file_path"
+}
+
+add_failed_gate() {
+    local name="$1"
+    local note="$2"
+    local blocker="$3"
+    add_check_row "$name" "FAIL" "$note"
+    add_blocker "$blocker"
+}
+
+require_physical_absolute_input() {
+    local path_value="$1"
+    local expected_kind="$2"
+    [[ "$path_value" = /* ]] || return 1
+    [[ ! -L "$path_value" ]] || return 1
+    case "$expected_kind" in
+        file) [[ -f "$path_value" && -s "$path_value" ]] ;;
+        directory) [[ -d "$path_value" ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+collect_v11_openspec_gates() {
+    local change tasks_file summary total complete remaining status note
+    openspec_progress_by_change=()
+    openspec_remaining_tasks=()
+    openspec_progress_total=0
+    openspec_progress_complete=0
+    openspec_progress_remaining=0
+
+    for change in "${v11_changes[@]}"; do
+        tasks_file="$REPO_ROOT/openspec/changes/$change/tasks.md"
+        if [[ ! -f "$tasks_file" ]]; then
+            add_failed_gate \
+                "OpenSpec $change" \
+                "Tasks file is missing." \
+                "OpenSpec change $change is missing its task file."
+            openspec_progress_by_change+=("$change" "0" "0" "0")
+            continue
+        fi
+
+        summary="$(python3 - "$tasks_file" <<'PY'
+import re
+import sys
+
+pattern = re.compile(r"^- \[([ xX])\] ([0-9]+(?:\.[0-9]+)+) (.+)$")
+tasks = []
+marker = None
+marker_len = 0
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.rstrip("\r\n")
+    if marker:
+        if re.match(rf"^ {{0,3}}{re.escape(marker)}{{{marker_len},}}[ \t]*$", line):
+            marker = None
+        continue
+    fence = re.match(r"^ {0,3}((?:\x60){3,}|~{3,})", line)
+    if fence:
+        marker = fence.group(1)[0]
+        marker_len = len(fence.group(1))
+        continue
+    match = pattern.match(line)
+    if match:
+        tasks.append((match.group(1).lower() == "x", match.group(2), match.group(3)))
+print(len(tasks), sum(done for done, _, _ in tasks))
+for done, task_id, description in tasks:
+    if not done:
+        print(f"{task_id}\t{description}")
+PY
+)"
+        read -r total complete <<<"$(printf '%s\n' "$summary" | head -1)"
+        total="${total:-0}"
+        complete="${complete:-0}"
+        remaining=$((total - complete))
+        openspec_progress_by_change+=("$change" "$complete" "$total" "$remaining")
+        openspec_progress_total=$((openspec_progress_total + total))
+        openspec_progress_complete=$((openspec_progress_complete + complete))
+        openspec_progress_remaining=$((openspec_progress_remaining + remaining))
+        while IFS= read -r line; do
+            [[ -n "$line" ]] && openspec_remaining_tasks+=("$change:$line")
+        done < <(printf '%s\n' "$summary" | tail -n +2)
+
+        status="PASS"
+        note="$complete/$total tasks complete."
+        if [[ "$total" -eq 0 || "$remaining" -gt 0 ]]; then
+            status="FAIL"
+            add_blocker "OpenSpec change $change has $remaining incomplete Definition of Done task(s)."
+        fi
+
+        local openspec_cli=( )
+        if command -v openspec >/dev/null 2>&1; then
+            openspec_cli=(openspec)
+        elif [[ -f /Users/peibin/.npm/_npx/abab5bd700860149/node_modules/@fission-ai/openspec/bin/openspec.js ]]; then
+            openspec_cli=(node /Users/peibin/.npm/_npx/abab5bd700860149/node_modules/@fission-ai/openspec/bin/openspec.js)
+        fi
+        if [[ "${#openspec_cli[@]}" -eq 0 ]]; then
+            status="FAIL"
+            note+=" Strict validator is unavailable."
+            add_blocker "Strict OpenSpec validation is unavailable for $change."
+        elif ! "${openspec_cli[@]}" validate "$change" --strict >/dev/null 2>&1; then
+            status="FAIL"
+            note+=" Strict validation failed."
+            add_blocker "Strict OpenSpec validation failed for $change."
+        else
+            note+=" Strict validation passed."
+        fi
+        add_check_row "OpenSpec $change" "$status" "$note"
+    done
+
+    if [[ "$openspec_progress_remaining" -gt 0 ]]; then
+        add_failed_gate \
+            "Definition of Done" \
+            "$openspec_progress_remaining V1.1 task checkbox(es) remain incomplete and are not covered by a named waiver." \
+            "Definition of Done has unchecked non-waived V1.1 tasks."
+    else
+        add_check_row "Definition of Done" "PASS" "Every V1.1 task checkbox is complete."
+    fi
+}
+
+collect_product_decision_gates() {
+    local decision_id row status
+    for decision_id in PD-014 PD-015 PD-016 PD-017 PD-018 PD-019; do
+        row="$(awk -F'|' -v id="$decision_id" '
+            function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
+            trim($2) == id { print; exit }
+        ' "$REPO_ROOT/docs/planning/PENDING_DECISIONS.md")"
+        status="$(printf '%s\n' "$row" | awk -F'|' '
+            function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
+            NF { print trim($3); exit }
+        ')"
+        if [[ -z "$row" ]]; then
+            add_failed_gate "Product decision $decision_id" "Decision row is missing." "$decision_id is missing from the pending-decision register."
+        elif [[ "$status" == "待决策" ]]; then
+            add_failed_gate "Product decision $decision_id" "Status is unresolved: 待决策." "$decision_id remains unresolved."
+        elif [[ "$status" == "已豁免" ]]; then
+            add_check_row "Product decision $decision_id" "PASS" "An exact named waiver is recorded for $decision_id only."
+        elif [[ "$status" == "已决策" || "$status" == "已解决" ]]; then
+            add_check_row "Product decision $decision_id" "PASS" "Status is $status."
+        else
+            add_failed_gate "Product decision $decision_id" "Unrecognized status: ${status:-empty}." "$decision_id has no structurally recognized decision or exact waiver."
+        fi
+    done
+}
+
 verify_developer_id_app() {
     local app_path="$1"
     local codesign_output authority signature team_identifier
@@ -320,7 +527,7 @@ verify_upgrade_evidence() {
         return 1
     fi
     section_text="$(awk '
-        /^## V1\.0\.4 → V1\.0\.5 Upgrade Evidence$/ {in_section=1; next}
+        /^## V1\.0\.5 → V1\.1\.0 Upgrade Evidence$/ {in_section=1; next}
         in_section && /^## / {exit}
         in_section {print}
     ' "$record_path")"
@@ -340,7 +547,7 @@ verify_upgrade_evidence() {
         fi
     done
 
-    echo "All required V1.0.4 → V1.0.5 upgrade scenarios contain direct pass evidence."
+    echo "All required V1.0.5 → V1.1.0 upgrade scenarios contain direct pass evidence."
     echo "Status: PASS"
 }
 
@@ -449,6 +656,208 @@ PY
             "$openspec_progress_complete/$openspec_progress_total tasks complete for $openspec_change; $openspec_progress_remaining remaining.$cli_note"
     fi
 }
+
+verify_supported_macos_evidence() {
+    local record="$1"
+    local version="$2"
+    require_physical_absolute_input "$record" file || return 1
+    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
+    [[ "$(table_value "$record" "macOS $version status")" == "PASS" ]] || return 1
+    local xcresult
+    xcresult="$(table_value "$record" "macOS $version xcresult")"
+    require_physical_absolute_input "$xcresult" directory
+}
+
+verify_coverage_evidence() {
+    local record="$1" coverage xcresult
+    require_physical_absolute_input "$record" file || return 1
+    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
+    coverage="$(table_value "$record" "Differential coverage")"
+    coverage="${coverage%%%}"
+    [[ "$coverage" =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
+    awk -v value="$coverage" 'BEGIN { exit !(value >= 80) }' || return 1
+    xcresult="$(table_value "$record" "Retained xcresult")"
+    require_physical_absolute_input "$xcresult" directory
+}
+
+verify_scale_evidence() {
+    local record="$1" results
+    require_physical_absolute_input "$record" file || return 1
+    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
+    [[ "$(table_value "$record" "Status")" == "PASS" ]] || return 1
+    [[ "$(table_value "$record" "Tiers")" == "10k, 50k, 100k" ]] || return 1
+    [[ "$(table_value "$record" "Journal mode")" == "DELETE" ]] || return 1
+    results="$(table_value "$record" "Retained results")"
+    require_physical_absolute_input "$results" directory
+}
+
+if ! require_physical_absolute_input "$candidate_manifest" file; then
+    add_failed_gate "Candidate manifest" "Explicit physical manifest is missing." "Candidate manifest is missing or invalid."
+else
+    candidate_name="$(table_value "$candidate_manifest" "Candidate name")"
+    candidate_commit="$(table_value "$candidate_manifest" "Git commit")"
+    candidate_app_digest="$(table_value "$candidate_manifest" "App SHA-256")"
+    candidate_zip_digest="$(table_value "$candidate_manifest" "Archive SHA-256")"
+    candidate_dmg_digest="$(table_value "$candidate_manifest" "DMG SHA-256")"
+    manifest_check_count="${#check_names[@]}"
+    if [[ "$candidate_name" =~ ^rc\.[0-9a-f]{12}$ \
+        && "$candidate_commit" =~ ^[0-9a-f]{12,40}$ \
+        && "$candidate_app_digest" =~ ^[0-9a-f]{64}$ ]] \
+        && run_capture "Candidate manifest" \
+            "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" \
+            --candidate-name "$candidate_name" \
+            --expected-commit "$candidate_commit" \
+            "$candidate_manifest"; then
+        candidate_manifest_verified=1
+    else
+        if [[ "${#check_names[@]}" -eq "$manifest_check_count" ]]; then
+            add_check_row "Candidate manifest" "FAIL" "Manifest metadata or verification failed."
+        fi
+        add_blocker "Candidate manifest is missing or invalid."
+    fi
+fi
+
+if ! require_physical_absolute_input "$candidate_dmg" file; then
+    add_failed_gate "Candidate DMG" "Explicit physical DMG is missing." "Candidate DMG is missing or invalid."
+elif [[ ! -f "$candidate_dmg.sha256" ]] \
+    || ! "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$candidate_dmg" "$candidate_dmg.sha256" >/dev/null 2>&1; then
+    add_failed_gate "Candidate DMG" "DMG checksum is missing, non-canonical, or invalid." "Candidate DMG checksum is invalid."
+elif [[ "$candidate_manifest_verified" -ne 1 ]]; then
+    add_failed_gate "Candidate DMG" "Candidate manifest did not establish trusted DMG identity." "Candidate DMG cannot be verified before its manifest."
+elif run_capture "Candidate DMG" \
+    "$REPO_ROOT/scripts/verify-release-dmg.sh" \
+    --candidate-name "$candidate_name" \
+    --expected-commit "$candidate_commit" \
+    --expected-app-digest "$candidate_app_digest" \
+    "$candidate_dmg"; then
+    candidate_dmg_verified=1
+else
+    add_blocker "Candidate DMG failed checksum, layout, identity, signature, or app-tree verification."
+fi
+
+if ! require_physical_absolute_input "$candidate_zip" file; then
+    add_failed_gate "Candidate ZIP" "Explicit physical ZIP is missing." "Candidate ZIP is missing or invalid."
+elif [[ ! -f "$candidate_zip.sha256" ]] \
+    || ! "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$candidate_zip" "$candidate_zip.sha256" >/dev/null 2>&1; then
+    add_failed_gate "Candidate ZIP" "ZIP checksum is missing, non-canonical, or invalid." "Candidate ZIP checksum is invalid."
+elif [[ "$candidate_manifest_verified" -ne 1 ]]; then
+    add_failed_gate "Candidate ZIP" "Candidate manifest did not establish trusted ZIP identity." "Candidate ZIP cannot be verified before its manifest."
+elif run_capture "Candidate ZIP" \
+    "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    --candidate-name "$candidate_name" \
+    "$candidate_zip"; then
+    candidate_zip_verified=1
+else
+    add_blocker "Candidate ZIP failed checksum, identity, signature, or archive-tree verification."
+fi
+
+if [[ "$candidate_manifest_verified" -eq 1 \
+    && "$candidate_zip_verified" -eq 1 \
+    && "$candidate_dmg_verified" -eq 1 ]]; then
+    manifest_dmg_app_digest="$(table_value "$candidate_manifest" "DMG app SHA-256")"
+    manifest_source_app_digest="$(table_value "$candidate_manifest" "Source app SHA-256")"
+    if [[ "$manifest_dmg_app_digest" == "$candidate_app_digest" \
+        && "$manifest_source_app_digest" == "$candidate_app_digest" ]]; then
+        add_check_row "Candidate artifact app identity" "PASS" "ZIP, DMG, and source app use one app-tree digest."
+    else
+        add_failed_gate "Candidate artifact app identity" "ZIP/DMG/source app digest mismatch." "ZIP and DMG app checksums do not identify the same application."
+    fi
+else
+    add_check_row "Candidate artifact app identity" "SKIP" "Candidate manifest, ZIP, or DMG verification failed."
+    add_blocker "ZIP/DMG app checksum consistency is unproven."
+fi
+
+if [[ "$candidate_manifest_verified" -eq 1 ]]; then
+    current_full_commit="$(git rev-parse HEAD)"
+    if [[ "$candidate_commit" == "$current_full_commit" ]]; then
+        add_check_row "Candidate commit identity" "PASS" "Manifest is bound to the current exact commit."
+    else
+        add_failed_gate "Candidate commit identity" "Manifest commit does not match current HEAD." "Candidate manifest commit mismatch."
+    fi
+else
+    add_check_row "Candidate commit identity" "SKIP" "Candidate manifest verification failed."
+    add_blocker "Candidate commit identity is unproven."
+fi
+
+if ! require_physical_absolute_input "$candidate_appcast" file; then
+    add_failed_gate "Candidate local appcast" "Explicit isolated local appcast is missing." "Candidate local appcast is missing or invalid."
+elif [[ "$(cd "$(dirname "$candidate_appcast")" && pwd -P)/$(basename "$candidate_appcast")" == "$REPO_ROOT/docs/appcast.xml" ]]; then
+    add_failed_gate "Candidate local appcast" "The public docs/appcast.xml cannot be used as the isolated RC appcast." "Candidate appcast is not isolated from the public feed."
+elif [[ "$candidate_zip_verified" -ne 1 ]]; then
+    add_failed_gate "Candidate local appcast" "Candidate ZIP did not establish trusted update identity." "Candidate local appcast cannot be verified before its ZIP."
+else
+    expected_public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true)"
+    candidate_enclosure_url="$(/usr/bin/xmllint --xpath 'string(/*[local-name()="rss"]/*[local-name()="channel"]/*[local-name()="item"]/*[local-name()="enclosure"]/@url)' "$candidate_appcast" 2>/dev/null || true)"
+    if [[ "$candidate_enclosure_url" != https://* ]]; then
+        add_failed_gate "Candidate local appcast" "Appcast enclosure URL is missing or not HTTPS." "Candidate local appcast is invalid."
+    elif run_capture "Candidate local appcast" \
+        "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
+        --appcast "$candidate_appcast" \
+        --archive "$candidate_zip" \
+        --expected-public-key "$expected_public_key" \
+        --expected-version 1.1.0 \
+        --expected-build 8 \
+        --expected-url "$candidate_enclosure_url"; then
+        :
+    else
+        add_blocker "Candidate local appcast failed isolated Sparkle verification."
+    fi
+fi
+
+public_appcast_baseline="$REPO_ROOT/docs/appcast.xml"
+if ! git diff --quiet -- "$public_appcast_baseline" \
+    || ! git diff --cached --quiet -- "$public_appcast_baseline"; then
+    add_failed_gate "Public appcast drift" "docs/appcast.xml differs from HEAD." "Public appcast drift is forbidden during RC preparation."
+else
+    add_check_row "Public appcast drift" "PASS" "docs/appcast.xml is unchanged."
+fi
+
+if ! require_physical_absolute_input "$upgrade_evidence" directory; then
+    add_failed_gate "V1.0.5 → V1.1.0 upgrade evidence" "Explicit attested upgrade evidence is missing." "V1.0.5 → V1.1.0 upgrade evidence is missing."
+elif [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] \
+    && run_capture "V1.0.5 → V1.1.0 upgrade evidence" \
+        "$REPO_ROOT/scripts/verify-v1-1-upgrade-evidence.sh" \
+        --expected-commit "$candidate_commit" \
+        "$upgrade_evidence"; then
+    :
+else
+    add_blocker "V1.0.5 → V1.1.0 upgrade evidence is missing, invalid, or not bound to the candidate commit."
+fi
+
+if verify_supported_macos_evidence "$supported_macos_evidence" "14"; then
+    add_check_row "Supported macOS 14 evidence" "PASS" "Direct macOS 14 PASS evidence is present."
+else
+    add_failed_gate "Supported macOS 14 evidence" "Direct macOS 14 PASS evidence is missing." "macOS 14 evidence is missing."
+fi
+if verify_supported_macos_evidence "$supported_macos_evidence" "15"; then
+    add_check_row "Supported macOS 15 evidence" "PASS" "Direct macOS 15 PASS evidence is present."
+else
+    add_failed_gate "Supported macOS 15 evidence" "Direct macOS 15 PASS evidence is missing." "macOS 15 evidence is missing."
+fi
+if verify_coverage_evidence "$coverage_evidence"; then
+    add_check_row "Differential coverage" "PASS" "Retained xcresult-backed differential coverage is at least 80%."
+else
+    add_failed_gate "Differential coverage" "80% PASS evidence with retained xcresult is missing." "Differential coverage evidence is missing or below 80%."
+fi
+if verify_scale_evidence "$scale_evidence"; then
+    add_check_row "Search V2 scale evidence" "PASS" "10k/50k/100k PASS evidence includes DELETE journal verification."
+else
+    add_failed_gate "Search V2 scale evidence" "Required 10k/50k/100k PASS/DELETE evidence is missing." "Search V2 scale evidence is missing."
+fi
+
+collect_v11_openspec_gates
+collect_product_decision_gates
+
+if [[ "$strict_final" -eq 1 && "$allow_adhoc" -eq 1 ]]; then
+    add_failed_gate \
+        "Strict-final distribution identity" \
+        "--allow-adhoc cannot be used with --strict-final." \
+        "Strict-final release readiness cannot accept an ad-hoc candidate."
+elif [[ "$strict_final" -eq 1 ]]; then
+    add_check_row "Strict-final distribution identity" "PASS" "Ad-hoc allowance is disabled."
+else
+    add_check_row "Strict-final distribution identity" "SKIP" "Internal RC mode does not claim final distribution readiness."
+fi
 
 xcode_ref_args=("$REPO_ROOT/scripts/validate-xcode-file-references.sh")
 if [[ "$skip_xcodegen" -eq 1 ]]; then
@@ -701,20 +1110,23 @@ if ! run_capture "Manual QA record" "${manual_args[@]}"; then
     add_blocker "Manual QA record is incomplete or still contains release blockers."
 fi
 
-if ! run_capture "V1.0.4 → V1.0.5 upgrade evidence" verify_upgrade_evidence "$manual_record"; then
-    add_warning "V1.0.4 → V1.0.5 upgrade evidence is incomplete; final release approval is blocked in --strict-final mode."
+if ! run_capture "Manual installed V1.0.5 → V1.1.0 upgrade matrix" verify_upgrade_evidence "$manual_record"; then
+    add_warning "Direct installed V1.0.5 → V1.1.0 upgrade evidence is incomplete; final release approval is blocked."
 fi
 
 git_status="$(git status --short)"
 if [[ -z "$git_status" ]]; then
     add_check_row "Git worktree" "PASS" "Worktree is clean."
 else
-    add_check_row "Git worktree" "WARN" "Worktree has uncommitted changes."
+    if [[ "$strict_final" -eq 1 ]]; then
+        add_check_row "Git worktree" "FAIL" "Worktree has uncommitted changes."
+        add_blocker "Strict final mode requires a clean Git worktree."
+    else
+        add_check_row "Git worktree" "WARN" "Worktree has uncommitted changes."
+    fi
     add_warning "Git worktree has uncommitted changes; commit or discard intentional changes before final release."
     detailed_sections+=("## Git Status"$'\n\n```text\n'"$git_status"$'\n```')
 fi
-
-collect_openspec_progress
 
 if [[ "$strict_final" -eq 1 && "${#warnings[@]}" -gt 0 ]]; then
     add_blocker "Strict final mode requires zero warnings; resolve all warnings before distribution approval."
@@ -824,7 +1236,7 @@ EOF
 
 - Signed Release build with the intended distribution certificate and Team ID.
 - Developer ID notarization and a verified Sparkle appcast/formal ZIP pair.
-- Direct V1.0.4 → V1.0.5 manual and automatic update evidence, including restart and data preservation.
+- Direct V1.0.5 → V1.1.0 manual and automatic update evidence, including restart and data preservation.
 - Menu bar, history window, restore, delete, clear-all, pause, blacklist, and launch-at-login manual QA.
 - Apple Silicon, Intel, and supported macOS version coverage or explicit release decision records.
 - Final reviewer decision in the manual QA record.
@@ -845,6 +1257,7 @@ emit_json_summary() {
     local blockers_path="$tmp_dir/blockers.nul"
     local warnings_path="$tmp_dir/warnings.nul"
     local openspec_tasks_path="$tmp_dir/openspec-tasks.nul"
+    local openspec_progress_path="$tmp_dir/openspec-progress.nul"
 
     local index
     : >"$checks_path"
@@ -872,6 +1285,10 @@ emit_json_summary() {
             printf '%s\0%s\0' "$task_id" "$task_description" >>"$openspec_tasks_path"
         done
     fi
+    : >"$openspec_progress_path"
+    if [[ "${#openspec_progress_by_change[@]}" -gt 0 ]]; then
+        printf '%s\0' "${openspec_progress_by_change[@]}" >"$openspec_progress_path"
+    fi
 
     mkdir -p "$(dirname "$json_output_path")"
     python3 - \
@@ -880,6 +1297,7 @@ emit_json_summary() {
         "$blockers_path" \
         "$warnings_path" \
         "$openspec_tasks_path" \
+        "$openspec_progress_path" \
         "$generated_at" \
         "$REPO_ROOT" \
         "$git_commit" \
@@ -911,6 +1329,7 @@ import sys
     blockers_path,
     warnings_path,
     openspec_tasks_path,
+    openspec_progress_path,
     generated_at,
     repository,
     git_commit,
@@ -962,6 +1381,16 @@ openspec_tasks = [
         read_nul_values(openspec_tasks_path), 2, "OpenSpec tasks"
     )
 ]
+openspec_progress_by_change = {
+    change: {
+        "complete": int(complete),
+        "total": int(total),
+        "remaining": int(remaining),
+    }
+    for change, complete, total, remaining in grouped(
+        read_nul_values(openspec_progress_path), 4, "OpenSpec progress"
+    )
+}
 
 payload = {
     "status": "fail" if blockers else "pass",
@@ -985,11 +1414,12 @@ payload = {
     "formalUpdateArchive": formal_update_archive,
     "appcast": appcast,
     "openSpecProgress": {
-        "change": openspec_change,
+        "change": "all-v1.1-changes",
         "total": int(openspec_total),
         "complete": int(openspec_complete),
         "remaining": int(openspec_remaining),
     },
+    "openSpecProgressByChange": openspec_progress_by_change,
     "openSpecRemainingTasks": openspec_tasks,
     "checks": checks,
     "blockers": blockers,
@@ -997,7 +1427,7 @@ payload = {
     "manualEvidenceStillRequired": [
         "Signed Release build with the intended distribution certificate and Team ID.",
         "Developer ID notarization and a verified Sparkle appcast/formal ZIP pair.",
-        "Direct V1.0.4 to V1.0.5 manual and automatic update evidence, including restart and data preservation.",
+        "Direct V1.0.5 to V1.1.0 manual and automatic update evidence, including restart and data preservation.",
         "Menu bar, history window, restore, delete, clear-all, pause, blacklist, and launch-at-login manual QA.",
         "Apple Silicon, Intel, and supported macOS version coverage or explicit release decision records.",
         "Final reviewer decision in the manual QA record.",

@@ -107,15 +107,38 @@ fixture_log_path="$session_dir/fixture-generation.log"
 manual_record_path="$session_dir/manual-qa-record.md"
 readme_path="$session_dir/README.md"
 session_verification_path="$session_dir/session-verification.md"
+candidate_evidence_path="$session_dir/candidate-evidence.md"
 
-zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
+candidate_mode=0
+if [[ -s "$candidate_evidence_path" ]]; then
+    candidate_mode=1
+    evidence_value() {
+        awk -F'|' -v field="$1" '
+            function trim(v) { gsub(/^[ `]+|[ `]+$/, "", v); return v }
+            $2 ~ field { print trim($3); exit }
+        ' "$candidate_evidence_path"
+    }
+    zip_path="$(evidence_value 'Candidate ZIP')"
+    manifest_path="$(evidence_value 'Candidate manifest')"
+    dmg_path="$(evidence_value 'Candidate DMG')"
+    candidate_name="$(evidence_value 'Candidate name')"
+    candidate_commit="$(evidence_value 'Git commit')"
+    package_app_path="$(awk -F'|' '$2 ~ /Source app/ {gsub(/^[ `]+|[ `]+$/, "", $3); print $3; exit}' "$manifest_path" 2>/dev/null || true)"
+else
+    zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
+    manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
+    package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
+fi
 checksum_path="$zip_path.sha256"
-manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
-package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
 
 [[ -d "$package_dir" ]] || add_violation "Package directory is missing: $package_dir"
 [[ -d "$fixture_dir" ]] || add_violation "Fixture directory is missing: $fixture_dir"
-[[ -d "$package_app_path" ]] || add_violation "Packaged app is missing in $package_dir."
+[[ -d "$package_app_path" && ! -L "$package_app_path" ]] || add_violation "Packaged/source app is missing or not physical: $package_app_path."
+if [[ "$candidate_mode" -eq 1 ]]; then
+    require_nonempty_file "$candidate_evidence_path" "Candidate evidence index"
+    require_nonempty_file "$dmg_path" "Candidate DMG"
+    require_nonempty_file "$dmg_path.sha256" "Candidate DMG checksum"
+fi
 
 require_nonempty_file "$zip_path" "QA zip"
 require_nonempty_file "$checksum_path" "SHA-256 checksum"
@@ -160,7 +183,12 @@ fi
 
 manifest_status="not checked"
 if [[ -s "$manifest_path" ]]; then
-    if scripts/verify-release-qa-manifest.sh "$manifest_path" >/tmp/macpastehistory-session-manifest.log 2>&1; then
+    manifest_args=(scripts/verify-release-qa-manifest.sh)
+    if [[ "$candidate_mode" -eq 1 ]]; then
+        manifest_args+=(--candidate-name "$candidate_name" --expected-commit "$candidate_commit")
+    fi
+    manifest_args+=("$manifest_path")
+    if "${manifest_args[@]}" >/tmp/macpastehistory-session-manifest.log 2>&1; then
         manifest_status="passed"
     else
         manifest_status="failed"

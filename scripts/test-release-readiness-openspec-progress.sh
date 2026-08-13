@@ -94,6 +94,10 @@ missing = sorted(expected_checks - by_name.keys())
 if missing:
     raise SystemExit(f"missing named checks (later gates may have been suppressed): {missing}")
 for name in expected_checks:
+    if name == "Public appcast drift":
+        if by_name[name].get("status") != "PASS":
+            raise SystemExit(f"unchanged public appcast did not pass: {by_name[name]}")
+        continue
     if by_name[name].get("status") not in {"FAIL", "WARN", "SKIP"}:
         raise SystemExit(f"missing fixture unexpectedly passed {name}: {by_name[name]}")
 

@@ -188,6 +188,7 @@ fi
 
 blockers=()
 manifest_status="not checked"
+candidate_manifest_mode=0
 package_sha_status="not checked"
 package_verification_status="not checked"
 fixture_status="not checked"
@@ -318,21 +319,35 @@ else
     if [[ ! -s "$manifest_path" ]]; then
         manifest_status="missing"
         add_blocker "Package manifest file is missing or empty: $manifest_value"
-    elif scripts/verify-release-qa-manifest.sh "$manifest_path" >/tmp/macpastehistory-manual-record-manifest.log 2>&1; then
-        manifest_status="passed"
     else
-        manifest_status="failed"
-        add_blocker "Package manifest verification failed: $manifest_value"
+        manifest_args=(scripts/verify-release-qa-manifest.sh)
+        if grep -qxF '# V1.1 Release Candidate' "$manifest_path"; then
+            candidate_manifest_mode=1
+            manifest_candidate_name="$(markdown_table_value "$manifest_path" "Candidate name")"
+            manifest_candidate_commit="$(markdown_table_value "$manifest_path" "Git commit")"
+            manifest_args+=(--candidate-name "$manifest_candidate_name" --expected-commit "$manifest_candidate_commit")
+        fi
+        manifest_args+=("$manifest_path")
+        if "${manifest_args[@]}" >/tmp/macpastehistory-manual-record-manifest.log 2>&1; then
+            manifest_status="passed"
+        else
+            manifest_status="failed"
+            add_blocker "Package manifest verification failed: $manifest_value"
+        fi
     fi
 fi
 
 if [[ "$manifest_status" == "passed" ]]; then
-    manifest_worktree_value="$(markdown_table_value "$manifest_path" "Git worktree")"
-    if [[ "$manifest_worktree_value" == "Clean" ]]; then
+    if [[ "$candidate_manifest_mode" -eq 1 ]]; then
         manifest_worktree_status="passed"
     else
-        manifest_worktree_status="dirty"
-        add_blocker "Package manifest baseline was generated from a dirty git worktree."
+        manifest_worktree_value="$(markdown_table_value "$manifest_path" "Git worktree")"
+        if [[ "$manifest_worktree_value" == "Clean" ]]; then
+            manifest_worktree_status="passed"
+        else
+            manifest_worktree_status="dirty"
+            add_blocker "Package manifest baseline was generated from a dirty git worktree."
+        fi
     fi
 fi
 
@@ -373,7 +388,11 @@ fi
 if [[ "$manifest_status" == "passed" ]]; then
     signing_identity_value="$(build_field_value "Signing identity")"
     expected_signature="$(markdown_table_value "$manifest_path" "Signature")"
-    expected_team="$(markdown_table_value "$manifest_path" "Team identifier")"
+    if [[ "$candidate_manifest_mode" -eq 1 ]]; then
+        expected_team="$(markdown_table_value "$manifest_path" "Team ID")"
+    else
+        expected_team="$(markdown_table_value "$manifest_path" "Team identifier")"
+    fi
     signing_signature="$(summary_field_value "$signing_identity_value" "Signature")"
     signing_team="$(summary_field_value "$signing_identity_value" "Team")"
     signing_sandbox="$(summary_field_value "$signing_identity_value" "Sandbox")"
@@ -397,7 +416,11 @@ fi
 
 if [[ "$manifest_status" == "passed" ]]; then
     app_path_value="$(build_field_value "App path")"
-    packaged_app_value="$(markdown_table_value "$manifest_path" "Packaged app")"
+    if [[ "$candidate_manifest_mode" -eq 1 ]]; then
+        packaged_app_value="$(markdown_table_value "$manifest_path" "Source app")"
+    else
+        packaged_app_value="$(markdown_table_value "$manifest_path" "Packaged app")"
+    fi
     if [[ -z "$app_path_value" || "$app_path_value" =~ ^(TBD|TODO|PLACEHOLDER|not[[:space:]]provided)$ ]]; then
         app_path_status="missing"
         add_blocker "App path is missing from the record."
@@ -448,7 +471,11 @@ fi
 if [[ "$manifest_status" == "passed" ]]; then
     package_verification_value="$(build_field_value "Package verification")"
     expected_signature="$(markdown_table_value "$manifest_path" "Signature")"
-    expected_team="$(markdown_table_value "$manifest_path" "Team identifier")"
+    if [[ "$candidate_manifest_mode" -eq 1 ]]; then
+        expected_team="$(markdown_table_value "$manifest_path" "Team ID")"
+    else
+        expected_team="$(markdown_table_value "$manifest_path" "Team identifier")"
+    fi
     verification_signature="$(summary_field_value "$package_verification_value" "Signature")"
     verification_team="$(summary_field_value "$package_verification_value" "Team")"
     verification_sandbox="$(summary_field_value "$package_verification_value" "Sandbox")"

@@ -57,6 +57,29 @@ scripts/validate-manual-qa-record.sh docs/release/manual-qa-record.md
 
 For internal QA before distribution signing exists, use `--allow-adhoc`; do not use that flag for final release approval.
 
+V1.1 readiness consumes every artifact and evidence source explicitly. The
+paths must identify one exact commit-scoped candidate; omission is a named
+blocker, not an implicit skip:
+
+```bash
+scripts/release-readiness-report.sh \
+  --candidate-manifest /absolute/path/to/release-candidate-manifest.md \
+  --candidate-dmg /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.dmg \
+  --candidate-zip /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.zip \
+  --candidate-appcast /absolute/path/to/isolated-local-appcast.xml \
+  --upgrade-evidence /absolute/path/to/v1.1-upgrade-evidence \
+  --supported-macos-evidence /absolute/path/to/supported-macos-evidence.md \
+  --coverage-evidence /absolute/path/to/differential-coverage-evidence.md \
+  --scale-evidence /absolute/path/to/search-v2-scale-evidence.md \
+  --manual-record /absolute/path/to/manual-qa-record.md \
+  --qa-session /absolute/path/to/manual-qa-session \
+  --strict-final
+```
+
+`--allow-adhoc` is valid only for internal RC inspection and is incompatible
+with `--strict-final`. The candidate appcast remains isolated and is never
+copied to `docs/appcast.xml` by readiness or session tooling.
+
 For QA on another Mac, create a zip package and use the generated manifest:
 
 ```bash
