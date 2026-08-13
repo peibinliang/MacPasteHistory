@@ -6,6 +6,10 @@
 
 **GREEN checkpoint:** `304d0c3` (`test: prove v1.1 upgrade preservation`)
 
+**Fix Round 1 RED checkpoint:** `bb1f8e2` (`test: expose v1.1 upgrade evidence provenance gaps`)
+
+**Fix Round 1 GREEN checkpoints:** `6730592`, `698772b`, `e97be67`, `c1eb5d0`
+
 ## Result
 
 Task 5 is implemented and locally verified. The new automated evidence is
@@ -117,3 +121,32 @@ docs/appcast.xml: unchanged
 - No merge, tag, push, release, artifact upload, or appcast modification occurred.
 - Genuine installed V1.0.5 → V1.1.0 Sparkle/manual upgrade evidence remains a
   release gate for Tasks 6–8.
+
+## Fix Round 1
+
+Independent review identified four provenance/coverage gaps. The RED checkpoint
+proved that the former verifier accepted an unrelated one-test xcresult plus
+operator-authored summaries, accepted a fake xcrun in production mode, lacked a
+real evidence producer, injected V5 failure before its first DDL, and did not
+reopen Application Rules from the same persistent defaults domain.
+
+The corrected implementation retains one payload-free XCTest attachment from
+each of the four exact test identifiers and exports those attachments from the
+retained xcresult. It requires exactly four passing, non-skipped tests owned by
+the `MacPasteHistoryTests` target, binds production collection to a clean
+candidate commit and fixed `/usr/bin/xcrun`, and confines tool substitution and
+test artifacts to explicitly marked test mode.
+
+The suite checks a committed source-attributed baseline contract SHA while each
+test also compares its physical immutable baseline checksum before and after
+every workflow. V5 now fails on the migration-record insert after table DDL and
+proves table/record rollback. Rules are imported once, edited/added, and then
+verified exactly through a new config over the same persistent suite, including
+legacy enabled/disabled fail-safe values.
+
+The production closure on clean commit `c1eb5d0` exported exactly four XCTest
+attachments, collected them, and passed the formal verifier. Focused XCTest was
+4/4 and the focused-plus-adjacent selection was 33/33, both with zero failures.
+Producer/verifier negative contracts, Xcode references, privacy scans, bash
+syntax, diff checks, and appcast no-change checks passed. Manual QA rows remain
+`⬜ Not run`; this evidence makes no GUI or Sparkle claim.
