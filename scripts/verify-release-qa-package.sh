@@ -437,8 +437,8 @@ sandbox_status="present"
 entitlements_path="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-entitlements.XXXXXX")"
 trap 'rm -f "$entitlements_path"; cleanup' EXIT
 printf '%s\n' "$entitlements_output" >"$entitlements_path"
-if ! /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$entitlements_path" 2>/dev/null \
-    | grep -qx 'true'; then
+if [[ "$(/usr/bin/plutil -type 'com\.apple\.security\.app-sandbox' "$entitlements_path" 2>/dev/null || true)" != "bool" ]] \
+    || [[ "$(/usr/bin/plutil -extract 'com\.apple\.security\.app-sandbox' raw -o - "$entitlements_path" 2>/dev/null || true)" != "true" ]]; then
     echo "App Sandbox entitlement must be boolean true" >&2
     exit 1
 fi
