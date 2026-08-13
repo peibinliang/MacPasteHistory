@@ -22,6 +22,7 @@ The order starts with the original 9 project phases and adds follow-up changes t
 | 12 | `add-v1-1-tags-and-smart-collections` | Add normalized history Tags, `tag:` search, and saved dynamic queries. | Existing structured-search pipeline and V1.1 migration allocation | Slot migration number is reserved; Tag/query semantics are frozen before FTS integration. | Tag lifecycle/cascade, dynamic collection membership, fail-closed invalid queries, clear-data behavior, and three-language UI pass. |
 | 13 | `add-v1-1-application-rules` | Upgrade Blocked Apps to compatible Record / Don't Record rules. | V1.0.x capture-source and privacy ordering foundations | Legacy Blocked Apps fixtures and best-effort attribution boundary are documented. | Lossless/idempotent preference migration, complete precedence matrix, Privacy UI, and payload-safe diagnostics pass. |
 | 14 | `add-v1-1-fts5-search-v2` | Replace fixed 500-row recall with indexed Search V2 while preserving search semantics. | `add-v1-1-tags-and-smart-collections`; V1.0.x search lifecycle and SQLite governance | Tag filtering contract and V7 migration allocation are stable. | Backfill/triggers/rebuild, Unicode/short/fuzzy compatibility, structured filters, 10k/50k/100k performance gates, concurrency, and upgrade fixtures pass. |
+| 15 | `prepare-v1-1-release-candidate` | Prepare a traceable internal `1.1.0 (8)` release candidate without publishing it. | `add-v1-1-pinned-slots`, `add-v1-1-tags-and-smart-collections`, `add-v1-1-application-rules`, `add-v1-1-fts5-search-v2` | All four V1.1 feature changes are integrated on a clean `release/v1.1` commit. | Commit-scoped DMG/ZIP/manifest and isolated upgrade evidence pass every automated, manual, product, signing, notarization, QA, and review gate; final publication remains separately authorized. |
 
 ## Dependency Shape
 
@@ -49,6 +50,9 @@ flowchart TD
   K --> L["12 add-v1-1-tags-and-smart-collections"]
   J --> M["13 add-v1-1-application-rules"]
   L --> N["14 add-v1-1-fts5-search-v2"]
+  K --> O["15 prepare-v1-1-release-candidate"]
+  M --> O
+  N --> O
 ```
 
 ## Parallelization Notes
@@ -61,6 +65,7 @@ flowchart TD
 - `add-v1-0-1-sensitive-filter-and-updates` follows the V1.0.0 release foundation because it changes release metadata, entitlements, and the installed-app upgrade path; its V1.0.0-to-V1.0.1 test requires an installed baseline app.
 - V1.1 uses one `release/v1.1` branch with four independently reviewed changes. Reserve migrations V5 for Slots, V6 for Tags/Collections, and V7 for FTS5 before implementation; Application Rules uses a backward-compatible preference migration.
 - Application Rules can proceed independently after its legacy preference fixtures exist. FTS5 must follow the stable `tag:` query contract. Smart Collections may be built on the shared search abstraction before FTS5, but final V1.1 integration must prove that saved queries behave identically after the recall layer changes.
+- `prepare-v1-1-release-candidate` begins only after all four V1.1 feature changes are integrated. It may generate internal commit-scoped artifacts and local evidence, but it must not merge, tag, push, upload, publish a GitHub Release, or modify the public appcast without separate explicit authorization.
 
 ## Archive Recommendation
 
@@ -80,5 +85,6 @@ Archive changes in the same order after each completion gate passes:
 12. `add-v1-1-tags-and-smart-collections`
 13. `add-v1-1-application-rules`
 14. `add-v1-1-fts5-search-v2`
+15. `prepare-v1-1-release-candidate`
 
 Do not archive a later change before its dependencies unless the spec deltas have been reviewed and the dependency relationship has changed.
