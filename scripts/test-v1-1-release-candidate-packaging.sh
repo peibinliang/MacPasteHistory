@@ -229,6 +229,7 @@ assert_success_artifacts() {
 mkdir -p "$TEST_REPO/scripts" "$TEST_ROOT/fixtures"
 cp "$REPO_ROOT/scripts/verify-release-qa-package.sh" "$PACKAGE_VERIFIER"
 cp "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" "$MANIFEST_VERIFIER"
+cp "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$TEST_REPO/scripts/release-candidate-app-tree-digest.py"
 if [[ -f "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" ]]; then
     cp "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" "$PACKAGER"
 fi
