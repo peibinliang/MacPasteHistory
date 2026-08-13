@@ -129,24 +129,26 @@ final class FTSIndexHealthService {
     }
 
     private func diagnose(on database: DatabaseConnection) throws -> FTSIndexHealthReport {
-        let baseRows = try baseRows(in: database)
-        let allBaseIDs = Set(baseRows.map(\.id))
+        let baseIDs = try baseRowIDs(in: database)
+        let allBaseIDs = Set(baseIDs)
         let indexedIDs = try indexedRowIDs(in: database)
         let corrupt = indexMetadataIsCorrupt(in: database)
 
-        let missingIDs = baseRows
-            .map(\.id)
+        let missingIDs = baseIDs
             .filter { indexedIDs.contains($0) == false }
         let extraIDs = indexedIDs
             .filter { allBaseIDs.contains($0) == false }
             .sorted()
-        var staleIDs: [Int64] = []
-        for row in baseRows where indexedIDs.contains(row.id) {
-            guard let text = row.searchableText, shouldVerifyPhrase(for: text) else {
-                continue
-            }
-            if try phraseMatches(text, rowID: row.id, in: database) == false {
-                staleIDs.append(row.id)
+        let staleIDs: [Int64]
+        do {
+            staleIDs = try staleRowIDs(in: database)
+                .filter { allBaseIDs.contains($0) && indexedIDs.contains($0) }
+                .sorted()
+        } catch {
+            if corrupt {
+                staleIDs = []
+            } else {
+                throw error
             }
         }
 
@@ -173,27 +175,23 @@ final class FTSIndexHealthService {
         )
     }
 
-    private func baseRows(in database: DatabaseConnection) throws -> [FTSBaseRow] {
+    private func baseRowIDs(in database: DatabaseConnection) throws -> [Int64] {
         let statement = try database.prepare(
             """
-            SELECT id, searchable_text
+            SELECT id
             FROM clipboard_history
             ORDER BY id ASC;
             """
         )
         defer { sqlite3_finalize(statement) }
 
-        var rows: [FTSBaseRow] = []
+        var rowIDs: [Int64] = []
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_ROW:
-                let searchableText = sqlite3_column_text(statement, 1).map { String(cString: $0) }
-                rows.append(FTSBaseRow(
-                    id: sqlite3_column_int64(statement, 0),
-                    searchableText: searchableText
-                ))
+                rowIDs.append(sqlite3_column_int64(statement, 0))
             case SQLITE_DONE:
-                return rows
+                return rowIDs
             default:
                 throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "read-base-history")
             }
@@ -248,38 +246,93 @@ final class FTSIndexHealthService {
         }
     }
 
-    private func phraseMatches(_ text: String, rowID: Int64, in database: DatabaseConnection) throws -> Bool {
+    private func staleRowIDs(in database: DatabaseConnection) throws -> Set<Int64> {
         if diagnosticHooks.forcePhraseMatchStepError {
             throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "phrase-match")
         }
-        let statement = try database.prepare(
+
+        try database.execute(
             """
-            SELECT 1
-            FROM clipboard_history_fts
-            WHERE rowid = ?
-              AND searchable_text MATCH ?
-            LIMIT 1;
+            DROP TABLE IF EXISTS temp.fts_health_actual_vocab;
+            DROP TABLE IF EXISTS temp.fts_health_expected_vocab;
+            DROP TABLE IF EXISTS temp.fts_health_expected;
+            CREATE VIRTUAL TABLE temp.fts_health_expected
+            USING fts5(searchable_text, tokenize='trigram');
+            INSERT INTO temp.fts_health_expected(rowid, searchable_text)
+            SELECT id, searchable_text FROM clipboard_history;
+            CREATE VIRTUAL TABLE temp.fts_health_actual_vocab
+            USING fts5vocab(main, clipboard_history_fts, instance);
+            CREATE VIRTUAL TABLE temp.fts_health_expected_vocab
+            USING fts5vocab(temp, fts_health_expected, instance);
             """
         )
-        defer { sqlite3_finalize(statement) }
-        try bindInt64(rowID, to: statement, index: 1, database: database)
-        try bindText(quotedFTSPhrase(text), to: statement, index: 2, database: database)
+
+        let actualStatement = try vocabularyStatement(tableName: "fts_health_actual_vocab", database: database)
+        defer { sqlite3_finalize(actualStatement) }
+        let expectedStatement = try vocabularyStatement(tableName: "fts_health_expected_vocab", database: database)
+        defer { sqlite3_finalize(expectedStatement) }
+
+        var actual = try nextVocabularyEntry(from: actualStatement, operation: "read-actual-vocabulary")
+        var expected = try nextVocabularyEntry(from: expectedStatement, operation: "read-expected-vocabulary")
+        var staleIDs: Set<Int64> = []
+        var comparedEntryCount = 0
+
+        while actual != nil || expected != nil {
+            if comparedEntryCount.isMultiple(of: 1_024) {
+                try Task.checkCancellation()
+            }
+            comparedEntryCount += 1
+
+            switch (actual, expected) {
+            case let (actualEntry?, expectedEntry?) where actualEntry == expectedEntry:
+                actual = try nextVocabularyEntry(from: actualStatement, operation: "read-actual-vocabulary")
+                expected = try nextVocabularyEntry(from: expectedStatement, operation: "read-expected-vocabulary")
+            case let (actualEntry?, expectedEntry?) where actualEntry.isOrderedBefore(expectedEntry):
+                staleIDs.insert(actualEntry.historyID)
+                actual = try nextVocabularyEntry(from: actualStatement, operation: "read-actual-vocabulary")
+            case let (_, expectedEntry?):
+                staleIDs.insert(expectedEntry.historyID)
+                expected = try nextVocabularyEntry(from: expectedStatement, operation: "read-expected-vocabulary")
+            case let (actualEntry?, nil):
+                staleIDs.insert(actualEntry.historyID)
+                actual = try nextVocabularyEntry(from: actualStatement, operation: "read-actual-vocabulary")
+            case (nil, nil):
+                break
+            }
+        }
+
+        return staleIDs
+    }
+
+    private func vocabularyStatement(
+        tableName: String,
+        database: DatabaseConnection
+    ) throws -> OpaquePointer? {
+        try database.prepare(
+            "SELECT term, doc, offset FROM temp.\(tableName) ORDER BY term, doc, offset;"
+        )
+    }
+
+    private func nextVocabularyEntry(
+        from statement: OpaquePointer?,
+        operation: String
+    ) throws -> FTSVocabularyEntry? {
         switch sqlite3_step(statement) {
         case SQLITE_ROW:
-            return true
+            guard let termBytes = sqlite3_column_blob(statement, 0) else {
+                return FTSVocabularyEntry(term: Data(), historyID: sqlite3_column_int64(statement, 1), offset: 0)
+            }
+            let termLength = Int(sqlite3_column_bytes(statement, 0))
+            return FTSVocabularyEntry(
+                term: Data(bytes: termBytes, count: termLength),
+                historyID: sqlite3_column_int64(statement, 1),
+                offset: sqlite3_column_int64(statement, 2)
+            )
         case SQLITE_DONE:
-            return false
+            return nil
         default:
-            throw FTSIndexHealthServiceError.sqliteStepFailed(operation: "phrase-match")
+            throw FTSIndexHealthServiceError.sqliteStepFailed(operation: operation)
         }
-    }
-
-    private func shouldVerifyPhrase(for text: String) -> Bool {
-        text.count >= 3
-    }
-
-    private func quotedFTSPhrase(_ text: String) -> String {
-        "\"\(text.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 
     private func redactedSummary(
@@ -304,21 +357,22 @@ final class FTSIndexHealthService {
         }
     }
 
-    private func bindInt64(
-        _ value: Int64,
-        to statement: OpaquePointer?,
-        index: Int32,
-        database: DatabaseConnection
-    ) throws {
-        guard sqlite3_bind_int64(statement, index, value) == SQLITE_OK else {
-            throw DatabaseError.bindFailed(database.lastErrorMessage)
-        }
-    }
 }
 
-private struct FTSBaseRow {
-    let id: Int64
-    let searchableText: String?
+private struct FTSVocabularyEntry: Equatable {
+    let term: Data
+    let historyID: Int64
+    let offset: Int64
+
+    func isOrderedBefore(_ other: FTSVocabularyEntry) -> Bool {
+        if term != other.term {
+            return term.lexicographicallyPrecedes(other.term)
+        }
+        if historyID != other.historyID {
+            return historyID < other.historyID
+        }
+        return offset < other.offset
+    }
 }
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
