@@ -18,8 +18,10 @@ final class SearchV2CancellationTests: XCTestCase {
         let indexedRequest = try XCTUnwrap(capturedIndexedRequest)
         await provider.resumeIndexed(query: input, items: [])
         await provider.waitForCompatibility(query: input)
-        await provider.resumeCompatibility(query: input, items: [])
-        _ = await task.value
+        let capturedCompatibilityRequest = await provider.compatibilityRequest(query: input)
+        let compatibilityRequest = try XCTUnwrap(capturedCompatibilityRequest)
+        await provider.resumeCompatibility(query: input, items: [item(id: 1, text: "archve xy")])
+        let response = await task.value
 
         XCTAssertEqual(indexedRequest.parsedQuery.terms, ["archive"])
         XCTAssertEqual(indexedRequest.parsedQuery.type, .json)
@@ -30,6 +32,18 @@ final class SearchV2CancellationTests: XCTestCase {
         XCTAssertNotNil(indexedRequest.parsedQuery.before)
         XCTAssertEqual(indexedRequest.sourceFilter.appName, "Terminal")
         XCTAssertTrue(indexedRequest.favoritesOnly)
+        XCTAssertTrue(compatibilityRequest.parsedQuery.terms.isEmpty)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.rawInput, indexedRequest.parsedQuery.rawInput)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.tokens, indexedRequest.parsedQuery.tokens)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.app, indexedRequest.parsedQuery.app)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.type, indexedRequest.parsedQuery.type)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.favorite, indexedRequest.parsedQuery.favorite)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.after, indexedRequest.parsedQuery.after)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.before, indexedRequest.parsedQuery.before)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.tags, indexedRequest.parsedQuery.tags)
+        XCTAssertEqual(compatibilityRequest.sourceFilter, indexedRequest.sourceFilter)
+        XCTAssertEqual(response.results.map(\.item.id), [1])
+        XCTAssertEqual(response.results.first?.matchedTerms, ["archive", "xy"])
     }
 
     func testIndexedPhase_shouldUseAnalyzerNormalizationForNormalizationSensitiveTerms() async throws {
@@ -170,6 +184,7 @@ private actor ControlledPhasedRecallProvider: SearchRecallCandidateProviding {
     private var indexedContinuations: [String: CheckedContinuation<[ClipboardHistoryItem], Error>] = [:]
     private var indexedRequests: [String: SearchCandidateRequest] = [:]
     private var compatibilityContinuations: [String: CheckedContinuation<[ClipboardHistoryItem], Error>] = [:]
+    private var compatibilityRequests: [String: SearchCandidateRequest] = [:]
     private var compatibilityLimits: [String: Int] = [:]
     private var compatibilityCounts: [String: Int] = [:]
 
@@ -185,6 +200,7 @@ private actor ControlledPhasedRecallProvider: SearchRecallCandidateProviding {
         limit: Int
     ) async throws -> [ClipboardHistoryItem] {
         let query = request.parsedQuery.rawInput
+        compatibilityRequests[query] = request
         compatibilityLimits[query] = limit
         compatibilityCounts[query, default: 0] += 1
         return try await withCheckedThrowingContinuation { continuation in
@@ -210,6 +226,10 @@ private actor ControlledPhasedRecallProvider: SearchRecallCandidateProviding {
 
     func compatibilityLimit(query: String) -> Int? {
         compatibilityLimits[query]
+    }
+
+    func compatibilityRequest(query: String) -> SearchCandidateRequest? {
+        compatibilityRequests[query]
     }
 
     func indexedRequest(query: String) -> SearchCandidateRequest? {

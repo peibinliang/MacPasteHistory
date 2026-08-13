@@ -209,6 +209,63 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertEqual(maximum.count, 500)
     }
 
+    func testCoordinatorWithRealProvider_shouldUseSwiftMatcherForCompatibilityRecallWithinLatestFiveHundred() async throws {
+        let baseDate = Date(timeIntervalSince1970: 1_600_000_000)
+        let decomposedTarget = try repository.saveText(
+            "Cafe\u{0301}",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: baseDate
+        )
+        let fullwidthTarget = try repository.saveText(
+            "Alpha",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: baseDate.addingTimeInterval(1)
+        )
+        let fuzzyTarget = try repository.saveText(
+            "archve",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: baseDate.addingTimeInterval(2)
+        )
+        for index in 0..<497 {
+            _ = try repository.saveText(
+                "unrelated compatibility row \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: baseDate.addingTimeInterval(Double(index + 3))
+            )
+        }
+        let coordinator = SearchCoordinator(
+            recallProvider: SearchCandidateProvider(databaseURL: temporaryDatabase.url),
+            sleeper: ImmediateProviderTestSleeper()
+        )
+
+        let composedResponse = await coordinator.search(
+            input: "Caf\u{00E9}",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let fullwidthResponse = await coordinator.search(
+            input: "\u{FF21}lpha",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        let fuzzyResponse = await coordinator.search(
+            input: "archive",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+
+        XCTAssertNil(composedResponse.errorDescription)
+        XCTAssertNil(fullwidthResponse.errorDescription)
+        XCTAssertNil(fuzzyResponse.errorDescription)
+        XCTAssertEqual(composedResponse.results.map(\.item.id), [decomposedTarget.id])
+        XCTAssertEqual(fullwidthResponse.results.map(\.item.id), [fullwidthTarget.id])
+        XCTAssertEqual(fuzzyResponse.results.map(\.item.id), [fuzzyTarget.id])
+    }
+
     func testCoordinatorWithRealIndexedProvider_shouldNotANDShortFallbackTermIntoMATCH() async throws {
         let target = try repository.saveText(
             "archive xy",
