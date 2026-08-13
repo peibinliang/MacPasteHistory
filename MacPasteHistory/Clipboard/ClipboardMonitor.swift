@@ -10,6 +10,7 @@ final class ClipboardMonitor: NSObject {
     private let restorationState: ClipboardRestorationState
     private let recordingSettings: RecordingSettingsProviding
     private var privacyService: PrivacyService
+    private let capturePolicy: CapturePolicy
     private let logger: Logger
     private let contentClassifier: ContentClassifier
     private var lastChangeCount: Int
@@ -24,6 +25,7 @@ final class ClipboardMonitor: NSObject {
         restorationState: ClipboardRestorationState,
         recordingSettings: RecordingSettingsProviding = DefaultRecordingSettingsProvider(),
         privacyService: PrivacyService = PrivacyService(),
+        capturePolicy: CapturePolicy = CapturePolicy(),
         logger: Logger = Logger(category: "ClipboardMonitor"),
         contentClassifier: ContentClassifier = ContentClassifier()
     ) {
@@ -35,6 +37,7 @@ final class ClipboardMonitor: NSObject {
         self.restorationState = restorationState
         self.recordingSettings = recordingSettings
         self.privacyService = privacyService
+        self.capturePolicy = capturePolicy
         self.logger = logger
         self.contentClassifier = contentClassifier
         self.lastChangeCount = pasteboard.changeCount
@@ -75,8 +78,15 @@ final class ClipboardMonitor: NSObject {
             return
         }
 
-        // Privacy: skip if recording is paused
-        guard privacyService.recordingPaused == false else {
+        let recordingDecision = capturePolicy.decide(
+            isRecordingPaused: privacyService.recordingPaused,
+            applicationAction: .record,
+            normalizedBundleID: nil,
+            sensitiveContentEvaluation: { false },
+            isNormalCaptureEnabled: true
+        )
+        guard recordingDecision == .allow else {
+            logRejection(recordingDecision)
             return
         }
 
@@ -85,33 +95,43 @@ final class ClipboardMonitor: NSObject {
             sourceApplication: sourceApplicationProvider.currentSourceApplication(),
             capturedAt: Date()
         )
-        if privacyService.applicationAction(for: captureContext.sourceApplication.bundleID) == .dontRecord {
-            logger.info(
-                "Skipped clipboard change by application rule: "
-                    + (captureContext.sourceApplication.bundleID ?? "unknown")
-            )
+        let applicationAction = privacyService.applicationAction(
+            for: captureContext.sourceApplication.bundleID
+        )
+        var candidate: ClipboardCaptureCandidate?
+        let captureDecision = capturePolicy.decide(
+            isRecordingPaused: false,
+            applicationAction: applicationAction,
+            normalizedBundleID: captureContext.sourceApplication.bundleID,
+            sensitiveContentEvaluation: {
+                if recordingSettings.shouldRecordImage,
+                   let image = reader.readImage() {
+                    candidate = .image(image)
+                    return false
+                }
+
+                guard recordingSettings.shouldRecordText,
+                      let text = reader.readPlainText() else {
+                    return false
+                }
+                candidate = .text(text)
+                return privacyService.isSensitiveContent(text)
+            },
+            isNormalCaptureEnabled: recordingSettings.shouldRecordImage || recordingSettings.shouldRecordText
+        )
+        guard captureDecision == .allow else {
+            logRejection(captureDecision)
             return
         }
 
-        if recordingSettings.shouldRecordImage, let image = reader.readImage() {
+        switch candidate {
+        case let .image(image):
             saveImage(image, context: captureContext)
-            return
+        case let .text(text):
+            saveText(text, context: captureContext)
+        case nil:
+            break
         }
-
-        guard recordingSettings.shouldRecordText else {
-            return
-        }
-        guard let text = reader.readPlainText() else {
-            return
-        }
-
-        // Privacy: skip if sensitive content detected
-        if privacyService.isSensitiveContent(text) {
-            logger.info("Skipped sensitive clipboard content")
-            return
-        }
-
-        saveText(text, context: captureContext)
     }
 
     private func saveText(_ text: String, context: ClipboardCaptureContext) {
@@ -148,9 +168,31 @@ final class ClipboardMonitor: NSObject {
         }
     }
 
+    private func logRejection(_ decision: CapturePolicyDecision) {
+        guard case let .reject(reason) = decision else {
+            return
+        }
+
+        switch reason {
+        case .recordingPaused:
+            logger.info("Capture policy rejected clipboard change: recording paused")
+        case let .applicationRuleDontRecord(bundleID):
+            logger.info("Capture policy rejected clipboard change: Don't Record rule for \(bundleID ?? "unknown")")
+        case .sensitiveContent:
+            logger.info("Capture policy rejected clipboard change: sensitive content")
+        case .normalCaptureDisabled:
+            logger.info("Capture policy rejected clipboard change: content type disabled")
+        }
+    }
+
     @objc private func handleTimer() {
         pollOnce()
     }
+}
+
+private enum ClipboardCaptureCandidate {
+    case image(ClipboardImageCandidate)
+    case text(String)
 }
 
 extension Notification.Name {

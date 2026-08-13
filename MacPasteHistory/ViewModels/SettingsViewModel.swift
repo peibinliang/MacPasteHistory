@@ -503,9 +503,6 @@ final class SettingsViewModel: ObservableObject {
     }
 
     private func persistApplicationRules() {
-        applicationRules.sort {
-            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-        }
         config.applicationRules = applicationRules
         applicationRules = config.applicationRules
         applicationRuleErrorMessage = nil

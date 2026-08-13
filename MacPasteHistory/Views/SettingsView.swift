@@ -214,6 +214,7 @@ struct SettingsView: View {
                         Text(L10n.string("Don't Record")).tag(ApplicationRuleAction.dontRecord)
                     }
                     .labelsHidden()
+                    .accessibilityLabel(L10n.string("Action"))
                     .frame(width: 130)
                     Button {
                         viewModel.addApplicationRuleFromFields()
@@ -270,6 +271,7 @@ struct SettingsView: View {
                                 Text(L10n.string("Don't Record")).tag(ApplicationRuleAction.dontRecord)
                             }
                             .labelsHidden()
+                            .accessibilityLabel(L10n.string("Action"))
                             .frame(width: 130)
                             Button {
                                 viewModel.beginEditingApplicationRule(rule)
@@ -277,6 +279,7 @@ struct SettingsView: View {
                                 Label(L10n.string("Edit"), systemImage: "pencil")
                             }
                             .labelStyle(.iconOnly)
+                            .accessibilityLabel(L10n.string("Edit"))
                             .help(L10n.string("Edit"))
                             Button(role: .destructive) {
                                 viewModel.removeApplicationRule(rule)
@@ -284,6 +287,7 @@ struct SettingsView: View {
                                 Label(L10n.string("Remove"), systemImage: "minus.circle")
                             }
                             .labelStyle(.iconOnly)
+                            .accessibilityLabel(L10n.string("Remove"))
                             .help(L10n.string("Remove"))
                         }
                     }
