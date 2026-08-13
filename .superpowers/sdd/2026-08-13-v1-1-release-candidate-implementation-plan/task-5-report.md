@@ -179,3 +179,30 @@ execution because its usage quota was exhausted, so focused/adjacent XCTest and
 the production collector closure must be rerun before this round is considered
 fully verified. This is explicitly recorded as an execution blocker, not a test
 pass, and no manual QA row was changed.
+
+## Fix Round 3
+
+**RED checkpoint:** `cb99caa` (`test: expose upgrade summary and source drift gaps`)
+
+**GREEN checkpoint:** `ba6c3fa` (`test: bind upgrade summaries and source tree`)
+
+Round 3 prevents a caller from changing substantive produced summaries and
+recomputing the public artifact manifest. The formal verifier now privately
+re-exports the exact four retained attachments and requires each produced
+capability/rollback/reopen summary to be byte-identical to its corresponding
+attachment. It also enforces an exact typed key schema with no extras. The
+separate database-health summary remains derived from the supported attachment
+and is checked against its integrity/FK conclusions.
+
+Attachment manifest parsing validates an exact four-row list and unique exact
+identifiers before constructing a map, preventing duplicate-key collapse. The
+collector records the candidate Git tree in its canonical manifest and rechecks
+exact HEAD, tree, and clean state before the run, after the test run, after
+xcresult inspection/export, and immediately before manifest publication. Any
+drift exits before a successful evidence output can be claimed.
+
+Attachment containment, producer, verifier, bash syntax, Python compile, diff,
+and appcast no-change contracts pass at `ba6c3fa`. Xcode runtime verification
+remains intentionally unclaimed because the local execution usage gate remains
+blocked; the previously documented focused/adjacent and attested-run runtime
+gates still require rerun.
