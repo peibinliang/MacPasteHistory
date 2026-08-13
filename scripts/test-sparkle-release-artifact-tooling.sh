@@ -822,6 +822,31 @@ expect_failure_containing \
     --formal-update \
     "$archive_path"
 
+candidate_archive="$TEST_ROOT/MacPasteHistory-1.1.0-8-rc.0123456789ab.zip"
+candidate_root="$TEST_ROOT/candidate-root"
+candidate_app="$candidate_root/粘易.app"
+mkdir -p "$candidate_root"
+/usr/bin/ditto "$archive_app" "$candidate_app"
+/usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$candidate_app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string 8 "$candidate_app/Contents/Info.plist"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$candidate_app" "$candidate_archive"
+(
+    cd "$(dirname "$candidate_archive")"
+    /usr/bin/shasum -a 256 "$(basename "$candidate_archive")" \
+        >"$(basename "$candidate_archive").sha256"
+)
+expect_success \
+    "candidate verifier accepts exact commit-scoped internal name" \
+    "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    --candidate-name rc.0123456789ab \
+    "$candidate_archive"
+expect_failure_containing \
+    "candidate archive cannot pass formal update mode" \
+    "Developer ID Application signature is required" \
+    "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    --formal-update \
+    "$candidate_archive"
+
 echo "# Sparkle Release Artifact Tooling Self-Test"
 echo
 echo "| Field | Value |"
