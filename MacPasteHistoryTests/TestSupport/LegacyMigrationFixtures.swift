@@ -1,3 +1,5 @@
+import CryptoKit
+import Foundation
 import SQLite3
 
 @testable import MacPasteHistory
@@ -9,6 +11,9 @@ import SQLite3
 /// `6675a9b5d345d8c119de03099f318784383ea4b0`. The V5 SQL is copied from the immutable Pinned Slots
 /// migration commit `376b10918e42265b8258eca2737cc03ef89cb396`.
 enum LegacyMigrationFixtures {
+    static let publishedV105Tag = "v1.0.5"
+    static let publishedV105Commit = "6675a9b5d345d8c119de03099f318784383ea4b0"
+
     static func createPublishedV105V4(on database: DatabaseConnection) throws {
         try PublishedV105Migrator(database: database).migrate()
     }
@@ -22,6 +27,55 @@ enum LegacyMigrationFixtures {
                 name: "create_pinned_slots",
                 database: database
             )
+        }
+    }
+
+    /// Creates a source-attributed, read-only V1.0.5 V4 database/preferences/credential baseline.
+    ///
+    /// Every migration test must call `makeIsolatedCopy(named:)`; the authoritative baseline is
+    /// never opened by the production migrator. The recorded digest binds all regular files and
+    /// their relative paths so settings or credentials cannot drift independently of the database.
+    static func createImmutablePublishedV105UpgradeBaseline() throws -> PublishedV105UpgradeBaseline {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpastehistory-v105-baseline-\(UUID().uuidString)", isDirectory: true)
+        let databaseURL = rootURL.appendingPathComponent("history-v4.sqlite")
+        let settingsURL = rootURL.appendingPathComponent("settings.plist")
+        let credentialURL = rootURL.appendingPathComponent("ai-credential.fixture")
+        let attributionURL = rootURL.appendingPathComponent("source-attribution.plist")
+        do {
+            try FileManager.default.createDirectory(
+                at: rootURL,
+                withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let database = try DatabaseConnection(databaseURL: databaseURL)
+            try createPublishedV105V4(on: database)
+            try seedPublishedV105History(on: database)
+            try database.close()
+            try writePublishedV105Settings(to: settingsURL)
+            try Data("synthetic-local-credential-fixture".utf8).write(
+                to: credentialURL,
+                options: .withoutOverwriting
+            )
+            try writeSourceAttribution(to: attributionURL)
+            for fileURL in [databaseURL, settingsURL, credentialURL, attributionURL] {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o400],
+                    ofItemAtPath: fileURL.path
+                )
+            }
+            let checksum = try PublishedV105UpgradeBaseline.checksum(of: rootURL)
+            return PublishedV105UpgradeBaseline(
+                rootURL: rootURL,
+                databaseURL: databaseURL,
+                settingsURL: settingsURL,
+                credentialURL: credentialURL,
+                recordedChecksum: checksum
+            )
+        } catch {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: rootURL.path)
+            try? FileManager.default.removeItem(at: rootURL)
+            throw error
         }
     }
 
@@ -48,6 +102,102 @@ enum LegacyMigrationFixtures {
         }
     }
 
+    private static func seedPublishedV105History(on database: DatabaseConnection) throws {
+        try database.execute(
+            """
+            INSERT INTO clipboard_history (
+                id, content_type, text_content, file_path, thumbnail_path,
+                source_app, source_bundle_id, content_hash, text_length,
+                file_size, image_width, image_height, is_favorite, is_sensitive,
+                created_at, updated_at, image_format, searchable_text, detected_type,
+                first_captured_at, last_captured_at, capture_count, reuse_copy_count,
+                paste_count, ocr_status
+            ) VALUES
+                (1051, 'text', 'synthetic v105 upgrade searchable', NULL, NULL,
+                 'Synthetic Editor', 'com.example.synthetic-editor', 'v105-text-hash', 32,
+                 NULL, NULL, NULL, 1, 0,
+                 '2026-01-05 10:00:00', '2026-01-05 10:04:00', NULL,
+                 'synthetic v105 upgrade searchable', 'plainText',
+                 '2026-01-05 10:00:00', '2026-01-05 10:04:00', 4, 2, 3, 'notStarted'),
+                (1052, 'image', NULL, 'synthetic-images/v105-fixture.png',
+                 'synthetic-images/v105-fixture-thumbnail.png', 'Synthetic Preview',
+                 'com.example.synthetic-preview', 'v105-image-hash', 0,
+                 2048, 64, 48, 0, 0,
+                 '2026-01-05 11:00:00', '2026-01-05 11:00:00', 'png', '', 'image',
+                 '2026-01-05 11:00:00', '2026-01-05 11:00:00', 1, 0, 0, 'notStarted');
+            """
+        )
+    }
+
+    private static func writePublishedV105Settings(to url: URL) throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_767_609_600)
+        let blockedApps = [
+            BlockedAppEntry(
+                bundleID: "com.example.enabled",
+                displayName: "Synthetic Enabled App",
+                isEnabled: true,
+                createdAt: fixedDate,
+                updatedAt: fixedDate
+            ),
+            BlockedAppEntry(
+                bundleID: "com.example.disabled",
+                displayName: "Synthetic Disabled App",
+                isEnabled: false,
+                createdAt: fixedDate,
+                updatedAt: fixedDate
+            )
+        ]
+        let blockedData = try JSONEncoder().encode(blockedApps)
+        guard let blockedJSON = String(data: blockedData, encoding: .utf8) else {
+            throw DatabaseError.invalidInput("Synthetic blocked-app fixture is not UTF-8")
+        }
+        let values: [String: Any] = [
+            UserDefaultsConfig.Key.shouldRecordText.rawValue: false,
+            UserDefaultsConfig.Key.shouldRecordImage.rawValue: true,
+            UserDefaultsConfig.Key.maxTextHistoryCount.rawValue: 321,
+            UserDefaultsConfig.Key.maxImageHistoryCount.rawValue: 45,
+            UserDefaultsConfig.Key.maxImageSizeInBytes.rawValue: 5_242_880,
+            UserDefaultsConfig.Key.totalStorageCapInBytes.rawValue: 125_829_120,
+            UserDefaultsConfig.Key.historyRetentionDays.rawValue: 42,
+            UserDefaultsConfig.Key.launchAtStartup.rawValue: true,
+            UserDefaultsConfig.Key.showDockIcon.rawValue: true,
+            UserDefaultsConfig.Key.preferredLanguage.rawValue: "en",
+            UserDefaultsConfig.Key.appAppearance.rawValue: AppAppearance.dark.rawValue,
+            UserDefaultsConfig.Key.recordingPaused.rawValue: true,
+            UserDefaultsConfig.Key.filterSensitiveContent.rawValue: true,
+            UserDefaultsConfig.Key.hasAcknowledgedSensitiveContentRisk.rawValue: true,
+            UserDefaultsConfig.Key.shortcutKeyCode.rawValue: 8,
+            UserDefaultsConfig.Key.shortcutModifiers.rawValue: 1_280,
+            UserDefaultsConfig.Key.automaticPasteEnabled.rawValue: true,
+            UserDefaultsConfig.Key.aiModelIdentifier.rawValue: "synthetic-v105-model",
+            UserDefaultsConfig.Key.hasAcknowledgedAIRemoteProcessing.rawValue: true,
+            UserDefaultsConfig.Key.aiTranslationTarget.rawValue: AITranslationTarget.english.rawValue,
+            UserDefaultsConfig.Key.blockedApps.rawValue: blockedJSON
+        ]
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: values,
+            format: .xml,
+            options: 0
+        )
+        try data.write(to: url, options: .withoutOverwriting)
+    }
+
+    private static func writeSourceAttribution(to url: URL) throws {
+        let values: [String: Any] = [
+            "sourceTag": publishedV105Tag,
+            "sourceCommit": publishedV105Commit,
+            "databaseSchemaVersion": 4,
+            "fixtureData": "Synthetic payloads only",
+            "migrationSource": "PublishedV105Migrator frozen in LegacyMigrationFixtures.swift"
+        ]
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: values,
+            format: .xml,
+            options: 0
+        )
+        try data.write(to: url, options: .withoutOverwriting)
+    }
+
     private static let createPinnedSlotsSQL = """
     CREATE TABLE pinned_slots (
         slot_number INTEGER PRIMARY KEY CHECK(slot_number BETWEEN 1 AND 9),
@@ -70,6 +220,85 @@ enum LegacyMigrationFixtures {
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     """
+}
+
+struct PublishedV105UpgradeBaseline {
+    let rootURL: URL
+    let databaseURL: URL
+    let settingsURL: URL
+    let credentialURL: URL
+    let recordedChecksum: String
+
+    func currentChecksum() throws -> String {
+        try Self.checksum(of: rootURL)
+    }
+
+    func makeIsolatedCopy(named name: String) throws -> PublishedV105UpgradeCandidate {
+        let safeName = name.replacingOccurrences(
+            of: "[^A-Za-z0-9._-]",
+            with: "-",
+            options: .regularExpression
+        )
+        guard safeName.isEmpty == false else {
+            throw DatabaseError.invalidInput("Upgrade candidate name is empty")
+        }
+        guard try currentChecksum() == recordedChecksum else {
+            throw DatabaseError.invalidInput("Published V1.0.5 baseline checksum changed")
+        }
+        let candidateRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "macpastehistory-v105-upgrade-\(safeName)-\(UUID().uuidString)",
+                isDirectory: true
+            )
+        try FileManager.default.copyItem(at: rootURL, to: candidateRoot)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidateRoot.path)
+        for filename in ["history-v4.sqlite", "settings.plist", "ai-credential.fixture", "source-attribution.plist"] {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o600],
+                ofItemAtPath: candidateRoot.appendingPathComponent(filename).path
+            )
+        }
+        return PublishedV105UpgradeCandidate(rootURL: candidateRoot)
+    }
+
+    func remove() {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: rootURL.path)
+        try? FileManager.default.removeItem(at: rootURL)
+    }
+
+    static func checksum(of rootURL: URL) throws -> String {
+        guard let enumerator = FileManager.default.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            throw DatabaseError.invalidInput("Unable to enumerate upgrade fixture")
+        }
+        let fileURLs = enumerator.compactMap { $0 as? URL }.filter { url in
+            (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }.sorted { $0.path < $1.path }
+        var digestInput = Data()
+        for fileURL in fileURLs {
+            let relativePath = String(fileURL.path.dropFirst(rootURL.path.count + 1))
+            digestInput.append(Data(relativePath.utf8))
+            digestInput.append(0)
+            digestInput.append(try Data(contentsOf: fileURL, options: .uncached))
+            digestInput.append(0)
+        }
+        return SHA256.hash(data: digestInput).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+struct PublishedV105UpgradeCandidate {
+    let rootURL: URL
+
+    var databaseURL: URL { rootURL.appendingPathComponent("history-v4.sqlite") }
+    var settingsURL: URL { rootURL.appendingPathComponent("settings.plist") }
+    var credentialURL: URL { rootURL.appendingPathComponent("ai-credential.fixture") }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: rootURL)
+    }
 }
 
 private final class PublishedV105Migrator {

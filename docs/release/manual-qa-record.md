@@ -398,6 +398,25 @@ valid evidence for this section. Record the source installation path, pre/post
 counts, timestamps, screenshots or logs that contain no clipboard payloads, and
 the tester for every passed row.
 
+Automated migration evidence is deliberately narrower than the manual matrix.
+`V11UpgradeEvidenceTests` uses a synthetic, source-attributed V1.0.5 V4 database,
+preferences, and local credential-presence fixture; verifies immutable-baseline
+copies, V5/V6/V7 convergence, unavailable-FTS fallback/retry, stage rollback,
+reopen behavior, integrity, and foreign keys; and writes no clipboard payload to
+evidence. Validate a retained focused result bundle with:
+
+```bash
+scripts/verify-v1-1-upgrade-evidence.sh \
+  --expected-commit <40-character-candidate-commit> \
+  /absolute/path/to/v1.1-upgrade-evidence
+```
+
+This automated evidence proves database migration, preference preservation, and
+local credential presence only. It does not prove GUI behavior, Sparkle download,
+signature validation, application replacement, restart, or the formal installed
+upgrade. Consequently, every manual row below remains **Not run** until direct
+evidence from the exact release candidate exists.
+
 | Scenario | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|
 | V1.0.5 baseline captured | Installed app reports V1.0.5 (7) and pre-upgrade history, favorites, settings, and shortcut values are recorded. | ⬜ Not run | TBD |

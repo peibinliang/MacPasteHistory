@@ -23,6 +23,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
 
         XCTAssertEqual(capability, .available)
         try assertSchemaVersions(expectedHighestMigration: 7, userVersion: 7, database: database)
+        try assertSchemaConvergesWithFreshV110(database: database)
         try assertPublishedHistoryPreserved(database: database)
         try assertDatabaseHealthy(database: database)
         try assertPublishedSettingsAndCredentialPreserved(candidate: candidate)
@@ -49,6 +50,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
         XCTAssertFalse(try tableExists("clipboard_history_fts", database: unavailableDatabase))
         try assertRelationalFallbackFindsHistory(database: unavailableDatabase)
         try unavailableDatabase.close()
+        XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
 
         let retryCandidate = try baseline.makeIsolatedCopy(named: "search-retry")
         defer { retryCandidate.remove() }
@@ -87,6 +89,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
             try assertStageRolledBack(stage: stage, database: failedDatabase)
             try assertPublishedHistoryPreserved(database: failedDatabase)
             try failedDatabase.close()
+            XCTAssertEqual(try baseline.currentChecksum(), originalChecksum)
 
             let retryCandidate = try baseline.makeIsolatedCopy(named: "retry-v\(stage.rawValue)")
             defer { retryCandidate.remove() }
@@ -296,14 +299,26 @@ private extension V11UpgradeEvidenceTests {
         let config = UserDefaultsConfig(defaults: defaults)
         XCTAssertFalse(config.shouldRecordText, file: file, line: line)
         XCTAssertTrue(config.shouldRecordImage, file: file, line: line)
+        XCTAssertEqual(config.maxTextHistoryCount, 321, file: file, line: line)
+        XCTAssertEqual(config.maxImageHistoryCount, 45, file: file, line: line)
+        XCTAssertEqual(config.maxImageSizeInBytes, 5_242_880, file: file, line: line)
+        XCTAssertEqual(config.totalStorageCapInBytes, 125_829_120, file: file, line: line)
+        XCTAssertEqual(config.historyRetentionDays, 42, file: file, line: line)
+        XCTAssertTrue(config.launchAtStartup, file: file, line: line)
+        XCTAssertTrue(config.showDockIcon, file: file, line: line)
+        XCTAssertEqual(config.preferredLanguage, "en", file: file, line: line)
+        XCTAssertEqual(config.appAppearance, .dark, file: file, line: line)
+        XCTAssertTrue(config.recordingPaused, file: file, line: line)
         XCTAssertTrue(config.filterSensitiveContent, file: file, line: line)
+        XCTAssertTrue(config.hasAcknowledgedSensitiveContentRisk, file: file, line: line)
         XCTAssertEqual(config.shortcutConfiguration, ShortcutConfiguration(keyCode: 8, modifiers: 1_280), file: file, line: line)
         XCTAssertEqual(config.aiModelIdentifier, "synthetic-v105-model", file: file, line: line)
         XCTAssertEqual(config.aiTranslationTarget, .english, file: file, line: line)
         XCTAssertTrue(config.hasAcknowledgedAIRemoteProcessing, file: file, line: line)
         XCTAssertTrue(config.automaticPasteEnabled, file: file, line: line)
-        XCTAssertTrue(
-            try LocalFileAICredentialStore(fileURL: candidate.credentialURL).hasAPIKey(),
+        XCTAssertEqual(
+            try LocalFileAICredentialStore(fileURL: candidate.credentialURL).readAPIKey(),
+            "synthetic-local-credential-fixture",
             file: file,
             line: line
         )
@@ -358,6 +373,50 @@ private extension V11UpgradeEvidenceTests {
     ) throws {
         XCTAssertEqual(try scalarText("PRAGMA integrity_check;", database: database), "ok", file: file, line: line)
         XCTAssertEqual(try scalarInt("SELECT COUNT(*) FROM pragma_foreign_key_check;", database: database), 0, file: file, line: line)
+    }
+
+    func assertSchemaConvergesWithFreshV110(
+        database: DatabaseConnection,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let fresh = try TemporaryDatabase()
+        defer { fresh.remove() }
+        XCTAssertEqual(
+            try MigrationManager(
+                database: fresh.connection,
+                capabilityProbe: { Self.supportedCapabilities }
+            ).migrate(),
+            .available,
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(
+            try schemaSignature(database: database),
+            try schemaSignature(database: fresh.connection),
+            file: file,
+            line: line
+        )
+    }
+
+    func schemaSignature(database: DatabaseConnection) throws -> [String] {
+        let statement = try database.prepare(
+            """
+            SELECT type || '|' || name || '|' || tbl_name || '|' || COALESCE(sql, '')
+            FROM sqlite_schema
+            WHERE name NOT LIKE 'sqlite_%'
+            ORDER BY type, name;
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let value = sqlite3_column_text(statement, 0) else {
+                throw DatabaseError.stepFailed("Schema signature contains a missing value")
+            }
+            rows.append(String(cString: value))
+        }
+        return rows
     }
 
     func assertRelationalFallbackFindsHistory(
