@@ -130,3 +130,57 @@ app/output directory was supplied for an operator run.
   Release app evidence. A formal distributable release remains blocked until
   Developer ID signing, notarization, the other release tasks, manual/product
   gates, and separate authorization are completed.
+
+## FixRound1: Reviewer follow-up
+
+### RED
+
+- RED commit: `2a457b5 test: cover immutable candidate publication gaps`
+- The expanded 16-case contract failed exactly at all reviewer findings before
+  production changes: an Info.plist-only archived-app mutation passed manifest
+  verification; broken candidate signatures and missing Sandbox entitlement
+  reported instead of failing; self-consistent `1.1.1 (9)` candidates passed;
+  and simulated publish collision/failure overwrote or left partial output.
+
+### GREEN
+
+- Complete app tree binding now uses
+  `scripts/release-candidate-app-tree-digest.py`. Canonical v1 digest input is
+  a sorted UTF-8 relative-path stream below the physical app root. Each entry
+  includes type, POSIX mode, path, and regular-file bytes or literal symlink
+  target. Unsupported entries, broken links, and links escaping the app root
+  are rejected. Resource forks/xattrs are deliberately excluded as transport
+  metadata so the canonical value remains reproducible across ZIP extraction.
+- The packager extracts its staged ZIP and records that archived app-tree
+  digest as `App SHA-256`; it separately records `Source app SHA-256` and
+  requires equality before publication. Candidate manifest verification safely
+  extracts the ZIP, recomputes the complete archived tree digest, recomputes
+  the physical source tree digest, and requires all three values to agree.
+- Publishing now uses hard-link creation as an exclusive no-clobber primitive.
+  A collision leaves the pre-existing target untouched. Any failure after the
+  first published link rolls back only links created by this invocation; staged
+  state is separately removed. The two named hooks are enabled only when
+  `MACPASTE_HISTORY_RC_TEST_MODE=1`; unsupported hook values fail closed.
+- Candidate package and manifest modes now require exact `1.1.0 (8)`, a valid
+  strict code-signature verification, and a real App Sandbox entitlement.
+  Ad-hoc identity may still be an internally labelled RC only when its
+  integrity validation succeeds. Formal Developer ID/notarization requirements
+  remain unchanged.
+- The Sparkle regression candidate fixture was explicitly re-signed with the
+  required Sandbox entitlement so it represents a valid internal candidate.
+
+### Verification
+
+```text
+scripts/test-v1-1-release-candidate-packaging.sh  # PASS, 16 cases
+scripts/test-sparkle-release-artifact-tooling.sh  # PASS
+bash -n <all Task 3 shell scripts>                # PASS
+git diff --check                                  # PASS
+git status --short docs/appcast.xml               # empty
+```
+
+### Minor concern
+
+The app-tree digest has an explicit v1 canonical algorithm and intentionally
+excludes xattrs/resource forks. ZIP SHA-256 continues to bind the exact
+transport artifact; the tree digest binds all portable app bundle contents.
