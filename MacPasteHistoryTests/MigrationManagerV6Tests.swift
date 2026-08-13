@@ -43,7 +43,7 @@ final class MigrationManagerV6Tests: XCTestCase {
     func testMigrate_whenVersion4DatabaseExists_shouldUpgradeThroughV5AndV6WithoutChangingHistory() throws {
         let temporary = try TemporaryDatabase()
         defer { temporary.remove() }
-        try createBaseline(version: 4, database: temporary.connection)
+        try LegacyMigrationFixtures.createPublishedV105V4(on: temporary.connection)
         try insertHistory(id: 41, hash: "v4-to-v6", database: temporary.connection)
 
         try MigrationManager(database: temporary.connection).migrate()
@@ -61,7 +61,7 @@ final class MigrationManagerV6Tests: XCTestCase {
     func testMigrate_whenVersion5DatabaseExists_shouldPreserveHistoryAndPinnedSlots() throws {
         let temporary = try TemporaryDatabase()
         defer { temporary.remove() }
-        try createBaseline(version: 5, database: temporary.connection)
+        try LegacyMigrationFixtures.createPinnedSlotsV5(on: temporary.connection)
         try insertHistory(id: 51, hash: "v5-to-v6", database: temporary.connection)
         try temporary.connection.execute(
             "INSERT INTO pinned_slots (slot_number, snapshot_kind, text_content) VALUES (5, 'customText', 'stable');"
@@ -78,6 +78,89 @@ final class MigrationManagerV6Tests: XCTestCase {
             database: temporary.connection
         ), 1)
         XCTAssertEqual(try versionRowCount(6, in: temporary.connection), 1)
+    }
+
+    func testMigrate_freshV4AndV5Fixtures_shouldConvergeOnV6SchemaAndDataBehavior() throws {
+        let fixtures: [(String, (DatabaseConnection) throws -> Void)] = [
+            ("fresh", { _ in }),
+            ("published-v1.0.5-v4", LegacyMigrationFixtures.createPublishedV105V4),
+            ("pinned-slots-v5", LegacyMigrationFixtures.createPinnedSlotsV5)
+        ]
+        var schemas: [String: Set<String>] = [:]
+
+        for (name, prepare) in fixtures {
+            let temporary = try TemporaryDatabase()
+            defer { temporary.remove() }
+            try prepare(temporary.connection)
+            try MigrationManager(
+                database: temporary.connection,
+                capabilityProbe: { FTS5Capabilities(supportsFTS5: false, supportsTrigramTokenizer: false) }
+            ).migrate()
+            try insertHistory(id: 91, hash: "\(name)-history", database: temporary.connection)
+            try insertTag(id: 91, name: "Fixture", key: "fixture", database: temporary.connection)
+            try insertAssociation(historyID: 91, tagID: 91, database: temporary.connection)
+            try insertCollection(
+                id: 91, name: "Fixture", key: "fixture", query: "tag:fixture",
+                version: 1, order: 0, database: temporary.connection
+            )
+
+            schemas[name] = try organizationSchema(in: temporary.connection)
+            XCTAssertEqual(
+                try scalarInt("SELECT COUNT(*) FROM history_tags;", database: temporary.connection),
+                1,
+                name
+            )
+            XCTAssertEqual(
+                try scalarInt("SELECT COUNT(*) FROM smart_collections;", database: temporary.connection),
+                1,
+                name
+            )
+            XCTAssertEqual(try versionRowCount(6, in: temporary.connection), 1, name)
+        }
+
+        XCTAssertEqual(schemas["published-v1.0.5-v4"], schemas["fresh"])
+        XCTAssertEqual(schemas["pinned-slots-v5"], schemas["fresh"])
+    }
+
+    func testPublishedV105Startup_whenV6DataExists_shouldIgnoreAdditiveSchemaWithoutDowngrade() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try LegacyMigrationFixtures.createPublishedV105V4(on: temporary.connection)
+        try MigrationManager(
+            database: temporary.connection,
+            capabilityProbe: { FTS5Capabilities(supportsFTS5: false, supportsTrigramTokenizer: false) }
+        ).migrate()
+        try insertHistory(id: 101, hash: "downgrade-history", database: temporary.connection)
+        try insertTag(id: 101, name: "Persistent", key: "persistent", database: temporary.connection)
+        try insertAssociation(historyID: 101, tagID: 101, database: temporary.connection)
+        try insertCollection(
+            id: 101, name: "Persistent", key: "persistent", query: "tag:persistent",
+            version: 1, order: 0, database: temporary.connection
+        )
+        let userVersionBeforeOlderStartup = try scalarInt(
+            "PRAGMA user_version;",
+            database: temporary.connection
+        )
+
+        try LegacyMigrationFixtures.reopenWithPublishedV105(on: temporary.connection)
+
+        XCTAssertEqual(try scalarInt(
+            "SELECT COUNT(*) FROM tags WHERE id = 101;",
+            database: temporary.connection
+        ), 1)
+        XCTAssertEqual(try scalarInt(
+            "SELECT COUNT(*) FROM history_tags WHERE history_id = 101;",
+            database: temporary.connection
+        ), 1)
+        XCTAssertEqual(try scalarInt(
+            "SELECT COUNT(*) FROM smart_collections WHERE id = 101;",
+            database: temporary.connection
+        ), 1)
+        XCTAssertEqual(try versionRowCount(6, in: temporary.connection), 1)
+        XCTAssertEqual(
+            try scalarInt("PRAGMA user_version;", database: temporary.connection),
+            userVersionBeforeOlderStartup
+        )
     }
 
     func testV6Schema_shouldEnforceFrozenChecksAndUniqueness() throws {
@@ -185,7 +268,7 @@ final class MigrationManagerV6Tests: XCTestCase {
     func testMigrate_whenV6Fails_shouldRollbackEveryV6TableAndVersionThenRetryCleanly() throws {
         let temporary = try TemporaryDatabase()
         defer { temporary.remove() }
-        try createBaseline(version: 5, database: temporary.connection)
+        try LegacyMigrationFixtures.createPinnedSlotsV5(on: temporary.connection)
         try temporary.connection.execute(
             "CREATE VIEW smart_collections AS SELECT 1 AS incompatible_schema;"
         )
@@ -235,20 +318,6 @@ final class MigrationManagerV6Tests: XCTestCase {
         XCTAssertEqual(try scalarInt("SELECT COUNT(*) FROM history_tags;", database: reopened), 1)
         XCTAssertEqual(try scalarInt("SELECT COUNT(*) FROM smart_collections;", database: reopened), 1)
         XCTAssertEqual(try versionRowCount(6, in: reopened), 1)
-    }
-
-    private func createBaseline(version: Int, database: DatabaseConnection) throws {
-        try MigrationManager(database: database).migrate()
-        for table in ["history_tags", "smart_collections", "tags"] where try tableExists(table, database: database) {
-            try database.execute("DROP TABLE \(table);")
-        }
-        try database.execute("DELETE FROM schema_migrations WHERE version = 6;")
-        if version == 4 {
-            if try tableExists("pinned_slots", database: database) {
-                try database.execute("DROP TABLE pinned_slots;")
-            }
-            try database.execute("DELETE FROM schema_migrations WHERE version = 5;")
-        }
     }
 
     private func insertHistory(id: Int, hash: String, database: DatabaseConnection) throws {
@@ -416,6 +485,28 @@ final class MigrationManagerV6Tests: XCTestCase {
             throw DatabaseError.stepFailed(database.lastErrorMessage)
         }
         return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    private func organizationSchema(in database: DatabaseConnection) throws -> Set<String> {
+        let statement = try database.prepare(
+            """
+            SELECT type || ':' || name || ':' || COALESCE(sql, '')
+            FROM sqlite_schema
+            WHERE name IN (
+                'tags', 'sqlite_autoindex_tags_1',
+                'history_tags', 'sqlite_autoindex_history_tags_1', 'idx_history_tags_tag_history',
+                'smart_collections', 'sqlite_autoindex_smart_collections_1',
+                'sqlite_autoindex_smart_collections_2'
+            );
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+        var rows: Set<String> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let value = sqlite3_column_text(statement, 0) else { continue }
+            rows.insert(String(cString: value))
+        }
+        return rows
     }
 
     private func removeDatabaseFiles(at url: URL) {
