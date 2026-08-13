@@ -325,16 +325,21 @@ final class SettingsViewModelTests: XCTestCase {
 
     @MainActor
     func testApplicationRuleCommands_shouldDisableReenableAndRemoveRule() throws {
-        let rule = try ApplicationRule(
+        let removableRule = try ApplicationRule(
             bundleID: "com.example.editor",
             displayName: "Editor",
             action: .dontRecord
         )
-        config.applicationRules = [rule]
+        let preservedRule = try ApplicationRule(
+            bundleID: "com.example.browser",
+            displayName: "Browser",
+            action: .record
+        )
+        config.applicationRules = [removableRule, preservedRule]
         let viewModel = makeViewModel()
         viewModel.loadSettings()
 
-        viewModel.setApplicationRuleEnabled(rule, isEnabled: false)
+        viewModel.setApplicationRuleEnabled(removableRule, isEnabled: false)
         XCTAssertFalse(config.applicationRules[0].isEnabled)
         XCTAssertFalse(viewModel.applicationRules[0].isEnabled)
 
@@ -343,8 +348,33 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.applicationRules[0].isEnabled)
 
         viewModel.removeApplicationRule(viewModel.applicationRules[0])
-        XCTAssertTrue(config.applicationRules.isEmpty)
-        XCTAssertTrue(viewModel.applicationRules.isEmpty)
+
+        XCTAssertEqual(config.applicationRules, [preservedRule])
+        XCTAssertEqual(viewModel.applicationRules, [preservedRule])
+        let reloadedViewModel = makeViewModel()
+        reloadedViewModel.loadSettings()
+        XCTAssertEqual(reloadedViewModel.applicationRules, [preservedRule])
+    }
+
+    func testApplicationRuleSettingsControls_shouldExposeAccessibleActionsAndScopedRemoval() throws {
+        let settingsSource = try String(
+            contentsOf: repositoryRoot.appendingPathComponent("MacPasteHistory/Views/SettingsView.swift"),
+            encoding: .utf8
+        )
+        let applicationRulesSource = try XCTUnwrap(
+            settingsSource.range(of: "private var privacySection").map { range in
+                String(settingsSource[range.lowerBound...])
+            }
+        )
+
+        XCTAssertGreaterThanOrEqual(
+            applicationRulesSource.components(separatedBy: ".accessibilityLabel(L10n.string(\"Action\"))").count - 1,
+            2,
+            "Both the rule editor and each row's action picker need a stable VoiceOver label."
+        )
+        XCTAssertTrue(applicationRulesSource.contains("Button(role: .destructive)"))
+        XCTAssertTrue(applicationRulesSource.contains("Label(L10n.string(\"Remove\"), systemImage: \"minus.circle\")"))
+        XCTAssertTrue(applicationRulesSource.contains("viewModel.removeApplicationRule(rule)"))
     }
 
     @MainActor
@@ -589,6 +619,12 @@ final class SettingsViewModelTests: XCTestCase {
             aiCredentialStore: aiCredentialStore,
             aiTokenUsageRepository: aiTokenUsageRepository
         )
+    }
+
+    private var repositoryRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
     }
 }
 

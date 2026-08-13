@@ -70,7 +70,9 @@ Search V2 keeps the same public query syntax. Stable letter/digit literal terms 
 
 ## Tags And Smart Collections
 
-V1.1 now has the local data, search, mutation, and dynamic-execution boundaries for Tags and Smart Collections. User-facing History row/detail Tag controls and Collection navigation are not connected on the current branch, so this section describes the implemented contract rather than completed manual UI evidence.
+To organize a text or image History item, open its **More Actions** menu and choose **Manage Tags**, or open the item detail and choose **Manage Tags** there. The Tag sheet shows currently attached Tags and reusable Tags. You can create and attach a new Tag, assign an existing Tag, remove it from only the current item, rename it everywhere, or request confirmed deletion of the reusable Tag from every item.
+
+The **Smart Collections** bar in the main panel lists saved searches. Choose **New Smart Collection**, enter a name and structured query, and save it. Choose a Collection to execute its query. Its adjacent menu can edit it, move it up or down, or request confirmed deletion; **All** leaves the active Collection and returns to ordinary History browsing. Deleting a Collection removes only its saved definition.
 
 - A Tag name contains 1–32 user-perceived characters after trimming, cannot contain control characters, and is reused when its Unicode-normalized identity already exists.
 - Each text or image History item accepts at most 20 distinct Tags. Attach, detach, rename, and confirmed Tag deletion preserve the History payload.
@@ -78,6 +80,8 @@ V1.1 now has the local data, search, mutation, and dynamic-execution boundaries 
 - A Smart Collection stores a unique 1–64 character name and the original 1–512 character structured query. At most 100 definitions are stored in stable user order.
 - Collections never store membership rows or payload copies. Opening or refreshing one dynamically executes its query through the ordinary search pipeline.
 - A valid Collection that references a deleted Tag returns zero matches. A malformed stored query, unsupported query version, or candidate-provider failure returns no History and preserves the definition for edit/retry.
+
+These controls are connected in the current branch, but the release record still keeps their GUI, accessibility, localization, persistence, cleanup, and error-path scenarios as **Not run** until a tester records direct evidence.
 
 ## Content Actions And OCR
 

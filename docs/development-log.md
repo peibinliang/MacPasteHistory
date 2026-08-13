@@ -450,7 +450,8 @@
 - Extended confirmed Clear All so Collections, associations, Tags, and History delete in one SQLite transaction before existing best-effort file cleanup. Ordinary cleanup ignores Tags and preserves unused reusable Tags.
 - Added matching English, Simplified Chinese, and Traditional Chinese controls, bounds, confirmation, fail-closed, empty-state, accessibility, retry, and Clear All messages. Documentation records the V6 schema, rollback, search, cleanup, privacy, and V7 consumer contract.
 - Organization metadata remains local and payload-free in public logs, with no new network path, Keychain access, Accessibility request, automation permission, entitlement, analytics, or external storage.
-- History row/detail Tag controls and Collection navigation remain unconnected. Manual macOS UI, accessibility, keyboard, relaunch, compact/light/dark, cleanup, and Clear All QA remain open; no automated evidence substitutes for those gates.
+- Connected History row/detail **Manage Tags** entry points and the main-panel Smart Collections bar, including create/open/edit/reorder and confirmed Collection deletion. Manual macOS UI, accessibility, keyboard, relaunch, compact/light/dark, cleanup, and Clear All QA remain open; no automated evidence substitutes for those gates.
+- Reconciled the READMEs and user guide with those wired entry points, replaced the legacy blocked-only release row with Application Rules coverage, and added explicit V1.1 Application Rules plus Tags/Smart Collections manual matrices. Every new manual result remains `Not run` pending direct evidence.
 
 ## 2026-08-12 — V1.1 FTS5 Search V2
 

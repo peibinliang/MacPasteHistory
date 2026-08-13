@@ -67,4 +67,99 @@ final class PrivacyServiceTests: XCTestCase {
         XCTAssertEqual(service.applicationAction(for: "COM.EXAMPLE.PASSWORDS"), .dontRecord)
         XCTAssertEqual(service.applicationAction(for: "com.example.other"), .record)
     }
+
+    func testCapturePolicy_shouldReturnExplicitReasonsInPrivacyPrecedenceOrder() {
+        let policy = CapturePolicy()
+
+        XCTAssertEqual(
+            policy.decide(
+                isRecordingPaused: true,
+                applicationAction: .dontRecord,
+                normalizedBundleID: "com.example.passwords",
+                sensitiveContentEvaluation: { true },
+                isNormalCaptureEnabled: false
+            ),
+            .reject(.recordingPaused)
+        )
+        XCTAssertEqual(
+            policy.decide(
+                isRecordingPaused: false,
+                applicationAction: .dontRecord,
+                normalizedBundleID: "com.example.passwords",
+                sensitiveContentEvaluation: { true },
+                isNormalCaptureEnabled: false
+            ),
+            .reject(.applicationRuleDontRecord(bundleID: "com.example.passwords"))
+        )
+        XCTAssertEqual(
+            policy.decide(
+                isRecordingPaused: false,
+                applicationAction: .record,
+                normalizedBundleID: "com.example.editor",
+                sensitiveContentEvaluation: { true },
+                isNormalCaptureEnabled: false
+            ),
+            .reject(.sensitiveContent)
+        )
+        XCTAssertEqual(
+            policy.decide(
+                isRecordingPaused: false,
+                applicationAction: .record,
+                normalizedBundleID: "com.example.editor",
+                sensitiveContentEvaluation: { false },
+                isNormalCaptureEnabled: false
+            ),
+            .reject(.normalCaptureDisabled)
+        )
+        XCTAssertEqual(
+            policy.decide(
+                isRecordingPaused: false,
+                applicationAction: .record,
+                normalizedBundleID: "com.example.editor",
+                sensitiveContentEvaluation: { false },
+                isNormalCaptureEnabled: true
+            ),
+            .allow
+        )
+    }
+
+    func testCapturePolicy_shouldNotInspectSensitivePayloadAfterEarlierRejection() {
+        let policy = CapturePolicy()
+        var sensitiveInspectionCount = 0
+        let inspectSensitiveContent = {
+            sensitiveInspectionCount += 1
+            return true
+        }
+
+        _ = policy.decide(
+            isRecordingPaused: true,
+            applicationAction: .record,
+            normalizedBundleID: "com.example.editor",
+            sensitiveContentEvaluation: inspectSensitiveContent,
+            isNormalCaptureEnabled: true
+        )
+        _ = policy.decide(
+            isRecordingPaused: false,
+            applicationAction: .dontRecord,
+            normalizedBundleID: "com.example.passwords",
+            sensitiveContentEvaluation: inspectSensitiveContent,
+            isNormalCaptureEnabled: true
+        )
+
+        XCTAssertEqual(sensitiveInspectionCount, 0)
+    }
+
+    func testCapturePolicyRejectionReason_shouldContainPolicyMetadataButNoClipboardPayload() {
+        let copiedSecret = "Authorization: Bearer must-never-enter-a-policy-result"
+        let decision = CapturePolicy().decide(
+            isRecordingPaused: false,
+            applicationAction: .dontRecord,
+            normalizedBundleID: "com.example.passwords",
+            sensitiveContentEvaluation: { copiedSecret.isEmpty },
+            isNormalCaptureEnabled: true
+        )
+
+        XCTAssertEqual(decision, .reject(.applicationRuleDontRecord(bundleID: "com.example.passwords")))
+        XCTAssertFalse(String(reflecting: decision).contains(copiedSecret))
+    }
 }

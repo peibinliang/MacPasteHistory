@@ -45,13 +45,13 @@
 - Ranks results using text relevance, fuzzy matching, recency, usage, favorites, and source application signals
 - Includes long-text details, image previews, pagination, favorites, and per-item deletion
 
-### Tags and Smart Collections (V1.1 internal capability)
+### Tags and Smart Collections
 
-- Implements data and ViewModel operations to create or reuse, attach, detach, rename, and confirm deletion of Tags for text and image History; Tag names contain 1–32 user-perceived characters and each History item accepts at most 20 distinct Tags
+- Opens **Manage Tags** from a text or image History row's More Actions menu or its detail view to create or reuse, attach, detach, rename, and confirm deletion of Tags; Tag names contain 1–32 user-perceived characters and each History item accepts at most 20 distinct Tags
 - Uses one Unicode trimming, normalization, and locale-independent case-folding contract; deleting a Tag removes only the Tag and its associations, never History payloads
-- Stores each Smart Collection as a unique name, original structured query, and stable order without membership rows or History payload copies; names contain 1–64 characters, queries 1–512, and the app permits at most 100 Collections
+- Uses the main panel's **Smart Collections** bar to create, open, edit, move up or down, and confirm deletion of Collections. Each definition stores a unique name, original structured query, and stable order without membership rows or History payload copies; names contain 1–64 characters, queries 1–512, and the app permits at most 100 Collections
 - Dynamically executes every open or refresh through the same parser, filter, candidate-provider, and ranking pipeline as ordinary search; deleted referenced Tags produce zero matches and malformed queries, unknown query versions, or provider failures fail closed
-- Persistence, search, the Tag-management ViewModel, dynamic Collection execution, and app dependency wiring are implemented. History row/detail Tag controls and Collection navigation remain unconnected, so internal APIs are not presented as completed manual UI evidence
+- These interfaces are connected on the current branch. Release readiness still requires the manual QA record for accessibility, all three languages, relaunch persistence, cleanup boundaries, and error feedback; automated tests are not presented as real GUI evidence
 
 ### Pinned Slots
 

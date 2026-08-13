@@ -233,9 +233,60 @@ scripts/verify-release-screenshot-assets.sh
 |---|---|---|---|
 | Pause recording | New clipboard content is not saved while paused. | ⬜ Not run | TBD |
 | Sensitive text | Password/token-like sample is skipped. | ⬜ Not run | TBD |
-| Blocked app | Content from blocked app is skipped. | ⬜ Not run | TBD |
+| Application Rules privacy gate | Content from an observed app with an enabled **Don't Record** rule is skipped for both text and images. | ⬜ Not run | TBD |
 | Logs | Logs contain no full clipboard content or sensitive data. | ⬜ Not run | TBD |
 | Local storage | History and images stay under app Application Support. | ⬜ Not run | TBD |
+
+## V1.1 Application Rules
+
+These scenarios validate the user-visible replacement for legacy Blocked Apps.
+Use an isolated Release profile and synthetic, non-private clipboard content.
+For upgrade cases, preserve copies of the pre-upgrade preferences and record only
+rule metadata, screenshots, and payload-free logs. Foreground attribution is
+best-effort; compare the observed application shown by the UI rather than
+claiming the pasteboard identified the true origin. Leave every row as **Not
+run** until a tester records the date, commit, app path, macOS version, locale,
+steps, and direct result.
+
+| Scenario | Steps | Expected Result | Result | Evidence / Notes |
+|---|---|---|---|---|
+| Fresh install default Record | Start with no Application Rules, copy synthetic text and an image from an identifiable external app | With recording active and other normal gates enabled, both changes remain eligible for capture; no rule is created implicitly. | ⬜ Not run | TBD |
+| Enabled Don't Record | Add an enabled **Don't Record** rule for an external app, then copy synthetic text and an image from that observed app | Neither change is saved, and payload-free feedback/log evidence does not expose the copied text or image. | ⬜ Not run | TBD |
+| Enabled Record | Change the same rule to **Record**, then copy allowed synthetic text and an image | Both changes continue through the normal content-type, validation, deduplication, and persistence gates. | ⬜ Not run | TBD |
+| Missing and disabled rules | Test one app with no matching rule and one with its matching rule disabled | Both use default **Record** behavior without deleting the disabled rule. | ⬜ Not run | TBD |
+| Pause overrides Record | Enable a **Record** rule, pause global recording, then copy text and an image from that app | Nothing is saved while paused. Resuming restores rule evaluation without changing the rule. | ⬜ Not run | TBD |
+| Sensitive filter overrides Record | Enable a **Record** rule and sensitive filtering, then copy the approved synthetic sensitive fixtures from that app | Matching sensitive text is skipped; **Record** does not bypass sensitive filtering. | ⬜ Not run | Record fixture paths, not payloads. |
+| Content-type gates after Record | With an enabled **Record** rule, disable text recording and then image recording while copying the corresponding synthetic content | The disabled content type is not saved; **Record** does not force persistence. | ⬜ Not run | TBD |
+| Enabled legacy migration | Upgrade a profile containing an enabled legacy Blocked Apps entry and no corresponding new rule | One enabled **Don't Record** rule appears with preserved application identity, and capture remains blocked. | ⬜ Not run | Preserve pre/post preference evidence paths. |
+| Disabled legacy migration | Upgrade a profile containing a disabled legacy Blocked Apps entry and no corresponding new rule | One disabled **Don't Record** rule appears with preserved application identity, but default **Record** behavior applies while it stays disabled. | ⬜ Not run | Preserve pre/post preference evidence paths. |
+| Migration idempotence and later edits | After migration, edit the rule's name/action/enabled state, relaunch twice, and revisit Privacy settings | No duplicate appears and the user's newer rule values remain authoritative; the legacy preference remains retained through V1.1. | ⬜ Not run | TBD |
+| Malformed new rules fail safe | In a controlled QA profile, provide malformed new-rule data while a valid enabled legacy block remains | The legacy application remains excluded, malformed data is not replaced with an empty rule list, and diagnostics contain no clipboard payload. | ⬜ Not run | Record controlled fixture and redacted log paths. |
+| Add and normalize a manual rule | Enter a display name and Bundle ID with surrounding whitespace/case variation, add it, then attempt an equivalent duplicate | One normalized rule is stored; the duplicate is rejected with actionable localized feedback. | ⬜ Not run | TBD |
+| Edit, enable, disable, and remove | Exercise every row control, relaunch after each persisted state, then remove the rule | Each valid change persists and takes effect; removal deletes only that rule and applications with no enabled match return to default **Record**. | ⬜ Not run | Record the exact remove interaction presented by the build. |
+| Last external app while Settings is frontmost | Observe an external app, open Settings so MacPasteHistory is frontmost, then choose **Use Last External App** | The form proposes the previously observed external app, never MacPasteHistory itself. | ⬜ Not run | TBD |
+| Two external applications | Copy synthetic content from two identifiable external apps and alternate their rules | Each clipboard change uses one observed foreground snapshot consistently for rule lookup and saved source metadata. | ⬜ Not run | Do not claim exact pasteboard origin. |
+| Rapid focus change around copy | Change focus rapidly between external apps around a synthetic copy | Behavior follows the single observed foreground app, remains internally consistent, and the Privacy disclosure does not promise exact attribution. | ⬜ Not run | Record observed identity and timing without payload. |
+| Unavailable external identity | In a controlled state with no valid last external app, choose **Use Last External App** | No rule is created; the UI gives an actionable explanation and leaves manual Bundle ID entry available. | ⬜ Not run | TBD |
+| Three localized Privacy interfaces | Repeat add/edit/action/enable/remove, validation, and attribution-disclosure checks in English, Simplified Chinese, and Traditional Chinese | Labels, actions, errors, enabled state, and best-effort explanation are complete, readable, and accessibility-identifiable in all three languages. | ⬜ Not run | Record screenshot and accessibility-inspection paths. |
+
+## V1.1 Tags And Smart Collections
+
+These are user-visible organization workflows. Automated repository, search,
+and ViewModel tests do not replace direct GUI evidence. Use synthetic History in
+an isolated Release profile and leave every row as **Not run** until observed.
+
+| Scenario | Steps | Expected Result | Result | Evidence / Notes |
+|---|---|---|---|---|
+| Tag entry points | Open **Manage Tags** from a representative text row, image row, and each detail view | Every entry point opens the same accessible management flow for the selected item. | ⬜ Not run | TBD |
+| Create, reuse, attach, and detach | Create a valid Tag, attach it to both text and image History, then remove it from one item | Equivalent Tag input reuses one Tag; visible chips and search state update without changing either History payload. | ⬜ Not run | TBD |
+| Tag validation and limit | Exercise blank, control-character, over-32-character, Unicode-equivalent, and 21st-distinct-Tag inputs | Invalid inputs and the 21st Tag are rejected with localized actionable feedback; the prior associations remain intact. | ⬜ Not run | Use synthetic names and record no clipboard payload. |
+| Rename and confirmed delete | Rename a reused Tag, cancel deletion once, then confirm it | Rename updates associated rows/search; cancellation preserves everything; confirmation removes the Tag and associations but no History. | ⬜ Not run | TBD |
+| Tag structured search | Search one quoted Tag, repeated distinct Tags, and a malformed Tag token | Valid repeated Tags use AND semantics; malformed input stays removable and never broadens to all History. | ⬜ Not run | TBD |
+| Create and open Smart Collection | Save a valid named structured query, add newly matching History, and reopen the Collection | The saved Collection appears in the main-panel bar and dynamically includes the new match without copied membership. | ⬜ Not run | TBD |
+| Collection validation and failure | Exercise duplicate/blank/oversized definitions, malformed queries, and a controlled unsupported query version/provider failure | Save errors are actionable; persisted invalid/unsupported/failed execution shows no History and never falls back to an unfiltered list. | ⬜ Not run | Record controlled fixture and redacted error paths. |
+| Edit, reorder, relaunch, and delete | Edit a Collection, move it up/down, relaunch, cancel delete once, then confirm | Definition and order persist; cancellation preserves it; confirmed deletion removes only the Collection definition. | ⬜ Not run | TBD |
+| Organization cleanup boundaries | Delete/clean tagged History, delete a referenced Tag, then confirm Clear All Data | Ordinary cleanup does not treat Tags as protection; a deleted referenced Tag yields zero Collection matches; Clear All Data removes Tags, associations, and Collections with other managed data. | ⬜ Not run | TBD |
+| Organization localization and accessibility | Repeat representative Tag and Collection flows in all three supported languages using keyboard and accessibility inspection | Controls, confirmation dialogs, validation, errors, focus, and labels remain usable in English, Simplified Chinese, and Traditional Chinese. | ⬜ Not run | Record evidence paths. |
 
 ## V1.0.2 Sensitive Filtering Regression
 
