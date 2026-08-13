@@ -30,6 +30,9 @@ write_attachment() {
     /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert sourceContractSHA256 -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert actualBaselineSHA256Before -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert actualBaselineSHA256After -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$ATTACHMENTS/$file"
 }
 
 write_attachment supported.plist \
@@ -93,6 +96,23 @@ elif ! run_producer >/dev/null 2>&1; then
 else
     [[ -f "$OUTPUT/upgrade-evidence.plist" ]] || failures+=("metadata missing")
     [[ -f "$OUTPUT/.upgrade-evidence-produced" ]] || failures+=("producer provenance marker missing")
+    /usr/bin/python3 - "$OUTPUT/.upgrade-evidence-produced" "$COMMIT" "$RUN_ID" <<'PY' || failures+=("producer marker is not a canonical artifact manifest")
+import json, re, sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    value = json.load(stream)
+assert value["format"] == 2 and value["candidateCommit"] == sys.argv[2]
+assert value["runID"] == sys.argv[3]
+assert set(value["artifacts"]) == {
+    "baseline.sha256", "database-health.plist", "focused-upgrade-tests.xcresult",
+    "reopen-summary.plist", "rollback-retry-summary.plist",
+    "supported-capability-summary.plist", "unavailable-capability-summary.plist",
+    "upgrade-evidence.plist",
+}
+assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in value["artifacts"].values())
+PY
+    if rg -q 'plutil -insert (candidateCommit|evidenceRunID)' "$PRODUCER"; then
+        failures+=("producer can relabel old xcresult attachments after the run")
+    fi
 
     rm -rf "$OUTPUT"
     /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
@@ -117,6 +137,12 @@ else
     rm -rf "$OUTPUT"
     printf '%s\n' 'clipboard_payload=forbidden' >"$ATTACHMENTS/unsafe.log"
     if run_producer >/dev/null 2>&1; then failures+=("payload-shaped attachment accepted"); fi
+
+    rm "$ATTACHMENTS/unsafe.log"
+    /usr/bin/plutil -replace actualBaselineSHA256After -string cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc \
+        "$ATTACHMENTS/supported.plist"
+    rm -rf "$OUTPUT"
+    if run_producer >/dev/null 2>&1; then failures+=("actual fixture digest drift accepted"); fi
 fi
 
 if [[ "${#failures[@]}" -gt 0 ]]; then
