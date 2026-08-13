@@ -106,6 +106,90 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertFalse(candidates.contains { $0.textContent == "legacy fallback match 0" })
     }
 
+    func testCandidates_whenRuntimeCapabilityIsUnavailable_shouldUseBoundedLegacyRecallDespiteV7Schema() async throws {
+        for index in 0..<501 {
+            _ = try repository.saveText(
+                "runtime fallback match \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: Date(timeIntervalSince1970: Double(index))
+            )
+        }
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("runtime fallback match"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 500
+        )
+        let provider = SearchCandidateProvider(
+            databaseURL: temporaryDatabase.url,
+            searchV2Capability: .unavailable
+        )
+
+        let candidates = try await provider.candidates(for: request)
+
+        XCTAssertEqual(candidates.count, 500)
+        XCTAssertEqual(candidates.first?.textContent, "runtime fallback match 500")
+        XCTAssertFalse(candidates.contains { $0.textContent == "runtime fallback match 0" })
+    }
+
+    func testIndexedCandidatePage_whenSearchV2IsUnavailable_shouldReturnEveryRelationalBucketIDOnce() async throws {
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let exact = try repository.saveText(
+            "needle",
+            sourceApp: nil,
+            sourceBundleID: nil,
+            capturedAt: baseDate
+        )
+        var expectedIDs: Set<Int64> = [exact.id]
+        for index in 0..<51 {
+            let prefix = try repository.saveText(
+                "needle prefix \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: baseDate.addingTimeInterval(Double(index + 1))
+            )
+            let substring = try repository.saveText(
+                "context needle substring \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: baseDate.addingTimeInterval(Double(index + 101))
+            )
+            expectedIDs.insert(prefix.id)
+            expectedIDs.insert(substring.id)
+        }
+        XCTAssertGreaterThan(expectedIDs.count, SearchCandidatePage.minimumPageSize)
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("needle"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 500
+        )
+        let provider = SearchCandidateProvider(
+            databaseURL: temporaryDatabase.url,
+            searchV2Capability: .unavailable
+        )
+
+        var recalledIDs: [Int64] = []
+        var cursor: SearchCandidateCursor?
+        repeat {
+            let page = try await provider.indexedCandidatePage(
+                for: request,
+                after: cursor,
+                pageSize: SearchCandidatePage.minimumPageSize
+            )
+            recalledIDs.append(contentsOf: page.items.map(\.id))
+            cursor = page.nextCursor
+        } while cursor != nil
+
+        XCTAssertEqual(Set(recalledIDs), expectedIDs)
+        XCTAssertEqual(recalledIDs.count, expectedIDs.count)
+    }
+
     func testCandidates_findsOCRTextWhileImageFilterStillIncludesDetectedJSONImage() async throws {
         let image = try repository.saveImage(
             StoredClipboardImage(fileURL: URL(fileURLWithPath: "/tmp/ocr-image.png"), thumbnailURL: URL(fileURLWithPath: "/tmp/ocr-thumb.png"), contentHash: "ocr-image", fileSize: 1, width: 1, height: 1, format: .png),

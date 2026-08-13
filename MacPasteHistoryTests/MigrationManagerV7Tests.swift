@@ -178,6 +178,37 @@ final class MigrationManagerV7Tests: XCTestCase {
         XCTAssertNotNil(initializer.currentDatabase())
     }
 
+    func testMigrate_whenV7IsRecordedButRuntimeCapabilityIsUnavailable_shouldReportUnavailable() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        XCTAssertEqual(try MigrationManager(database: temporary.connection).migrate(), .available)
+        let unsupportedMigrator = MigrationManager(
+            database: temporary.connection,
+            capabilityProbe: {
+                FTS5Capabilities(supportsFTS5: true, supportsTrigramTokenizer: false)
+            }
+        )
+
+        let capability = try unsupportedMigrator.migrate()
+
+        XCTAssertEqual(capability, .unavailable)
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
+    func testMigrate_whenV7IsRecordedButInstalledSchemaIsStale_shouldReportUnavailable() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        XCTAssertEqual(try MigrationManager(database: temporary.connection).migrate(), .available)
+        try temporary.connection.execute("DROP TRIGGER clipboard_history_fts_au_searchable_text;")
+
+        let capability = try MigrationManager(database: temporary.connection).migrate()
+
+        XCTAssertEqual(capability, .unavailable)
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
     func testMigrate_whenRebuiltIndexIsMissingBaseRow_shouldRollbackV7AndRetryWithoutLosingV6History() throws {
         let temporary = try TemporaryDatabase()
         defer { temporary.remove() }
