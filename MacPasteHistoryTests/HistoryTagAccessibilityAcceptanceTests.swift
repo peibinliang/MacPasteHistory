@@ -87,6 +87,77 @@ final class HistoryTagAccessibilityAcceptanceTests: XCTestCase {
         }
     }
 
+    func testTagSheet_shouldRenderLoadedAttachedAndReusableTagStatesInCompactWidth() async throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        _ = try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        let history = try historyRepository.saveText(
+            "stateful Tag layout fixture",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let attachedTags = try ["One", "Two", "Three", "Four", "Five", "Six"].map {
+            try tagRepository.createOrReuseTag(named: $0)
+        }
+        let reusableTag = try tagRepository.createOrReuseTag(named: "Free")
+        for tag in attachedTags {
+            _ = try tagRepository.attachTag(id: tag.id, toHistoryID: history.id)
+        }
+        let viewModel = makeViewModel(
+            tagRepository: tagRepository,
+            historyRepository: historyRepository,
+            historyItem: history
+        )
+
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.historyItem.tags, attachedTags)
+        XCTAssertEqual(viewModel.availableTags, attachedTags + [reusableTag])
+        let rendered = render(
+            HistoryTagManagementView(viewModel: viewModel)
+                .frame(width: 360),
+            size: NSSize(width: 360, height: 420)
+        )
+        XCTAssertLessThanOrEqual(rendered.fittingSize.width, 360)
+        XCTAssertLessThanOrEqual(rendered.fittingSize.height, 420)
+    }
+
+    func testTagSheet_shouldRenderFailureFeedbackAndEmptyReusableStateWhenLoadFails() async throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        _ = try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        let history = try historyRepository.saveText(
+            "missing history layout fixture",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let viewModel = makeViewModel(
+            tagRepository: tagRepository,
+            historyRepository: historyRepository,
+            historyItem: history
+        )
+        try historyRepository.deleteItem(id: history.id)
+
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.feedback, .failed(.historyNotFound))
+        XCTAssertEqual(
+            viewModel.feedback?.localizationKey,
+            "This history item no longer exists."
+        )
+        XCTAssertTrue(viewModel.availableTags.isEmpty)
+        let rendered = render(
+            HistoryTagManagementView(viewModel: viewModel),
+            size: NSSize(width: 360, height: 420)
+        )
+        XCTAssertLessThanOrEqual(rendered.fittingSize.width, 360)
+        XCTAssertLessThanOrEqual(rendered.fittingSize.height, 420)
+    }
+
     private func tagManagementSource() throws -> String {
         let repositoryURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -97,6 +168,27 @@ final class HistoryTagAccessibilityAcceptanceTests: XCTestCase {
             ),
             encoding: .utf8
         )
+    }
+
+    private func makeViewModel(
+        tagRepository: HistoryTagRepository,
+        historyRepository: ClipboardHistoryRepository,
+        historyItem: ClipboardHistoryItem
+    ) -> HistoryTagManagementViewModel {
+        HistoryTagManagementViewModel(
+            tagRepository: tagRepository,
+            historyRepository: historyRepository,
+            historyItem: historyItem,
+            didMutate: { _, _ in }
+        )
+    }
+
+    private func render<Content: View>(_ content: Content, size: NSSize) -> NSHostingView<Content> {
+        let hostingView = NSHostingView(rootView: content)
+        hostingView.frame = NSRect(origin: .zero, size: size)
+        hostingView.layoutSubtreeIfNeeded()
+        hostingView.displayIfNeeded()
+        return hostingView
     }
 
     private func assertContainsAll(
