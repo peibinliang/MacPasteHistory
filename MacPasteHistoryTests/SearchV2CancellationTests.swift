@@ -46,30 +46,25 @@ final class SearchV2CancellationTests: XCTestCase {
         XCTAssertEqual(response.results.first?.matchedTerms, ["archive", "xy"])
     }
 
-    func testIndexedPhase_shouldUseAnalyzerNormalizationForNormalizationSensitiveTerms() async throws {
+    func testNormalizationSensitiveTerms_shouldUseCompatibilityWithoutStartingIndexedPhase() async throws {
         let provider = ControlledPhasedRecallProvider()
         let sleeper = ControlledV2SearchSleeper()
         let coordinator = SearchCoordinator(recallProvider: provider, sleeper: sleeper)
         let input = "Ａrchive xy tag:ＣＡＦÉ"
-        let expectedTerms = FTSQueryAnalyzer().analyze(
-            terms: SearchQueryParser().parse(input).terms
-        ).indexedTerms
         let task = Task {
             await coordinator.search(input: input, loadedItems: [], filters: SearchUIFilters())
         }
         await sleeper.waitForSleepCount(1)
         await sleeper.resumeNext()
-        await provider.waitForIndexed(query: input)
-        let capturedIndexedRequest = await provider.indexedRequest(query: input)
-        let indexedRequest = try XCTUnwrap(capturedIndexedRequest)
-        await provider.resumeIndexed(query: input, items: [])
         await provider.waitForCompatibility(query: input)
+        let capturedCompatibilityRequest = await provider.compatibilityRequest(query: input)
+        let compatibilityRequest = try XCTUnwrap(capturedCompatibilityRequest)
         await provider.resumeCompatibility(query: input, items: [])
         _ = await task.value
 
-        XCTAssertEqual(indexedRequest.parsedQuery.terms, expectedTerms)
-        XCTAssertEqual(indexedRequest.parsedQuery.tags.map(\.normalizedKey), ["café"])
-        XCTAssertNotEqual(indexedRequest.parsedQuery.terms, SearchQueryParser().parse(input).terms)
+        XCTAssertNil(await provider.indexedRequest(query: input))
+        XCTAssertTrue(compatibilityRequest.parsedQuery.terms.isEmpty)
+        XCTAssertEqual(compatibilityRequest.parsedQuery.tags.map(\.normalizedKey), ["café"])
     }
 
     func testCoordinator_shouldUnionDedupeAndRankAcrossIndexedAndFallbackPhases() async {

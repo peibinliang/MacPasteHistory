@@ -279,8 +279,16 @@ actor SearchCoordinator: SearchCoordinating {
                 )
                 indexedCandidates = try await provider.indexedCandidates(for: indexedRequest)
             case .compatibility(let limit):
+                let compatibilityRequest = SearchCandidateRequest(
+                    parsedQuery: request.parsedQuery.replacingTerms([]),
+                    storageContentType: request.storageContentType,
+                    sourceFilter: request.sourceFilter,
+                    timeRange: request.timeRange,
+                    favoritesOnly: request.favoritesOnly,
+                    limit: request.limit
+                )
                 compatibilityCandidates = try await provider.compatibilityCandidates(
-                    for: request,
+                    for: compatibilityRequest,
                     limit: limit
                 )
             }
