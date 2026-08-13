@@ -24,24 +24,18 @@ final class FTSScalePerformanceTests: XCTestCase {
             try scalarInt("SELECT COUNT(*) FROM clipboard_history;", database: temporary.connection),
             manifest.retainedRowCount
         )
-        XCTAssertEqual(
-            try indexedIDs(term: "selectivequartz", database: temporary.connection),
-            manifest.selectiveMatchIDs
-        )
-        XCTAssertEqual(try indexedIDs(term: "commonneedle", database: temporary.connection), manifest.commonMatchIDs)
-        XCTAssertEqual(try indexedIDs(term: "中文检索", database: temporary.connection), manifest.chineseMatchIDs)
-        XCTAssertEqual(
-            try indexedIDs(term: "alpha中文", database: temporary.connection),
-            manifest.mixedScriptMatchIDs
-        )
-        XCTAssertEqual(try indexedIDs(term: "ocrneedle", database: temporary.connection), manifest.ocrMatchIDs)
-        XCTAssertEqual(try indexedIDs(term: "derivedneedle", database: temporary.connection), manifest.derivedMatchIDs)
-        XCTAssertEqual(try filteredIDs(database: temporary.connection), manifest.taggedFavoriteTerminalIDs)
 
         let provider = SearchCandidateProvider(databaseURL: temporary.url)
         let selectiveRequest = request(query: "selectivequartz")
         let commonRequest = request(query: "commonneedle")
-        let ranker = SearchRanker(now: { Date(timeIntervalSince1970: 2_000_000_000) })
+        let ranker = SearchRanker(now: { Date(timeIntervalSince1970: 4_102_444_800) })
+        try await assertExactSearchMatrix(
+            manifest: manifest,
+            provider: provider,
+            ranker: ranker,
+            database: temporary.connection,
+            phase: "migration/backfill"
+        )
         let selectiveWarmup = try await provider.indexedCandidates(for: selectiveRequest)
         let commonWarmup = try await provider.indexedCandidates(for: commonRequest)
         XCTAssertEqual(
@@ -52,21 +46,9 @@ final class FTSScalePerformanceTests: XCTestCase {
             ranker.rank(items: commonWarmup, terms: ["commonneedle"]).map(\.item.id),
             manifest.commonRankedIDs
         )
-        let compatibility = try await provider.compatibilityCandidates(
-            for: request(query: "短词甲"),
-            limit: 500
-        )
-        XCTAssertEqual(
-            compatibility.map(\.id),
-            Array(manifest.shortMatchIDs.sorted(by: >).prefix(500))
-        )
-        let emojiCompatibility = try await provider.compatibilityCandidates(
-            for: request(query: "emoji🧪sample"),
-            limit: 500
-        )
-        XCTAssertEqual(
-            emojiCompatibility.map(\.id),
-            Array(manifest.emojiMatchIDs.sorted(by: >).prefix(500))
+        try await assertCancellationAndLatestGeneration(
+            provider: provider,
+            manifest: manifest
         )
         let samples = sampleCount()
         var durations: [Double] = []
@@ -101,9 +83,12 @@ final class FTSScalePerformanceTests: XCTestCase {
         let rebuild = try await healthService.rebuild()
         let rebuildDuration = rebuildStart.duration(to: .now)
         XCTAssertEqual(rebuild.report.status, .healthy)
-        XCTAssertEqual(
-            try indexedIDs(term: "selectivequartz", database: temporary.connection),
-            manifest.selectiveMatchIDs
+        try await assertExactSearchMatrix(
+            manifest: manifest,
+            provider: provider,
+            ranker: ranker,
+            database: temporary.connection,
+            phase: "rebuild"
         )
 
         let journal = try scalarText("PRAGMA journal_mode;", database: temporary.connection)
@@ -128,14 +113,128 @@ final class FTSScalePerformanceTests: XCTestCase {
     }
 
     private func request(query: String) -> SearchCandidateRequest {
-        SearchCandidateRequest(
-            parsedQuery: SearchQueryParser().parse(query),
-            storageContentType: nil,
-            sourceFilter: .all,
-            timeRange: .all,
-            favoritesOnly: false,
+        let parsedQuery = SearchQueryParser().parse(query)
+        let merged = SearchFilterMerger().merge(parsedQuery: parsedQuery, controls: SearchUIFilters())
+        return SearchCandidateRequest(
+            parsedQuery: parsedQuery,
+            storageContentType: merged.storageContentType,
+            sourceFilter: merged.sourceFilter,
+            timeRange: merged.timeRange,
+            favoritesOnly: merged.favoritesOnly,
             limit: 500
         )
+    }
+
+    private func assertExactSearchMatrix(
+        manifest: FTSScaleExpectedManifest,
+        provider: SearchCandidateProvider,
+        ranker: SearchRanker,
+        database: DatabaseConnection,
+        phase: String
+    ) async throws {
+        let retainedIDs = Set((1...Int64(manifest.rowCount)).filter { manifest.deletedIDs.contains($0) == false })
+        XCTAssertEqual(try allIndexedIDs(database: database), retainedIDs, "\(phase): exact FTS row coverage")
+        XCTAssertEqual(try indexedIDs(term: "selectivequartz", database: database), manifest.selectiveMatchIDs)
+        XCTAssertEqual(try indexedIDs(term: "commonneedle", database: database), manifest.commonMatchIDs)
+        XCTAssertEqual(try indexedIDs(term: "中文检索", database: database), manifest.chineseMatchIDs)
+        XCTAssertEqual(try indexedIDs(term: "alpha中文", database: database), manifest.mixedScriptMatchIDs)
+        XCTAssertEqual(try indexedIDs(term: "ocrneedle", database: database), manifest.ocrMatchIDs)
+        XCTAssertEqual(try indexedIDs(term: "derivedneedle", database: database), manifest.derivedMatchIDs)
+        XCTAssertEqual(try filteredIDs(database: database), manifest.taggedFavoriteTerminalIDs)
+
+        for expected in manifest.structuredCases {
+            let request = request(query: expected.query)
+            let candidates = try await provider.indexedCandidates(for: request)
+            XCTAssertEqual(Set(candidates.map(\.id)), expected.matchIDs, "\(phase): \(expected.name) membership")
+            XCTAssertEqual(
+                ranker.rank(items: candidates, terms: request.parsedQuery.terms).map(\.item.id),
+                expected.rankedIDs,
+                "\(phase): \(expected.name) rank order"
+            )
+        }
+        for expected in manifest.compatibilityCases {
+            let request = request(query: expected.query)
+            let candidates = try await provider.compatibilityCandidates(for: request, limit: 500)
+            XCTAssertEqual(Set(candidates.map(\.id)), expected.matchIDs, "\(phase): \(expected.name) membership")
+            XCTAssertEqual(
+                ranker.rank(items: candidates, terms: request.parsedQuery.terms).map(\.item.id),
+                expected.rankedIDs,
+                "\(phase): \(expected.name) rank order"
+            )
+        }
+        let compatibilityCoordinator = SearchCoordinator(
+            recallProvider: provider,
+            sleeper: FTSScaleImmediateSleeper()
+        )
+        for expected in manifest.matcherCompatibilityCases {
+            let response = await compatibilityCoordinator.search(
+                input: expected.query,
+                loadedItems: [],
+                filters: SearchUIFilters()
+            )
+            XCTAssertTrue(response.isCurrent, "\(phase): \(expected.name) remained current")
+            XCTAssertEqual(
+                Set(response.results.map(\.item.id)),
+                expected.matchIDs,
+                "\(phase): \(expected.name) membership"
+            )
+            XCTAssertEqual(response.results.map(\.item.id), expected.rankedIDs, "\(phase): \(expected.name) rank order")
+        }
+    }
+
+    private func assertCancellationAndLatestGeneration(
+        provider: SearchCandidateProvider,
+        manifest: FTSScaleExpectedManifest
+    ) async throws {
+        let cancellationProvider = FTSScaleBlockingRecallProvider(
+            provider: provider,
+            blockedQuery: "commonneedle"
+        )
+        let cancellationCoordinator = SearchCoordinator(
+            recallProvider: cancellationProvider,
+            sleeper: FTSScaleImmediateSleeper()
+        )
+        let cancelledTask = Task {
+            await cancellationCoordinator.search(
+                input: "commonneedle",
+                loadedItems: [],
+                filters: SearchUIFilters()
+            )
+        }
+        await cancellationProvider.waitUntilBlocked()
+        await cancellationCoordinator.cancelCurrentSearch()
+        await cancellationProvider.release()
+        let cancelled = await cancelledTask.value
+        XCTAssertFalse(cancelled.isCurrent)
+        XCTAssertTrue(cancelled.results.isEmpty)
+
+        let generationProvider = FTSScaleBlockingRecallProvider(
+            provider: provider,
+            blockedQuery: "commonneedle"
+        )
+        let generationCoordinator = SearchCoordinator(
+            recallProvider: generationProvider,
+            sleeper: FTSScaleImmediateSleeper()
+        )
+        let olderTask = Task {
+            await generationCoordinator.search(
+                input: "commonneedle",
+                loadedItems: [],
+                filters: SearchUIFilters()
+            )
+        }
+        await generationProvider.waitUntilBlocked()
+        let latest = await generationCoordinator.search(
+            input: "selectivequartz",
+            loadedItems: [],
+            filters: SearchUIFilters()
+        )
+        await generationProvider.release()
+        let older = await olderTask.value
+        XCTAssertTrue(latest.isCurrent)
+        XCTAssertEqual(latest.results.map(\.item.id), manifest.selectiveRankedIDs)
+        XCTAssertFalse(older.isCurrent)
+        XCTAssertTrue(older.results.isEmpty)
     }
 
     private func indexedIDs(term: String, database: DatabaseConnection) throws -> Set<Int64> {
@@ -159,6 +258,19 @@ final class FTSScalePerformanceTests: XCTestCase {
             }
         }
         return ids
+    }
+
+    private func allIndexedIDs(database: DatabaseConnection) throws -> Set<Int64> {
+        let statement = try database.prepare("SELECT rowid FROM clipboard_history_fts ORDER BY rowid DESC;")
+        defer { sqlite3_finalize(statement) }
+        var ids: Set<Int64> = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: ids.insert(sqlite3_column_int64(statement, 0))
+            case SQLITE_DONE: return ids
+            default: throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
+        }
     }
 
     private func filteredIDs(database: DatabaseConnection) throws -> Set<Int64> {
@@ -232,3 +344,53 @@ final class FTSScalePerformanceTests: XCTestCase {
 }
 
 private let FTS_SCALE_TEST_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+private struct FTSScaleImmediateSleeper: SearchSleeping {
+    func sleep(for delay: TimeInterval) async {}
+}
+
+private actor FTSScaleBlockingRecallProvider: SearchRecallCandidateProviding {
+    private let provider: SearchCandidateProvider
+    private let blockedQuery: String
+    private var didBlock = false
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    init(provider: SearchCandidateProvider, blockedQuery: String) {
+        self.provider = provider
+        self.blockedQuery = blockedQuery
+    }
+
+    func indexedCandidates(for request: SearchCandidateRequest) async throws -> [ClipboardHistoryItem] {
+        try await provider.indexedCandidates(for: request)
+    }
+
+    func indexedCandidatePage(
+        for request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) async throws -> SearchCandidatePage {
+        if request.parsedQuery.rawInput == blockedQuery, didBlock == false {
+            didBlock = true
+            await withCheckedContinuation { continuation in
+                releaseContinuation = continuation
+            }
+        }
+        return try await provider.indexedCandidatePage(for: request, after: cursor, pageSize: pageSize)
+    }
+
+    func compatibilityCandidates(
+        for request: SearchCandidateRequest,
+        limit: Int
+    ) async throws -> [ClipboardHistoryItem] {
+        try await provider.compatibilityCandidates(for: request, limit: limit)
+    }
+
+    func waitUntilBlocked() async {
+        while releaseContinuation == nil { await Task.yield() }
+    }
+
+    func release() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+}

@@ -18,6 +18,10 @@ final class FTSScaleFixtureTests: XCTestCase {
             XCTAssertFalse(first.ocrMatchIDs.isEmpty)
             XCTAssertFalse(first.derivedMatchIDs.isEmpty)
             XCTAssertFalse(first.taggedFavoriteTerminalIDs.isEmpty)
+            XCTAssertEqual(first.structuredCases.count, 33)
+            XCTAssertEqual(first.compatibilityCases.map(\.name), ["short", "chinese", "mixed-script", "emoji"])
+            XCTAssertEqual(first.matcherCompatibilityCases.map(\.name), ["normalization", "fuzzy-only"])
+            XCTAssertTrue(first.structuredCases.allSatisfy { $0.matchIDs == Set($0.rankedIDs) })
         }
     }
 
@@ -56,14 +60,16 @@ final class FTSScaleFixtureTests: XCTestCase {
     func testManifest_rankedExpectationsApplyFavoriteContractWithoutCallingSearchRanker() {
         let manifest = FTSScaleFixtureGenerator().expectedManifest(rowCount: 50_000)
         let favoriteCommonIDs = manifest.commonMatchIDs
-            .intersection(manifest.taggedFavoriteTerminalIDs)
+            .intersection(manifest.favoriteIDs)
             .sorted(by: >)
         let ordinaryCommonIDs = manifest.commonMatchIDs
-            .subtracting(manifest.taggedFavoriteTerminalIDs)
+            .subtracting(manifest.favoriteIDs)
             .sorted(by: >)
 
-        XCTAssertEqual(favoriteCommonIDs, [45_238, 30_159, 15_080])
+        XCTAssertFalse(favoriteCommonIDs.isEmpty)
         XCTAssertEqual(manifest.commonRankedIDs, favoriteCommonIDs + ordinaryCommonIDs)
-        XCTAssertEqual(manifest.selectiveRankedIDs, manifest.selectiveMatchIDs.sorted(by: >))
+        let favoriteSelectiveIDs = manifest.selectiveMatchIDs.intersection(manifest.favoriteIDs).sorted(by: >)
+        let ordinarySelectiveIDs = manifest.selectiveMatchIDs.subtracting(manifest.favoriteIDs).sorted(by: >)
+        XCTAssertEqual(manifest.selectiveRankedIDs, favoriteSelectiveIDs + ordinarySelectiveIDs)
     }
 }

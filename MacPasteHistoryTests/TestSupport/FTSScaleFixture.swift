@@ -52,14 +52,25 @@ struct FTSScaleExpectedManifest: Equatable {
     let ocrMatchIDs: Set<Int64>
     let derivedMatchIDs: Set<Int64>
     let taggedFavoriteTerminalIDs: Set<Int64>
+    let favoriteIDs: Set<Int64>
+    let structuredCases: [FTSScaleExpectedQuery]
+    let compatibilityCases: [FTSScaleExpectedQuery]
+    let matcherCompatibilityCases: [FTSScaleExpectedQuery]
 
     var retainedRowCount: Int { rowCount - deletedIDs.count }
+}
+
+struct FTSScaleExpectedQuery: Equatable {
+    let name: String
+    let query: String
+    let matchIDs: Set<Int64>
+    let rankedIDs: [Int64]
 }
 
 struct FTSScaleFixtureGenerator {
     static let seed: UInt64 = 0x4D_50_48_46_54_53_35
 
-    private static let baseEpoch: TimeInterval = 1_700_000_000
+    private static let baseEpoch: TimeInterval = 1_577_836_800
     private let dateCodec = SQLiteDateCodec()
 
     func generateV6Fixture(tier: FTSScaleTier, database: DatabaseConnection) throws -> FTSScaleExpectedManifest {
@@ -91,13 +102,18 @@ struct FTSScaleFixtureGenerator {
         var ocrIDs: Set<Int64> = []
         var derivedIDs: Set<Int64> = []
         var filteredIDs: Set<Int64> = []
+        var favoriteIDs: Set<Int64> = []
+        var terminalIDs: Set<Int64> = []
+        var jsonIDs: Set<Int64> = []
+        var workTagIDs: Set<Int64> = []
+        var reviewTagIDs: Set<Int64> = []
 
         for index in 0..<rowCount {
             let id = Int64(index + 1)
             let isDeleted = index % 997 == 0
             if isDeleted { deletedIDs.insert(id) }
             if index % 4093 == 0 { selectiveIDs.insert(id) }
-            if index % 17 == 0 { commonIDs.insert(id) }
+            if index % 17 == 0 || index % 887 == 0 { commonIDs.insert(id) }
             if index % 211 == 0 { chineseIDs.insert(id) }
             if index % 307 == 0 { mixedIDs.insert(id) }
             if index % 401 == 0 { emojiIDs.insert(id) }
@@ -105,8 +121,32 @@ struct FTSScaleFixtureGenerator {
             if index % 503 == 0 { ocrIDs.insert(id) }
             if index % 601 == 0 { derivedIDs.insert(id) }
             if index % 887 == 0 { filteredIDs.insert(id) }
+            if isFavorite(index: index) { favoriteIDs.insert(id) }
+            if isTerminal(index: index) { terminalIDs.insert(id) }
+            if isJSON(index: index) { jsonIDs.insert(id) }
+            if hasWorkTag(index: index) { workTagIDs.insert(id) }
+            if hasReviewTag(index: index) { reviewTagIDs.insert(id) }
         }
         let retained: (Set<Int64>) -> Set<Int64> = { $0.subtracting(deletedIDs) }
+        favoriteIDs = retained(favoriteIDs)
+        terminalIDs = retained(terminalIDs)
+        jsonIDs = retained(jsonIDs)
+        workTagIDs = retained(workTagIDs)
+        reviewTagIDs = retained(reviewTagIDs)
+        let retainedCommon = retained(commonIDs)
+        let structuredCases = expectedStructuredCases(
+            commonIDs: retainedCommon,
+            favoriteIDs: favoriteIDs,
+            terminalIDs: terminalIDs,
+            jsonIDs: jsonIDs,
+            workTagIDs: workTagIDs,
+            reviewTagIDs: reviewTagIDs
+        )
+        let compatibilityCases = expectedCompatibilityCases(
+            favoriteIDs: favoriteIDs,
+            deletedIDs: deletedIDs,
+            rowCount: rowCount
+        )
         return FTSScaleExpectedManifest(
             seed: Self.seed,
             rowCount: rowCount,
@@ -114,12 +154,12 @@ struct FTSScaleFixtureGenerator {
             selectiveMatchIDs: retained(selectiveIDs),
             selectiveRankedIDs: expectedRankedIDs(
                 matching: retained(selectiveIDs),
-                favorite: retained(filteredIDs)
+                favorite: favoriteIDs
             ),
-            commonMatchIDs: retained(commonIDs),
+            commonMatchIDs: retainedCommon,
             commonRankedIDs: expectedRankedIDs(
                 matching: retained(commonIDs),
-                favorite: retained(filteredIDs)
+                favorite: favoriteIDs
             ),
             chineseMatchIDs: retained(chineseIDs),
             mixedScriptMatchIDs: retained(mixedIDs),
@@ -127,8 +167,102 @@ struct FTSScaleFixtureGenerator {
             shortMatchIDs: retained(shortIDs),
             ocrMatchIDs: retained(ocrIDs),
             derivedMatchIDs: retained(derivedIDs),
-            taggedFavoriteTerminalIDs: retained(filteredIDs)
+            taggedFavoriteTerminalIDs: retained(filteredIDs),
+            favoriteIDs: favoriteIDs,
+            structuredCases: structuredCases,
+            compatibilityCases: compatibilityCases,
+            matcherCompatibilityCases: [
+                FTSScaleExpectedQuery(
+                    name: "normalization",
+                    query: "RE\u{301}SUME\u{301}ZEBRA",
+                    matchIDs: Set([Int64(rowCount)]),
+                    rankedIDs: [Int64(rowCount)]
+                ),
+                FTSScaleExpectedQuery(
+                    name: "fuzzy-only",
+                    query: "archvefixture",
+                    matchIDs: Set([Int64(rowCount - 1)]),
+                    rankedIDs: [Int64(rowCount - 1)]
+                )
+            ]
         )
+    }
+
+    private func expectedStructuredCases(
+        commonIDs: Set<Int64>,
+        favoriteIDs: Set<Int64>,
+        terminalIDs: Set<Int64>,
+        jsonIDs: Set<Int64>,
+        workTagIDs: Set<Int64>,
+        reviewTagIDs: Set<Int64>
+    ) -> [FTSScaleExpectedQuery] {
+        let parsedDate = SearchQueryParser().parse("after:2020-07-01").after
+        let afterDateIDs = Set(commonIDs.filter { id in
+            guard let parsedDate else { return false }
+            let date = Date(timeIntervalSince1970: Self.baseEpoch + Double(id - 1) * 3_600)
+            return date >= parsedDate
+        })
+        let dimensions: [(name: String, token: String, ids: Set<Int64>)] = [
+            ("app", "app:Terminal", terminalIDs),
+            ("type", "type:json", jsonIDs),
+            ("favorite", "fav:true", favoriteIDs),
+            ("date", "after:2020-07-01", afterDateIDs),
+            ("tag", "tag:\"Scale Work\"", workTagIDs)
+        ]
+        var cases: [FTSScaleExpectedQuery] = []
+        for mask in 1..<(1 << dimensions.count) {
+            let selected = dimensions.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element)
+            let matches = selected.reduce(commonIDs) { $0.intersection($1.ids) }
+            cases.append(FTSScaleExpectedQuery(
+                name: selected.map(\.name).joined(separator: "+"),
+                query: (["commonneedle"] + selected.map(\.token)).joined(separator: " "),
+                matchIDs: matches,
+                rankedIDs: expectedRankedIDs(matching: matches, favorite: favoriteIDs)
+            ))
+        }
+        let multipleTagMatches = commonIDs.intersection(workTagIDs).intersection(reviewTagIDs)
+        cases.append(FTSScaleExpectedQuery(
+            name: "multiple-tags",
+            query: "commonneedle tag:\"Scale Work\" tag:\"Scale Review\"",
+            matchIDs: multipleTagMatches,
+            rankedIDs: expectedRankedIDs(matching: multipleTagMatches, favorite: favoriteIDs)
+        ))
+        let fullMultipleTagMatches = dimensions.reduce(commonIDs) { $0.intersection($1.ids) }
+            .intersection(reviewTagIDs)
+        cases.append(FTSScaleExpectedQuery(
+            name: "app+type+favorite+date+multiple-tags",
+            query: "commonneedle app:Terminal type:json fav:true after:2020-07-01 "
+                + "tag:\"Scale Work\" tag:\"Scale Review\"",
+            matchIDs: fullMultipleTagMatches,
+            rankedIDs: expectedRankedIDs(matching: fullMultipleTagMatches, favorite: favoriteIDs)
+        ))
+        return cases
+    }
+
+    private func expectedCompatibilityCases(
+        favoriteIDs: Set<Int64>,
+        deletedIDs: Set<Int64>,
+        rowCount: Int
+    ) -> [FTSScaleExpectedQuery] {
+        let definitions: [(String, String, (Int) -> Bool)] = [
+            ("short", "短词甲", { $0 % 43 == 0 }),
+            ("chinese", "中文检索", { $0 % 211 == 0 }),
+            ("mixed-script", "alpha中文", { $0 % 307 == 0 }),
+            ("emoji", "emoji🧪sample", { $0 % 401 == 0 })
+        ]
+        return definitions.map { name, query, predicate in
+            let allMatches = Set((0..<rowCount).compactMap { index -> Int64? in
+                let id = Int64(index + 1)
+                return predicate(index) && deletedIDs.contains(id) == false ? id : nil
+            })
+            let matches = Set(allMatches.sorted(by: >).prefix(500))
+            return FTSScaleExpectedQuery(
+                name: name,
+                query: query,
+                matchIDs: matches,
+                rankedIDs: expectedRankedIDs(matching: matches, favorite: favoriteIDs)
+            )
+        }
     }
 
     private func expectedRankedIDs(matching: Set<Int64>, favorite: Set<Int64>) -> [Int64] {
@@ -179,16 +313,18 @@ struct FTSScaleFixtureGenerator {
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
             let id = Int64(index + 1)
-            let payload = rowPayload(index: index, fillerBucket: random.next() % 10_007)
-            let timestamp = dateCodec.string(from: Date(timeIntervalSince1970: Self.baseEpoch + Double(index)))
+            let payload = rowPayload(index: index, rowCount: rowCount, fillerBucket: random.next() % 10_007)
+            let timestamp = dateCodec.string(
+                from: Date(timeIntervalSince1970: Self.baseEpoch + Double(index) * 3_600)
+            )
             let isImage = payload.ocrText != nil
             let values: [FTSScaleBinding] = [
                 .int64(id), .text(isImage ? "image" : "text"), .text(payload.text),
-                .text(payload.isFiltered ? "Terminal" : "Notes"),
-                .text(payload.isFiltered ? "com.apple.Terminal" : "com.apple.Notes"),
+                .text(payload.isTerminal ? "Terminal" : "Notes"),
+                .text(payload.isTerminal ? "com.apple.Terminal" : "com.apple.Notes"),
                 .text("fts-scale-\(Self.seed)-\(id)"), .integer(payload.text.count),
-                .integer(payload.isFiltered ? 1 : 0), .text(timestamp), .text(timestamp),
-                .text(payload.searchableText), .text(payload.isFiltered ? "json" : "plainText"),
+                .integer(payload.isFavorite ? 1 : 0), .text(timestamp), .text(timestamp),
+                .text(payload.searchableText), .text(payload.isJSON ? "json" : "plainText"),
                 .text(timestamp), .text(timestamp), .text(payload.ocrText == nil ? "notStarted" : "succeeded"),
                 payload.ocrText.map(FTSScaleBinding.text) ?? .null,
                 payload.isDerived ? .int64(max(1, id - 1)) : .null,
@@ -208,28 +344,40 @@ struct FTSScaleFixtureGenerator {
     private func insertTagAssociations(manifest: FTSScaleExpectedManifest, database: DatabaseConnection) throws {
         let timestamp = dateCodec.string(from: Date(timeIntervalSince1970: Self.baseEpoch))
         let tagStatement = try database.prepare(
-            "INSERT INTO tags (id, name, normalized_key, created_at, updated_at) VALUES (1, ?, ?, ?, ?);"
+            "INSERT INTO tags (id, name, normalized_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?);"
         )
         defer { sqlite3_finalize(tagStatement) }
-        try bind(
-            values: [.text("Scale Work"), .text("scale work"), .text(timestamp), .text(timestamp)],
-            to: tagStatement,
-            database: database
-        )
-        guard sqlite3_step(tagStatement) == SQLITE_DONE else {
-            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        for (id, name, key) in [(1, "Scale Work", "scale work"), (2, "Scale Review", "scale review")] {
+            sqlite3_reset(tagStatement)
+            sqlite3_clear_bindings(tagStatement)
+            try bind(
+                values: [.integer(id), .text(name), .text(key), .text(timestamp), .text(timestamp)],
+                to: tagStatement,
+                database: database
+            )
+            guard sqlite3_step(tagStatement) == SQLITE_DONE else {
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
         }
 
         let association = try database.prepare(
-            "INSERT INTO history_tags (history_id, tag_id, created_at) VALUES (?, 1, ?);"
+            "INSERT INTO history_tags (history_id, tag_id, created_at) VALUES (?, ?, ?);"
         )
         defer { sqlite3_finalize(association) }
-        for id in manifest.taggedFavoriteTerminalIDs.sorted() {
-            sqlite3_reset(association)
-            sqlite3_clear_bindings(association)
-            try bind(values: [.int64(id), .text(timestamp)], to: association, database: database)
-            guard sqlite3_step(association) == SQLITE_DONE else {
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
+        for index in 0..<manifest.rowCount {
+            let historyID = Int64(index + 1)
+            guard manifest.deletedIDs.contains(historyID) == false else { continue }
+            for tagID in [hasWorkTag(index: index) ? 1 : nil, hasReviewTag(index: index) ? 2 : nil].compactMap({ $0 }) {
+                sqlite3_reset(association)
+                sqlite3_clear_bindings(association)
+                try bind(
+                    values: [.int64(historyID), .integer(tagID), .text(timestamp)],
+                    to: association,
+                    database: database
+                )
+                guard sqlite3_step(association) == SQLITE_DONE else {
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
             }
         }
     }
@@ -247,9 +395,9 @@ struct FTSScaleFixtureGenerator {
         }
     }
 
-    private func rowPayload(index: Int, fillerBucket: UInt64) -> FTSScaleRowPayload {
+    private func rowPayload(index: Int, rowCount: Int, fillerBucket: UInt64) -> FTSScaleRowPayload {
         var markers = ["fixture", "row", String(index), "bucket\(fillerBucket)"]
-        if index % 17 == 0 { markers.append("commonneedle") }
+        if index % 17 == 0 || index % 887 == 0 { markers.append("commonneedle") }
         if index % 4093 == 0 { markers.append("selectivequartz") }
         if index % 211 == 0 { markers.append("中文检索样本") }
         if index % 307 == 0 { markers.append("alpha中文bridge") }
@@ -257,6 +405,8 @@ struct FTSScaleFixtureGenerator {
         if index % 43 == 0 { markers.append("短词甲") }
         if index % 887 == 0 { markers.append("filterneedle") }
         if index % 601 == 0 { markers.append("derivedneedle") }
+        if index == rowCount - 1 { markers.append("RésuméZebra") }
+        if index == rowCount - 2 { markers.append("archivefixture") }
         let text = markers.joined(separator: " ")
         let ocrText = index % 503 == 0 ? "ocrneedle invoice fixture" : nil
         return FTSScaleRowPayload(
@@ -264,9 +414,17 @@ struct FTSScaleFixtureGenerator {
             searchableText: [text, ocrText].compactMap { $0 }.joined(separator: " "),
             ocrText: ocrText,
             isDerived: index % 601 == 0,
-            isFiltered: index % 887 == 0
+            isTerminal: isTerminal(index: index),
+            isJSON: isJSON(index: index),
+            isFavorite: isFavorite(index: index)
         )
     }
+
+    private func isTerminal(index: Int) -> Bool { index % 11 == 0 || index % 887 == 0 }
+    private func isJSON(index: Int) -> Bool { index % 13 == 0 || index % 887 == 0 }
+    private func isFavorite(index: Int) -> Bool { index % 7 == 0 || index % 887 == 0 }
+    private func hasWorkTag(index: Int) -> Bool { index % 19 == 0 || index % 887 == 0 }
+    private func hasReviewTag(index: Int) -> Bool { index % 23 == 0 || index % 887 == 0 }
 
     private func bind(
         values: [FTSScaleBinding],
@@ -292,7 +450,9 @@ private struct FTSScaleRowPayload {
     let searchableText: String
     let ocrText: String?
     let isDerived: Bool
-    let isFiltered: Bool
+    let isTerminal: Bool
+    let isJSON: Bool
+    let isFavorite: Bool
 }
 
 private enum FTSScaleBinding {
