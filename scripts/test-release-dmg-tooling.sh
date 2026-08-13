@@ -12,6 +12,7 @@ CANDIDATE_NAME="rc.0123456789ab"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
 FAILURES=()
 CREATED_DMG=""
+FAULT_HDIUTIL="$TEST_ROOT/fault-hdiutil"
 
 case "$TEST_ROOT" in
     /private/tmp/macpastehistory-release-dmg.*) ;;
@@ -24,6 +25,67 @@ cleanup() {
     rm -rf "$TEST_ROOT"
 }
 trap cleanup EXIT
+
+cat >"$FAULT_HDIUTIL" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" != "attach" ]]; then
+    exec /usr/bin/hdiutil "$@"
+fi
+
+plist_output="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-fault-attach.XXXXXX")"
+cleanup_fault_plist() {
+    rm -f "$plist_output"
+}
+trap cleanup_fault_plist EXIT
+/usr/bin/hdiutil "$@" >"$plist_output"
+
+case "${MACPASTE_HISTORY_DMG_ATTACH_FAULT:-}" in
+    malformed-plist)
+        /usr/bin/python3 - "$plist_output" <<'PY'
+import re
+import sys
+
+payload = open(sys.argv[1], "rb").read()
+devices = sorted(set(re.findall(rb"/dev/disk[0-9]+(?:s[0-9]+)*", payload)))
+sys.stdout.buffer.write(b"<plist><dict><key>devices</key><array>")
+for device in devices:
+    sys.stdout.buffer.write(b"<string>" + device + b"</string>")
+PY
+        ;;
+    multiple-mounted-entities)
+        /usr/bin/python3 - "$plist_output" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+mounted = [entity for entity in data.get("system-entities", []) if entity.get("mount-point")]
+if len(mounted) != 1:
+    raise SystemExit(1)
+data["system-entities"].append(dict(mounted[0]))
+sys.stdout.buffer.write(plistlib.dumps(data))
+PY
+        ;;
+    invalid-entity-fields)
+        /usr/bin/python3 - "$plist_output" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+devices = [entity.get("dev-entry") for entity in data.get("system-entities", []) if entity.get("dev-entry")]
+data["system-entities"] = " ".join(devices)
+sys.stdout.buffer.write(plistlib.dumps(data))
+PY
+        ;;
+    *)
+        cat "$plist_output"
+        ;;
+esac
+EOF
+chmod +x "$FAULT_HDIUTIL"
 
 add_failure() {
     FAILURES+=("$1")
@@ -105,6 +167,43 @@ verify_candidate() {
         --expected-commit "$EXPECTED_COMMIT" \
         --expected-app-digest "$expected_digest" \
         "$dmg"
+}
+
+verify_candidate_with_attach_fault() {
+    local fault="$1"
+    local dmg="$2"
+    local expected_digest="$3"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_DMG_ATTACH_FAULT="$fault" \
+        verify_candidate "$dmg" "$expected_digest"
+}
+
+attached_mount_count_for_dmg() {
+    local dmg="$1"
+    /usr/bin/hdiutil info -plist | /usr/bin/python3 -c '
+import os
+import plistlib
+import sys
+
+expected = os.path.realpath(sys.argv[1])
+data = plistlib.loads(sys.stdin.buffer.read())
+print(sum(
+    1
+    for image in data.get("images", [])
+    if os.path.realpath(image.get("image-path", "")) == expected
+    for entity in image.get("system-entities", [])
+    if entity.get("mount-point")
+))
+' "$dmg"
+}
+
+assert_no_mount_for_dmg() {
+    local label="$1"
+    local dmg="$2"
+    local count
+    count="$(attached_mount_count_for_dmg "$dmg")"
+    [[ "$count" == "0" ]] || add_failure "$label: $count mounted DMG device(s) remain"
 }
 
 assert_builder_output() {
@@ -212,6 +311,16 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
     expect_failure "checksum mismatch" verify_candidate "$candidate_output" "$(app_digest "$source_app")"
     mv "$TEST_ROOT/original-checksum" "$candidate_output.sha256"
 
+    for attach_fault in malformed-plist multiple-mounted-entities invalid-entity-fields; do
+        expect_failure \
+            "post-attach $attach_fault" \
+            verify_candidate_with_attach_fault \
+            "$attach_fault" \
+            "$candidate_output" \
+            "$(app_digest "$source_app")"
+        assert_no_mount_for_dmg "post-attach $attach_fault cleanup" "$candidate_output"
+    done
+
     unsigned_app="$TEST_ROOT/unsigned/粘易.app"
     /usr/bin/ditto "$source_app" "$unsigned_app"
     printf '%s\n' tamper >>"$unsigned_app/Contents/MacOS/粘易"
@@ -290,6 +399,19 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
             --candidate-name "$package_candidate" \
             --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
             "$tampered_manifest"
+
+        bogus_checksum="$package_output/bogus-dmg-checksum.txt"
+        bogus_checksum_manifest="$package_output/tampered-dmg-checksum-manifest.md"
+        printf '%s\n' 'non-empty but unrelated checksum evidence' >"$bogus_checksum"
+        cp "$package_manifest" "$bogus_checksum_manifest"
+        perl -pi -e 's/^\| DMG SHA-256 file \| `[^`]+` \|$/| DMG SHA-256 file | `bogus-dmg-checksum.txt` |/' \
+            "$bogus_checksum_manifest"
+        expect_failure \
+            "RC manifest rejects unrelated DMG checksum file" \
+            "$package_repo/scripts/verify-release-qa-manifest.sh" \
+            --candidate-name "$package_candidate" \
+            --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
+            "$bogus_checksum_manifest"
     else
         add_failure "RC orchestration: candidate manifest is missing"
     fi
