@@ -65,7 +65,12 @@ final class MigrationManager {
 
     private func applyFTS5SearchMigration() throws -> SearchV2Capability {
         let version = 7
-        guard try hasAppliedMigration(version: version) == false else {
+        if try hasAppliedMigration(version: version) {
+            let capabilities = try capabilityProbe()
+            guard capabilities.isSearchV2Supported,
+                  try hasExpectedFTS5SearchSchema() else {
+                return .unavailable
+            }
             return .available
         }
 
@@ -88,6 +93,86 @@ final class MigrationManager {
             try database.execute("PRAGMA user_version = 7;")
         }
         return .available
+    }
+
+    private func hasExpectedFTS5SearchSchema() throws -> Bool {
+        guard try normalizedObjectSQL(type: "table", name: "clipboard_history_fts")
+            == Self.normalizedSQL(Self.createFTS5TableSQL) else {
+            return false
+        }
+
+        let expectedTriggers = [
+            "clipboard_history_fts_ad": Self.deleteFTS5TriggerSQL,
+            "clipboard_history_fts_ai": Self.insertFTS5TriggerSQL,
+            "clipboard_history_fts_au_searchable_text": Self.updateFTS5TriggerSQL
+        ]
+        guard try fts5TriggerNames() == expectedTriggers.keys.sorted() else {
+            return false
+        }
+        for (name, sql) in expectedTriggers {
+            guard try normalizedObjectSQL(type: "trigger", name: name) == Self.normalizedSQL(sql) else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private func normalizedObjectSQL(type: String, name: String) throws -> String? {
+        let statement = try database.prepare(
+            "SELECT sql FROM sqlite_schema WHERE type = ? AND name = ? LIMIT 1;"
+        )
+        defer { sqlite3_finalize(statement) }
+
+        guard sqlite3_bind_text(statement, 1, type, -1, SQLITE_TRANSIENT) == SQLITE_OK,
+              sqlite3_bind_text(statement, 2, name, -1, SQLITE_TRANSIENT) == SQLITE_OK else {
+            throw DatabaseError.bindFailed(database.lastErrorMessage)
+        }
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW:
+            guard let sql = sqlite3_column_text(statement, 0) else { return nil }
+            return Self.normalizedSQL(String(cString: sql))
+        case SQLITE_DONE:
+            return nil
+        default:
+            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        }
+    }
+
+    private func fts5TriggerNames() throws -> [String] {
+        let statement = try database.prepare(
+            """
+            SELECT name
+            FROM sqlite_schema
+            WHERE type = 'trigger'
+              AND tbl_name = 'clipboard_history'
+              AND name LIKE 'clipboard_history_fts_%'
+            ORDER BY name ASC;
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+
+        var names: [String] = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                guard let name = sqlite3_column_text(statement, 0) else {
+                    throw DatabaseError.stepFailed("Missing FTS5 trigger name")
+                }
+                names.append(String(cString: name))
+            case SQLITE_DONE:
+                return names
+            default:
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
+        }
+    }
+
+    private static func normalizedSQL(_ sql: String) -> String {
+        sql.unicodeScalars
+            .filter { CharacterSet.whitespacesAndNewlines.contains($0) == false && $0 != ";" }
+            .map(String.init)
+            .joined()
+            .lowercased()
     }
 
     private func verifyFTS5Coverage() throws {
@@ -362,28 +447,34 @@ final class MigrationManager {
     );
     """
 
-    private static let createFTS5SearchSQL = """
+    private static let createFTS5TableSQL = """
     CREATE VIRTUAL TABLE clipboard_history_fts USING fts5(
         searchable_text,
         content='clipboard_history',
         content_rowid='id',
         tokenize='trigram'
     );
+    """
 
+    private static let insertFTS5TriggerSQL = """
     CREATE TRIGGER clipboard_history_fts_ai
     AFTER INSERT ON clipboard_history
     BEGIN
         INSERT INTO clipboard_history_fts(rowid, searchable_text)
         VALUES (new.id, new.searchable_text);
     END;
+    """
 
+    private static let deleteFTS5TriggerSQL = """
     CREATE TRIGGER clipboard_history_fts_ad
     AFTER DELETE ON clipboard_history
     BEGIN
         INSERT INTO clipboard_history_fts(clipboard_history_fts, rowid, searchable_text)
         VALUES ('delete', old.id, old.searchable_text);
     END;
+    """
 
+    private static let updateFTS5TriggerSQL = """
     CREATE TRIGGER clipboard_history_fts_au_searchable_text
     AFTER UPDATE OF searchable_text ON clipboard_history
     BEGIN
@@ -392,6 +483,13 @@ final class MigrationManager {
         INSERT INTO clipboard_history_fts(rowid, searchable_text)
         VALUES (new.id, new.searchable_text);
     END;
+    """
+
+    private static let createFTS5SearchSQL = """
+    \(createFTS5TableSQL)
+    \(insertFTS5TriggerSQL)
+    \(deleteFTS5TriggerSQL)
+    \(updateFTS5TriggerSQL)
     """
 }
 

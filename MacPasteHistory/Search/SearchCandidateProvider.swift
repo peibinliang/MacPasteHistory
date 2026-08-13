@@ -161,14 +161,20 @@ actor SearchCandidateProvider: SearchCandidateProviding, SearchRecallCandidatePr
         after cursor: SearchCandidateCursor?,
         pageSize: Int
     ) -> SearchCandidatePage {
-        let remaining = candidates.filter { item in
-            guard let cursor else { return true }
-            return item.displayDate < cursor.lastCapturedAt
-                || (item.displayDate == cursor.lastCapturedAt && item.id < cursor.id)
+        let startIndex: Int
+        if let cursor {
+            guard let cursorIndex = candidates.firstIndex(where: { item in
+                item.id == cursor.id && item.displayDate == cursor.lastCapturedAt
+            }) else {
+                return SearchCandidatePage(items: [], nextCursor: nil)
+            }
+            startIndex = candidates.index(after: cursorIndex)
+        } else {
+            startIndex = candidates.startIndex
         }
         let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
-        let pageItems = Array(remaining.prefix(clampedPageSize))
-        guard remaining.count > clampedPageSize,
+        let pageItems = Array(candidates[startIndex...].prefix(clampedPageSize))
+        guard candidates.distance(from: startIndex, to: candidates.endIndex) > clampedPageSize,
               let lastItem = pageItems.last else {
             return SearchCandidatePage(items: pageItems, nextCursor: nil)
         }
