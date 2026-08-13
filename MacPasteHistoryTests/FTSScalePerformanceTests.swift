@@ -70,15 +70,27 @@ final class FTSScalePerformanceTests: XCTestCase {
         )
         let samples = sampleCount()
         var durations: [Double] = []
+        var providerDurations: [Double] = []
+        var rankerDurations: [Double] = []
         for sample in 0..<samples {
             let request = sample.isMultiple(of: 2) ? selectiveRequest : commonRequest
             let start = ContinuousClock.now
             let candidates = try await provider.indexedCandidates(for: request)
+            let providerFinished = ContinuousClock.now
             _ = ranker.rank(items: candidates, terms: request.parsedQuery.terms)
-            durations.append(milliseconds(start.duration(to: .now)))
+            let finished = ContinuousClock.now
+            providerDurations.append(milliseconds(start.duration(to: providerFinished)))
+            rankerDurations.append(milliseconds(providerFinished.duration(to: finished)))
+            durations.append(milliseconds(start.duration(to: finished)))
         }
         let p95 = percentile95(durations)
-        XCTAssertLessThanOrEqual(p95, tier.p95BudgetMilliseconds)
+        let providerP95 = percentile95(providerDurations)
+        let rankerP95 = percentile95(rankerDurations)
+        XCTAssertLessThanOrEqual(
+            p95,
+            tier.p95BudgetMilliseconds,
+            "provider_p95_ms=\(providerP95) ranker_p95_ms=\(rankerP95)"
+        )
 
         let corruptionID = try XCTUnwrap(manifest.selectiveMatchIDs.sorted().first)
         try generator.removeIndexedRowForControlledCorruption(id: corruptionID, database: temporary.connection)
@@ -100,6 +112,8 @@ final class FTSScalePerformanceTests: XCTestCase {
             + "sqlite=\(sqliteVersion) fts5=\(capabilities.supportsFTS5) "
             + "trigram=\(capabilities.supportsTrigramTokenizer) "
             + "p95_ms=\(String(format: "%.3f", p95)) "
+            + "provider_p95_ms=\(String(format: "%.3f", providerP95)) "
+            + "ranker_p95_ms=\(String(format: "%.3f", rankerP95)) "
             + "backfill_ms=\(String(format: "%.3f", milliseconds(backfillDuration))) "
             + "rebuild_ms=\(String(format: "%.3f", milliseconds(rebuildDuration))) "
             + "peak_rss_bytes=\(peakResidentBytes()) "
