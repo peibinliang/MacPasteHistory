@@ -277,7 +277,11 @@ actor SearchCoordinator: SearchCoordinating {
                     favoritesOnly: request.favoritesOnly,
                     limit: request.limit
                 )
-                indexedCandidates = try await provider.indexedCandidates(for: indexedRequest)
+                indexedCandidates = try await pagedIndexedCandidates(
+                    provider: provider,
+                    request: indexedRequest,
+                    generation: capturedGeneration
+                )
             case .compatibility(let limit):
                 let compatibilityRequest = SearchCandidateRequest(
                     parsedQuery: request.parsedQuery.replacingTerms([]),
@@ -300,6 +304,27 @@ actor SearchCoordinator: SearchCoordinating {
             indexedCandidates: indexedCandidates,
             compatibilityCandidates: compatibilityCandidates
         )
+    }
+
+    private func pagedIndexedCandidates(
+        provider: any SearchRecallCandidateProviding,
+        request: SearchCandidateRequest,
+        generation capturedGeneration: Int
+    ) async throws -> [ClipboardHistoryItem] {
+        var candidates: [ClipboardHistoryItem] = []
+        var cursor: SearchCandidateCursor?
+        repeat {
+            guard isCurrent(capturedGeneration) else { return [] }
+            let page = try await provider.indexedCandidatePage(
+                for: request,
+                after: cursor,
+                pageSize: SearchCandidatePage.defaultPageSize
+            )
+            guard isCurrent(capturedGeneration) else { return [] }
+            candidates.append(contentsOf: page.items)
+            cursor = page.nextCursor
+        } while cursor != nil
+        return candidates
     }
 
     private func isCurrent(_ capturedGeneration: Int) -> Bool {

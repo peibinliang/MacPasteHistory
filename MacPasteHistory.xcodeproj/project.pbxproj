@@ -203,6 +203,7 @@
 		BBB21CE9D5205457B2405E96 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 29573C23DA2EA58B87F07E67 /* InfoPlist.strings */; };
 		BBD08611BB9AF58D5EFD0D7F /* SensitiveContentDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E562038800F71E12EF3CD0 /* SensitiveContentDetector.swift */; };
 		BC29F7659A9072FADFDA2F1A /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 878741C709B061CAE3C0406B /* Security.framework */; };
+		BF609C08807E66CA76B8D12D /* SearchCandidatePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB6EDF25508D57634AE2FFD /* SearchCandidatePage.swift */; };
 		C01C073BEEF0200A4E4C9D9D /* HistoryTagManagementViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2705FA5985B00164654B30 /* HistoryTagManagementViewModel.swift */; };
 		C07F3158EEB246A6FC354C49 /* SearchTokenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E241452CAB074AB325621760 /* SearchTokenView.swift */; };
 		C080C6A2730317233D371C30 /* SourceApplicationProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACF56951A225AE0EBD92EB9 /* SourceApplicationProviderTests.swift */; };
@@ -426,6 +427,7 @@
 		79F668D5F771A2B7C2DAA27E /* ContentActionPanelViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentActionPanelViewModelTests.swift; sourceTree = "<group>"; };
 		7D7EFA7DFDEF493B0F238F22 /* DerivedSourcePreviewBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DerivedSourcePreviewBuilder.swift; sourceTree = "<group>"; };
 		7E0075F30BCCB87C608E3E54 /* ClipboardHistoryItemTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardHistoryItemTests.swift; sourceTree = "<group>"; };
+		7EB6EDF25508D57634AE2FFD /* SearchCandidatePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchCandidatePage.swift; sourceTree = "<group>"; };
 		8090903383817E4C5B661535 /* PinnedSlotShortcutServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedSlotShortcutServiceTests.swift; sourceTree = "<group>"; };
 		809E5E15792EA8DF592AEF0D /* FTSIndexHealthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTSIndexHealthService.swift; sourceTree = "<group>"; };
 		81BEAE18862811D7BD1D0C6F /* FTSScalePerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTSScalePerformanceTests.swift; sourceTree = "<group>"; };
@@ -887,6 +889,7 @@
 				0C84CD49A50053074F9F588D /* FTSLiteralQueryEncoder.swift */,
 				A592FA00ECF0C68789CE3C92 /* FTSQueryAnalyzer.swift */,
 				8D7A07661E07CFE525B92360 /* ParsedSearchQuery.swift */,
+				7EB6EDF25508D57634AE2FFD /* SearchCandidatePage.swift */,
 				5CB8C09962582B71CDE617CF /* SearchCandidateProvider.swift */,
 				4584A15AF2C5E74E44DB6CD1 /* SearchCandidateSQLBuilder.swift */,
 				E1682D77D8B2DD6AA6A5682D /* SearchCandidateSQLBuilderV2.swift */,
@@ -1421,6 +1424,7 @@
 				D0343A7EFD403E45E0BB102A /* RecordingSettingsProvider.swift in Sources */,
 				2B447E66A908ED23006F7507 /* SQLContentAction.swift in Sources */,
 				B21B59DE21CAF5EE77EAB745 /* SearchBarView.swift in Sources */,
+				BF609C08807E66CA76B8D12D /* SearchCandidatePage.swift in Sources */,
 				4C38DA5EFA0FA60233767A00 /* SearchCandidateProvider.swift in Sources */,
 				CFBBE25A0BC98A1601215124 /* SearchCandidateSQLBuilder.swift in Sources */,
 				9F26284F1C9EA91CF0A705A2 /* SearchCandidateSQLBuilderV2.swift in Sources */,

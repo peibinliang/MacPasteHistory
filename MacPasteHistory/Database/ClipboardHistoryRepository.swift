@@ -497,6 +497,32 @@ final class ClipboardHistoryRepository {
         return try fetchSearchCandidates(query: query)
     }
 
+    func fetchIndexedSearchCandidatePage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        let query = try SearchCandidateSQLBuilderV2().buildIndexedPage(
+            request: request,
+            after: cursor,
+            pageSize: clampedPageSize
+        )
+        let fetchedItems = try fetchSearchCandidates(query: query)
+        let pageItems = Array(fetchedItems.prefix(clampedPageSize))
+        guard fetchedItems.count > clampedPageSize,
+              let lastItem = pageItems.last else {
+            return SearchCandidatePage(items: pageItems, nextCursor: nil)
+        }
+        return SearchCandidatePage(
+            items: pageItems,
+            nextCursor: SearchCandidateCursor(
+                lastCapturedAt: lastItem.displayDate,
+                id: lastItem.id
+            )
+        )
+    }
+
     private func fetchSearchCandidates(query: SearchCandidateSQL) throws -> [ClipboardHistoryItem] {
         let statement = try database.prepare(query.sql)
         defer { sqlite3_finalize(statement) }

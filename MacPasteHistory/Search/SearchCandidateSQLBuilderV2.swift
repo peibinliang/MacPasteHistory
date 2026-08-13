@@ -8,6 +8,27 @@ struct SearchCandidateSQLBuilderV2 {
     }
 
     func buildIndexed(request: SearchCandidateRequest) throws -> SearchCandidateSQL {
+        try buildIndexed(request: request, cursor: nil, fetchLimit: nil)
+    }
+
+    func buildIndexedPage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) throws -> SearchCandidateSQL {
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        return try buildIndexed(
+            request: request,
+            cursor: cursor,
+            fetchLimit: clampedPageSize + 1
+        )
+    }
+
+    private func buildIndexed(
+        request: SearchCandidateRequest,
+        cursor: SearchCandidateCursor?,
+        fetchLimit: Int?
+    ) throws -> SearchCandidateSQL {
         var conditions = [
             "id IN (SELECT rowid FROM clipboard_history_fts WHERE clipboard_history_fts MATCH ?)"
         ]
@@ -29,15 +50,37 @@ struct SearchCandidateSQLBuilderV2 {
         appendDateConditions(for: request, to: &conditions, bindings: &bindings)
         appendSourceCondition(for: request, to: &conditions, bindings: &bindings)
         appendTagConditions(for: request.parsedQuery.tags, to: &conditions, bindings: &bindings)
+        appendCursorCondition(cursor, to: &conditions, bindings: &bindings)
+
+        let limitClause: String
+        if let fetchLimit {
+            limitClause = "LIMIT ?"
+            bindings.append(.integer(fetchLimit))
+        } else {
+            limitClause = ""
+        }
 
         return SearchCandidateSQL(
             sql: """
             \(ClipboardHistoryRepository.selectHistorySQL)
             WHERE \(conditions.joined(separator: " AND "))
-            ORDER BY last_captured_at DESC, id DESC;
+            ORDER BY last_captured_at DESC, id DESC
+            \(limitClause);
             """,
             bindings: bindings
         )
+    }
+
+    private func appendCursorCondition(
+        _ cursor: SearchCandidateCursor?,
+        to conditions: inout [String],
+        bindings: inout [SearchCandidateSQLBinding]
+    ) {
+        guard let cursor else { return }
+        conditions.append("(last_captured_at < ? OR (last_captured_at = ? AND id < ?))")
+        bindings.append(.date(cursor.lastCapturedAt))
+        bindings.append(.date(cursor.lastCapturedAt))
+        bindings.append(.integer(Int(cursor.id)))
     }
 
     private func appendDateConditions(
