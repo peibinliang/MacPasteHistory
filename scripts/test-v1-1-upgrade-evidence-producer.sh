@@ -122,6 +122,30 @@ PY
     if ! rg -q 'mv.*output_dir|/bin/mv.*output_dir' "$PRODUCER"; then
         failures+=("producer does not atomically publish an owned sibling staging directory")
     fi
+    rm -rf "$OUTPUT"
+    collision_hook="$TEST_ROOT/create-collision"
+    printf '%s\n' '#!/usr/bin/env bash' 'mkdir "$MACPASTE_HISTORY_COLLISION_OUTPUT"' \
+        'printf competitor >"$MACPASTE_HISTORY_COLLISION_OUTPUT/owned-by-competitor"' >"$collision_hook"
+    chmod +x "$collision_hook"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$XCRUN" \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK="$collision_hook" \
+        MACPASTE_HISTORY_COLLISION_OUTPUT="$OUTPUT" \
+        "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+            --output-dir "$OUTPUT" --candidate-commit "$COMMIT" >/dev/null 2>&1; then
+        failures+=("publication collision after absence check was accepted")
+    fi
+    if [[ -e "$OUTPUT/owned-by-competitor" && \
+          -e "$OUTPUT/.upgrade-evidence-produced" ]]; then
+        failures+=("stage was nested into competitor output")
+    fi
+    [[ -f "$OUTPUT/owned-by-competitor" ]] || failures+=("collision cleanup deleted competitor output")
+
+    /usr/bin/python3 - "$PRODUCER" <<'PY' || failures+=("cleanup trap is installed after xcodebuild can create a partial result")
+import sys
+source=open(sys.argv[1]).read()
+assert source.index("trap cleanup EXIT") < source.index("/usr/bin/xcodebuild")
+PY
 
     rm -rf "$OUTPUT"
     /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
