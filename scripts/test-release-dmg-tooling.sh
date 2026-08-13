@@ -13,6 +13,7 @@ EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
 FAILURES=()
 CREATED_DMG=""
 FAULT_HDIUTIL="$TEST_ROOT/fault-hdiutil"
+HDIUTIL_CALL_LOG="$TEST_ROOT/hdiutil-calls.log"
 
 case "$TEST_ROOT" in
     /private/tmp/macpastehistory-release-dmg.*) ;;
@@ -30,6 +31,24 @@ cat >"$FAULT_HDIUTIL" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
+printf '%s\n' "$*" >>"${MACPASTE_HISTORY_HDIUTIL_CALL_LOG:-/dev/null}"
+
+if [[ "${1:-}" == "detach" ]]; then
+    case "${MACPASTE_HISTORY_DMG_DETACH_FAULT:-}" in
+        fail)
+            exit 1
+            ;;
+        *)
+            exec /usr/bin/hdiutil "$@"
+            ;;
+    esac
+fi
+
+if [[ "${1:-}" == "info" && "${MACPASTE_HISTORY_DMG_INFO_FAULT:-}" == "stale" ]]; then
+    cat "$MACPASTE_HISTORY_DMG_STALE_INFO"
+    exit 0
+fi
+
 if [[ "${1:-}" != "attach" ]]; then
     exec /usr/bin/hdiutil "$@"
 fi
@@ -40,6 +59,9 @@ cleanup_fault_plist() {
 }
 trap cleanup_fault_plist EXIT
 /usr/bin/hdiutil "$@" >"$plist_output"
+if [[ "${MACPASTE_HISTORY_DMG_INFO_FAULT:-}" == "stale" ]]; then
+    /usr/bin/hdiutil info -plist >"$MACPASTE_HISTORY_DMG_STALE_INFO"
+fi
 
 case "${MACPASTE_HISTORY_DMG_ATTACH_FAULT:-}" in
     malformed-plist)
@@ -77,6 +99,21 @@ with open(sys.argv[1], "rb") as source:
     data = plistlib.load(source)
 devices = [entity.get("dev-entry") for entity in data.get("system-entities", []) if entity.get("dev-entry")]
 data["system-entities"] = " ".join(devices)
+sys.stdout.buffer.write(plistlib.dumps(data))
+PY
+        ;;
+    unrelated-device-text)
+        /usr/bin/python3 - "$plist_output" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    data = plistlib.load(source)
+data["diagnostic-note"] = "unrelated /dev/disk999999 must never be detached"
+mounted = [entity for entity in data.get("system-entities", []) if entity.get("mount-point")]
+if len(mounted) != 1:
+    raise SystemExit(1)
+data["system-entities"].append(dict(mounted[0]))
 sys.stdout.buffer.write(plistlib.dumps(data))
 PY
         ;;
@@ -175,8 +212,87 @@ verify_candidate_with_attach_fault() {
     local expected_digest="$3"
     MACPASTE_HISTORY_DMG_TEST_MODE=1 \
         MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
         MACPASTE_HISTORY_DMG_ATTACH_FAULT="$fault" \
         verify_candidate "$dmg" "$expected_digest"
+}
+
+verify_candidate_with_detach_failure() {
+    local dmg="$1"
+    local expected_digest="$2"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
+        MACPASTE_HISTORY_DMG_DETACH_FAULT=fail \
+        verify_candidate "$dmg" "$expected_digest"
+}
+
+verify_candidate_with_stale_info() {
+    local dmg="$1"
+    local expected_digest="$2"
+    local stale_info="$TEST_ROOT/stale-hdiutil-info.plist"
+    : >"$stale_info"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
+        MACPASTE_HISTORY_DMG_INFO_FAULT=stale \
+        MACPASTE_HISTORY_DMG_STALE_INFO="$stale_info" \
+        verify_candidate "$dmg" "$expected_digest"
+}
+
+detach_all_mounts_for_dmg() {
+    local dmg="$1"
+    local devices=()
+    while IFS= read -r device; do
+        [[ -n "$device" ]] && devices+=("$device")
+    done < <(/usr/bin/hdiutil info -plist | /usr/bin/python3 -c '
+import os
+import plistlib
+import sys
+
+expected = os.path.realpath(sys.argv[1])
+data = plistlib.loads(sys.stdin.buffer.read())
+for image in data.get("images", []):
+    if os.path.realpath(image.get("image-path", "")) != expected:
+        continue
+    for entity in image.get("system-entities", []):
+        device = entity.get("dev-entry", "")
+        if entity.get("mount-point") and device.startswith("/dev/"):
+            print(device)
+' "$dmg")
+    local device
+    for device in "${devices[@]-}"; do
+        /usr/bin/hdiutil detach "$device" -force >/dev/null 2>&1 || true
+    done
+}
+
+assert_strict_checksum_variants_rejected() {
+    local label_prefix="$1"
+    local dmg="$2"
+    local expected_digest="$3"
+    local verifier_kind="${4:-dmg}"
+    local checksum="$dmg.sha256"
+    local canonical="$TEST_ROOT/canonical-checksum-$RANDOM"
+    local digest basename
+    digest="$(/usr/bin/shasum -a 256 "$dmg" | awk '{print $1}')"
+    basename="$(basename "$dmg")"
+    cp "$checksum" "$canonical"
+
+    local variant
+    for variant in blank-line trailing-space tab-separator extra-newline; do
+        case "$variant" in
+            blank-line) printf '%s  %s\n\n' "$digest" "$basename" >"$checksum" ;;
+            trailing-space) printf '%s  %s \n' "$digest" "$basename" >"$checksum" ;;
+            tab-separator) printf '%s\t%s\n' "$digest" "$basename" >"$checksum" ;;
+            extra-newline) printf '%s  %s\n\n\n' "$digest" "$basename" >"$checksum" ;;
+        esac
+        if [[ "$verifier_kind" == "dmg" ]]; then
+            expect_failure "$label_prefix $variant" verify_candidate "$dmg" "$expected_digest"
+        else
+            "$verifier_kind" "$label_prefix $variant"
+        fi
+    done
+    mv "$canonical" "$checksum"
 }
 
 attached_mount_count_for_dmg() {
@@ -311,6 +427,9 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
     expect_failure "checksum mismatch" verify_candidate "$candidate_output" "$(app_digest "$source_app")"
     mv "$TEST_ROOT/original-checksum" "$candidate_output.sha256"
 
+    assert_strict_checksum_variants_rejected \
+        "strict DMG checksum rejects" "$candidate_output" "$(app_digest "$source_app")"
+
     for attach_fault in malformed-plist multiple-mounted-entities invalid-entity-fields; do
         expect_failure \
             "post-attach $attach_fault" \
@@ -320,6 +439,34 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
             "$(app_digest "$source_app")"
         assert_no_mount_for_dmg "post-attach $attach_fault cleanup" "$candidate_output"
     done
+
+    : >"$HDIUTIL_CALL_LOG"
+    expect_failure \
+        "successful verification rejects detach failure" \
+        verify_candidate_with_detach_failure \
+        "$candidate_output" \
+        "$(app_digest "$source_app")"
+    detach_all_mounts_for_dmg "$candidate_output"
+    assert_no_mount_for_dmg "detach failure test cleanup" "$candidate_output"
+
+    expect_failure \
+        "successful verification rejects stale associated image state" \
+        verify_candidate_with_stale_info \
+        "$candidate_output" \
+        "$(app_digest "$source_app")"
+    assert_no_mount_for_dmg "stale info test cleanup" "$candidate_output"
+
+    : >"$HDIUTIL_CALL_LOG"
+    expect_failure \
+        "post-attach unrelated device text remains diagnostic only" \
+        verify_candidate_with_attach_fault \
+        unrelated-device-text \
+        "$candidate_output" \
+        "$(app_digest "$source_app")"
+    if rg -q '^detach /dev/disk999999([[:space:]]|$)' "$HDIUTIL_CALL_LOG"; then
+        add_failure "unrelated raw plist device text was detached"
+    fi
+    assert_no_mount_for_dmg "unrelated device text cleanup" "$candidate_output"
 
     unsigned_app="$TEST_ROOT/unsigned/粘易.app"
     /usr/bin/ditto "$source_app" "$unsigned_app"
@@ -412,6 +559,25 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
             --candidate-name "$package_candidate" \
             --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
             "$bogus_checksum_manifest"
+
+        canonical_package_checksum="$TEST_ROOT/canonical-package-dmg-checksum"
+        cp "$package_dmg.sha256" "$canonical_package_checksum"
+        package_digest="$(/usr/bin/shasum -a 256 "$package_dmg" | awk '{print $1}')"
+        for checksum_variant in blank-line trailing-space tab-separator extra-newline; do
+            case "$checksum_variant" in
+                blank-line) printf '%s  %s\n\n' "$package_digest" "$(basename "$package_dmg")" >"$package_dmg.sha256" ;;
+                trailing-space) printf '%s  %s \n' "$package_digest" "$(basename "$package_dmg")" >"$package_dmg.sha256" ;;
+                tab-separator) printf '%s\t%s\n' "$package_digest" "$(basename "$package_dmg")" >"$package_dmg.sha256" ;;
+                extra-newline) printf '%s  %s\n\n\n' "$package_digest" "$(basename "$package_dmg")" >"$package_dmg.sha256" ;;
+            esac
+            expect_failure \
+                "RC manifest rejects DMG checksum $checksum_variant" \
+                "$package_repo/scripts/verify-release-qa-manifest.sh" \
+                --candidate-name "$package_candidate" \
+                --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
+                "$package_manifest"
+        done
+        mv "$canonical_package_checksum" "$package_dmg.sha256"
     else
         add_failure "RC orchestration: candidate manifest is missing"
     fi
