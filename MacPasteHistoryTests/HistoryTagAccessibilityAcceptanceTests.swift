@@ -32,7 +32,7 @@ final class HistoryTagAccessibilityAcceptanceTests: XCTestCase {
         assertContainsAll(
             rowSource,
             [
-                ".accessibilityElement(children: .combine)",
+                ".accessibilityElement(children: .contain)",
                 ".accessibilityLabel(tag.name)",
                 ".accessibilityValue("
             ],
