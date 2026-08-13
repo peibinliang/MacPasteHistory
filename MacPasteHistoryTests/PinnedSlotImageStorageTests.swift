@@ -198,6 +198,59 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertTrue(try stagingDirectoryIsEmptyOrAbsent())
     }
 
+    func testPromote_whenManagedRootBecomesNonDirectory_shouldPreserveBoundaryAndReject() throws {
+        let staged = try imageStorage.stageCopy(
+            of: makeStoredHistoryImage(width: 17, height: 12),
+            sourceHistoryID: 122
+        )
+        try FileManager.default.removeItem(at: slotAssetsURL)
+        let sentinel = Data("replacement boundary".utf8)
+        try sentinel.write(to: slotAssetsURL)
+
+        XCTAssertThrowsError(try imageStorage.promote(staged)) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .invalidManagedPath)
+        }
+        XCTAssertEqual(try Data(contentsOf: slotAssetsURL), sentinel)
+    }
+
+    func testDiscardStagedImage_shouldRemoveOnlyItsOwnedStagingDirectory() throws {
+        let staged = try imageStorage.stageCopy(
+            of: makeStoredHistoryImage(width: 15, height: 10),
+            sourceHistoryID: 123
+        )
+
+        imageStorage.discard(staged)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.directoryURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: slotAssetsURL.path))
+    }
+
+    func testPrepareDirectories_whenRootIsFileOrSymlink_shouldRejectWithoutTouchingBoundaryTargets() throws {
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let regularFileRoot = rootURL.appendingPathComponent("blocked-root")
+        let sentinel = Data("preserve boundary".utf8)
+        try sentinel.write(to: regularFileRoot)
+        let fileRootStorage = makeImageStorage(rootDirectory: regularFileRoot)
+
+        XCTAssertThrowsError(try fileRootStorage.prepareDirectories()) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .invalidManagedPath)
+        }
+        XCTAssertEqual(try Data(contentsOf: regularFileRoot), sentinel)
+
+        let externalRoot = rootURL.appendingPathComponent("external-root", isDirectory: true)
+        let externalSentinel = externalRoot.appendingPathComponent("keep.txt")
+        try FileManager.default.createDirectory(at: externalRoot, withIntermediateDirectories: true)
+        try sentinel.write(to: externalSentinel)
+        let symlinkRoot = rootURL.appendingPathComponent("linked-root", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: symlinkRoot, withDestinationURL: externalRoot)
+
+        XCTAssertThrowsError(try makeImageStorage(rootDirectory: symlinkRoot).prepareDirectories()) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .invalidManagedPath)
+        }
+        XCTAssertEqual(try Data(contentsOf: externalSentinel), sentinel)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: externalRoot.appendingPathComponent("assets").path))
+    }
+
     func testClearAndClearAll_shouldRemoveOnlyCorrespondingSlotOwnedAssets() throws {
         let firstNumber = try PinnedSlotNumber(validating: 1)
         let secondNumber = try PinnedSlotNumber(validating: 9)
@@ -254,6 +307,92 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertEqual(try repository.fetchSlot(number), assigned)
         XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
+    }
+
+    func testClear_whenDatabaseDeleteAndQuarantineRestoreFail_shouldReportRollbackFailure() throws {
+        let number = try PinnedSlotNumber(validating: 8)
+        let assigned = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 14, height: 10),
+            sourceHistoryID: 134,
+            to: number,
+            expecting: .empty
+        )
+        let snapshot = try imageSnapshot(from: assigned)
+        try temporaryDatabase.connection.execute(
+            """
+            CREATE TRIGGER reject_pinned_slot_delete_and_restore
+            BEFORE DELETE ON pinned_slots
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture database delete failure');
+            END;
+            """
+        )
+        let faultingStorage = makeImageStorage(
+            fileManager: RestoreFailingFileManager(trashDirectory: slotAssetsURL.appendingPathComponent("trash"))
+        )
+        let faultingService = PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: faultingStorage
+        )
+
+        XCTAssertThrowsError(try faultingService.clear(number)) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .rollbackFailed)
+        }
+        XCTAssertEqual(try repository.fetchSlot(number), assigned)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: slotAssetsURL.appendingPathComponent("trash")
+                .appendingPathComponent(snapshot.fileURL.deletingLastPathComponent().lastPathComponent).path
+        ))
+    }
+
+    func testClearAll_whenDatabaseDeleteFails_shouldRestoreEveryQuarantinedAsset() throws {
+        let first = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 13, height: 9),
+            sourceHistoryID: 135,
+            to: try PinnedSlotNumber(validating: 1),
+            expecting: .empty
+        )
+        let second = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 14, height: 9),
+            sourceHistoryID: 136,
+            to: try PinnedSlotNumber(validating: 2),
+            expecting: .empty
+        )
+        try installRejectPinnedSlotDeleteTrigger(named: "reject_clear_all_delete")
+
+        XCTAssertThrowsError(try assignmentService.clearAll())
+
+        XCTAssertEqual(try repository.fetchSlot(first.number), first)
+        XCTAssertEqual(try repository.fetchSlot(second.number), second)
+        for slot in [first, second] {
+            let snapshot = try imageSnapshot(from: slot)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
+        }
+    }
+
+    func testClearAll_whenDatabaseDeleteAndRestoreFail_shouldReportRollbackFailure() throws {
+        let assigned = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 15, height: 9),
+            sourceHistoryID: 137,
+            to: try PinnedSlotNumber(validating: 3),
+            expecting: .empty
+        )
+        try installRejectPinnedSlotDeleteTrigger(named: "reject_clear_all_delete_and_restore")
+        let faultingService = PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: makeImageStorage(
+                fileManager: RestoreFailingFileManager(
+                    trashDirectory: slotAssetsURL.appendingPathComponent("trash")
+                )
+            )
+        )
+
+        XCTAssertThrowsError(try faultingService.clearAll()) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .rollbackFailed)
+        }
+        XCTAssertEqual(try repository.fetchSlot(assigned.number), assigned)
     }
 
     func testStageCopy_whenSourceEscapesDeclaredHistoryRootsOrIsNotRegularFile_shouldRejectWithoutAssets() throws {
@@ -337,12 +476,91 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertNotEqual(try Data(contentsOf: staged.fileURL), invalidReplacement)
     }
 
+    func testStageCopy_whenSourceVanishesAfterValidation_shouldStageValidatedBytes() throws {
+        let source = try makeStoredHistoryImage(width: 19, height: 12)
+        let validatedOriginal = try Data(contentsOf: source.fileURL)
+        imageStorage = makeImageStorage(afterSourceValidation: {
+            try FileManager.default.removeItem(at: source.fileURL)
+            try FileManager.default.removeItem(at: source.thumbnailURL)
+        })
+
+        let staged = try imageStorage.stageCopy(of: source, sourceHistoryID: 146)
+
+        XCTAssertEqual(try Data(contentsOf: staged.fileURL), validatedOriginal)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.thumbnailURL.path))
+    }
+
+    func testQuarantineRestoreAndDiscard_shouldMoveOnlyTheOwnedAssetDirectory() throws {
+        let assigned = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 16, height: 11),
+            sourceHistoryID: 147,
+            to: try PinnedSlotNumber(validating: 9),
+            expecting: .empty
+        )
+        let snapshot = try imageSnapshot(from: assigned)
+
+        let firstQuarantine = try imageStorage.quarantine(snapshot)
+        try imageStorage.restore(firstQuarantine)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+
+        let secondQuarantine = try imageStorage.quarantine(snapshot)
+        imageStorage.discard(secondQuarantine)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: secondQuarantine.quarantinedDirectoryURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.fileURL.path))
+    }
+
+    func testRestore_whenQuarantinePathsEscapeManagedRoots_shouldRejectWithoutMovingExternalData() throws {
+        let externalDirectory = rootURL.appendingPathComponent("external-quarantine", isDirectory: true)
+        let sentinelURL = externalDirectory.appendingPathComponent("keep.txt")
+        let sentinel = Data("preserve external data".utf8)
+        try FileManager.default.createDirectory(at: externalDirectory, withIntermediateDirectories: true)
+        try sentinel.write(to: sentinelURL)
+        let forged = QuarantinedPinnedSlotImage(
+            originalDirectoryURL: slotAssetsURL.appendingPathComponent("assets/forged", isDirectory: true),
+            quarantinedDirectoryURL: externalDirectory
+        )
+
+        XCTAssertThrowsError(try imageStorage.restore(forged)) { error in
+            XCTAssertEqual(error as? PinnedSlotImageStorageError, .invalidManagedPath)
+        }
+        XCTAssertEqual(try Data(contentsOf: sentinelURL), sentinel)
+    }
+
     private func makeStoredHistoryImage(width: Int, height: Int) throws -> StoredClipboardImage {
         let candidate = try makeCandidate(width: width, height: height)
         return try ImageStorageService(
             imagesDirectory: historyImagesURL,
             thumbnailsDirectory: historyThumbnailsURL
         ).storeImage(candidate)
+    }
+
+    private func makeImageStorage(
+        rootDirectory: URL? = nil,
+        afterSourceValidation: @escaping () throws -> Void = {},
+        fileManager: FileManager = .default
+    ) -> PinnedSlotImageStorage {
+        PinnedSlotImageStorage(
+            rootDirectory: rootDirectory ?? slotAssetsURL,
+            sourcePolicy: PinnedSlotImageSourcePolicy(
+                historyImagesDirectory: historyImagesURL,
+                historyThumbnailsDirectory: historyThumbnailsURL
+            ),
+            afterSourceValidation: afterSourceValidation,
+            fileManager: fileManager
+        )
+    }
+
+    private func installRejectPinnedSlotDeleteTrigger(named name: String) throws {
+        try temporaryDatabase.connection.execute(
+            """
+            CREATE TRIGGER \(name)
+            BEFORE DELETE ON pinned_slots
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture database delete failure');
+            END;
+            """
+        )
     }
 
     private func makeCandidate(width: Int, height: Int) throws -> ClipboardImageCandidate {
@@ -398,4 +616,20 @@ final class PinnedSlotImageStorageTests: XCTestCase {
 private enum PinnedSlotImageStorageTestError: Error {
     case encodingFailed
     case missingImageSnapshot
+}
+
+private final class RestoreFailingFileManager: FileManager, @unchecked Sendable {
+    private let trashDirectory: URL
+
+    init(trashDirectory: URL) {
+        self.trashDirectory = trashDirectory.standardizedFileURL
+        super.init()
+    }
+
+    override func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        if sourceURL.standardizedFileURL.deletingLastPathComponent() == trashDirectory {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try super.moveItem(at: sourceURL, to: destinationURL)
+    }
 }
