@@ -193,27 +193,51 @@ scripts/verify-release-screenshot-assets.sh
 | macOS 15.x | TBD | ⬜ Not run | Additional supported version. |
 | Current macOS | TBD | ⬜ Not run | Record exact `sw_vers` output. |
 
+## Scoped V1.1 GUI QA Harness Session (Not Formal Release Evidence)
+
+This session preserves useful partial observations without changing the V1.0.5
+formal Build Under Test above. The temporary bundle changed identity and Dock
+metadata and was re-signed ad hoc so Computer Use could address its window. It
+therefore cannot prove package identity, signing, menu-bar-only lifecycle, update,
+upgrade, or distribution behavior of the unmodified Release artifact. All formal
+manual rows remain **Not run** until repeated against the actual release candidate.
+
+| Field | Value |
+|---|---|
+| Date | `2026-08-13` |
+| Operator | Codex Computer Use in the user-unlocked macOS session |
+| Production source commit | `0d227bbefea1f789e5671440a1ae4946f9def200` |
+| Original built app | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
+| Addressable QA Harness | `/private/tmp/粘易-V1.1-Codex-QA.app` |
+| Harness changes | Bundle ID `com.peibin.MacPasteHistory.qa.codexv11`; `LSUIElement=false`; QA-only display name; ad-hoc re-sign; isolated UserDefaults and App Support |
+| Version / build | Embedded `1.0.5 (7)`; source branch is a V1.1 development candidate with no V1.1 release version/build assigned |
+| macOS | `26.5.2 (25F84)`, Apple Silicon |
+| Locale | Simplified Chinese (`zh-Hans`) |
+| Signing / package status | QA Harness ad hoc, no Team ID; no package SHA, appcast, notarization, update ZIP, or distribution approval |
+| Data boundary | Synthetic fixture data in an isolated App Support directory and QA-only defaults suite; no production History/preferences used |
+| Evidence boundary | Scoped feature observations only; not formal Release, upgrade, menu-bar lifecycle, supported-macOS, VoiceOver, or distribution evidence |
+
 ## Release App Workflow
 
 | Scenario | Steps | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|---|
 | First launch | Open Release app from Finder or `scripts/preview-release-app.sh` | Menu bar icon appears and app stays running. | ⬜ Not run | TBD |
 | Open history | Click menu bar icon, choose Open History if needed | History window opens and is usable. | ⬜ Not run | TBD |
-| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ✅ Pass | 2026-08-13, production head `0d227bb` plus docs-only `0c0b66b`, ad-hoc Release QA copy `/private/tmp/粘易-V1.1-Codex-QA.app`, macOS 26.5.2 (25F84), zh-Hans, isolated App Support/UserDefaults. Command-Q exit and two same-profile relaunches completed cleanly. |
-| Restart persistence | Copy sample text/image, quit, relaunch | Existing history remains visible. | ✅ Pass | The six seeded synthetic History rows and their text/image presentations remained visible after both relaunches. No production History or preference suite was used. |
+| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | Scoped QA Harness observation only: Command-Q and two same-profile relaunches succeeded, but the required menu-quit step and unmodified Release artifact were not exercised. |
+| Restart persistence | Copy sample text/image, quit, relaunch | Existing history remains visible. | ⬜ Not run | Scoped QA Harness observation only: six pre-seeded synthetic rows remained visible, but the required text/image copy-after-launch sequence was not exercised. |
 | Restore text | Click restore on a text item, paste into TextEdit | Pasted text matches source. | ⬜ Not run | TBD |
 | Double-click paste | Open history from a text-field app, double-click a text history item | History window closes, focus returns to the original app, and matching text is pasted; grant Accessibility permission first if prompted. | ⬜ Not run | TBD |
 | Restore image | Click restore on an image item, paste into Preview/Notes | Pasted image matches source. | ⬜ Not run | TBD |
-| Pinned Slots empty state | Open History with a fresh isolated profile | Exactly nine numbered empty slots fit the supported panel size with localized accessible labels. | ✅ Pass | Initial isolated launch showed slots 1–9 simultaneously; accessibility labels reported `槽位 N，空` and no horizontal clipping was observed in the 1240×620 panel. |
+| Pinned Slots empty state | Open History with a fresh isolated profile | Exactly nine numbered empty slots fit the supported panel size with localized accessible labels. | ⬜ Not run | Scoped QA Harness observation only: slots 1–9 appeared simultaneously with `槽位 N，空` labels and no visible clipping at 1240×620; the modified harness is not the formal Release artifact. |
 | Pin History text/image | For representative text and image rows, choose Pin to Slot and destinations 1–9 | Each chosen slot shows a bounded matching preview and remains usable after relaunch. | ⬜ Not run | TBD |
 | Custom Pinned text | Choose Edit Custom Text on an empty slot, enter text, save, then relaunch | Trimmed non-empty text persists; blank/oversized input shows an actionable localized error. | ⬜ Not run | TBD |
 | Occupied replacement | Assign different content to an occupied slot; cancel once, then confirm | Cancel preserves the old snapshot and files; confirm replaces only that slot. | ⬜ Not run | TBD |
-| Pinned copy | Choose Copy Slot for text and image without granting Accessibility | Clipboard receives the snapshot and no Accessibility prompt is needed. | ✅ Pass | Custom text slot copied exact synthetic text `V1.1 QA pinned slot one`; History-image slot displayed `已复制到剪贴板`, with pasteboard types `public.png`/`public.tiff` and 3,149,328 TIFF bytes. No Accessibility prompt appeared. |
+| Pinned copy | Choose Copy Slot for text and image without granting Accessibility | Clipboard receives the snapshot and no Accessibility prompt is needed. | ⬜ Not run | Scoped QA Harness observation only: synthetic text matched exactly; the image produced `public.png`/`public.tiff` and 3,149,328 TIFF bytes without an Accessibility prompt. Formal Release-artifact execution remains required. |
 | Pinned Automatic Paste | Exercise enabled/authorized, disabled, and missing-permission cases from an external target app | Authorized paste dispatches once; other cases retain clipboard content and explain manual Command-V. | ⬜ Not run | TBD |
 | Pinned local number keys | With History list focused press 1–9, then type digits in search and custom-text editing | List focus reuses the matching slot; text-entry focus receives digits and existing navigation/Command-K remains intact. | ⬜ Not run | TBD |
 | Pinned global shortcuts | In Settings, enable representative slot shortcuts and create one conflict | Enabled shortcuts reuse the exact slot; the conflict appears inline only for that slot; the main History shortcut and other slots still work. Defaults remain all disabled. | ⬜ Not run | TBD |
 | Pinned cleanup isolation | Pin text/image, delete source History, run retention/count/storage cleanup, and relaunch | Slot rows and slot-owned image copies remain usable. | ⬜ Not run | TBD |
-| Clear one Pinned Slot | Clear a populated text slot and image slot separately | Only the chosen slot and its proven owned image asset are removed. | ✅ Pass | Cleared image slot 2 first while text slot 1 remained, then cleared text slot 1. Each returned only that slot to `槽位 N，空`; a read-only `find` under the isolated `PinnedSlots` root reported no remaining files after image clear. |
+| Clear one Pinned Slot | Clear a populated text slot and image slot separately | Only the chosen slot and its proven owned image asset are removed. | ⬜ Not run | Scoped QA Harness observation only: image slot 2 and text slot 1 were cleared separately, and the isolated `PinnedSlots` root had no remaining files. Formal Release-artifact execution remains required. |
 | Clear all data | Settings -> Clear All Data -> confirm | History, images, Token usage, all Pinned Slots, and proven slot-owned files are removed; list and slot bar refresh. | ⬜ Not run | TBD |
 | Launch at login | Enable setting, log out/in or restart | App starts automatically if setting remains enabled. | ⬜ Not run | TBD |
 
@@ -282,7 +306,7 @@ an isolated Release profile and leave every row as **Not run** until observed.
 | Tag validation and limit | Exercise blank, control-character, over-32-character, Unicode-equivalent, and 21st-distinct-Tag inputs | Invalid inputs and the 21st Tag are rejected with localized actionable feedback; the prior associations remain intact. | ⬜ Not run | Use synthetic names and record no clipboard payload. |
 | Rename and confirmed delete | Rename a reused Tag, cancel deletion once, then confirm it | Rename updates associated rows/search; cancellation preserves everything; confirmation removes the Tag and associations but no History. | ⬜ Not run | TBD |
 | Tag structured search | Search one quoted Tag, repeated distinct Tags, and a malformed Tag token | Valid repeated Tags use AND semantics; malformed input stays removable and never broadens to all History. | ⬜ Not run | TBD |
-| Create and open Smart Collection | Save a valid named structured query, add newly matching History, and reopen the Collection | The saved Collection appears in the main-panel bar and dynamically includes the new match without copied membership. | ✅ Pass | 2026-08-13 isolated zh-Hans Release QA: created `Work Collection` with `tag:Work`, then entered Unicode-equivalent `ＷＯＲＫ` on a second synthetic History. UI reported `已关联现有标签`; reopening the Collection changed its result set from one to two rows. Renamed the Collection to `Work Updated`; name/query/results persisted after relaunch. |
+| Create and open Smart Collection | Save a valid named structured query, add newly matching History, and reopen the Collection | The saved Collection appears in the main-panel bar and dynamically includes the new match without copied membership. | ⬜ Not run | Scoped QA Harness observation only: a saved `tag:Work` Collection changed from one to two existing rows after attaching an equivalent Tag, but the required newly created matching History and formal Release artifact were not exercised. |
 | Collection validation and failure | Exercise duplicate/blank/oversized definitions, malformed queries, and a controlled unsupported query version/provider failure | Save errors are actionable; persisted invalid/unsupported/failed execution shows no History and never falls back to an unfiltered list. | ⬜ Not run | Record controlled fixture and redacted error paths. |
 | Edit, reorder, relaunch, and delete | Edit a Collection, move it up/down, relaunch, cancel delete once, then confirm | Definition and order persist; cancellation preserves it; confirmed deletion removes only the Collection definition. | ⬜ Not run | TBD |
 | Organization cleanup boundaries | Delete/clean tagged History, delete a referenced Tag, then confirm Clear All Data | Ordinary cleanup does not treat Tags as protection; a deleted referenced Tag yields zero Collection matches; Clear All Data removes Tags, associations, and Collections with other managed data. | ⬜ Not run | TBD |
