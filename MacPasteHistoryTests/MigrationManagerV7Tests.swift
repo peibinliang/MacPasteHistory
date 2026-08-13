@@ -123,7 +123,8 @@ final class MigrationManagerV7Tests: XCTestCase {
             capabilityProbe: { unsupportedCapabilities }
         )
 
-        XCTAssertThrowsError(try unsupportedMigrator.migrate())
+        let unavailableCapability = try unsupportedMigrator.migrate()
+        XCTAssertEqual(unavailableCapability, .unavailable)
 
         XCTAssertNil(try objectType(named: "clipboard_history_fts", database: temporary.connection))
         XCTAssertEqual(try triggerNames(database: temporary.connection), [])
@@ -136,12 +137,45 @@ final class MigrationManagerV7Tests: XCTestCase {
             ),
             "capability survivor"
         )
+        let repository = ClipboardHistoryRepository(database: temporary.connection)
+        let captured = try repository.saveText(
+            "capture remains available without trigram",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        XCTAssertEqual(
+            try repository.fetchHistory(query: HistoryQuery(limit: 10)).first?.id,
+            captured.id
+        )
 
-        try MigrationManager(database: temporary.connection).migrate()
+        let availableCapability = try MigrationManager(database: temporary.connection).migrate()
 
+        XCTAssertEqual(availableCapability, .available)
         XCTAssertEqual(try matchedRowIDs("survivor", database: temporary.connection), [731])
         XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
         XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
+    func testDatabaseInitializer_whenSearchV2IsUnavailable_shouldExposeCapabilityAndKeepConnection() throws {
+        let supportURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: supportURL) }
+        let applicationSupportService = ApplicationSupportService(
+            applicationSupportOverrideURL: supportURL
+        )
+        try applicationSupportService.createRequiredDirectories()
+        let initializer = DatabaseInitializer(
+            applicationSupportService: applicationSupportService,
+            logger: Logger(category: "SearchV2CapabilityFallbackTests"),
+            capabilityProbe: {
+                FTS5Capabilities(supportsFTS5: true, supportsTrigramTokenizer: false)
+            }
+        )
+
+        try initializer.initializeDatabase()
+
+        XCTAssertEqual(initializer.searchV2Capability, .unavailable)
+        XCTAssertNotNil(initializer.currentDatabase())
     }
 
     func testMigrate_whenRebuiltIndexIsMissingBaseRow_shouldRollbackV7AndRetryWithoutLosingV6History() throws {

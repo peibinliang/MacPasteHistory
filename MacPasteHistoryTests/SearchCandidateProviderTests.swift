@@ -69,6 +69,43 @@ final class SearchCandidateProviderTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.id), [saved.id])
     }
 
+    func testCandidates_whenSearchV2SchemaIsUnavailable_shouldUseBoundedLegacyRecall() async throws {
+        for trigger in [
+            "clipboard_history_fts_ai",
+            "clipboard_history_fts_ad",
+            "clipboard_history_fts_au_searchable_text"
+        ] {
+            try temporaryDatabase.connection.execute("DROP TRIGGER \(trigger);")
+        }
+        try temporaryDatabase.connection.execute("DROP TABLE clipboard_history_fts;")
+        try temporaryDatabase.connection.execute("DELETE FROM schema_migrations WHERE version = 7;")
+        try temporaryDatabase.connection.execute("PRAGMA user_version = 6;")
+
+        for index in 0..<501 {
+            _ = try repository.saveText(
+                "legacy fallback match \(index)",
+                sourceApp: nil,
+                sourceBundleID: nil,
+                capturedAt: Date(timeIntervalSince1970: Double(index))
+            )
+        }
+        let request = SearchCandidateRequest(
+            parsedQuery: SearchQueryParser().parse("legacy fallback match"),
+            storageContentType: .text,
+            sourceFilter: .all,
+            timeRange: .all,
+            favoritesOnly: false,
+            limit: 500
+        )
+
+        let candidates = try await SearchCandidateProvider(databaseURL: temporaryDatabase.url)
+            .candidates(for: request)
+
+        XCTAssertEqual(candidates.count, 500)
+        XCTAssertEqual(candidates.first?.textContent, "legacy fallback match 500")
+        XCTAssertFalse(candidates.contains { $0.textContent == "legacy fallback match 0" })
+    }
+
     func testCandidates_findsOCRTextWhileImageFilterStillIncludesDetectedJSONImage() async throws {
         let image = try repository.saveImage(
             StoredClipboardImage(fileURL: URL(fileURLWithPath: "/tmp/ocr-image.png"), thumbnailURL: URL(fileURLWithPath: "/tmp/ocr-thumb.png"), contentHash: "ocr-image", fileSize: 1, width: 1, height: 1, format: .png),
