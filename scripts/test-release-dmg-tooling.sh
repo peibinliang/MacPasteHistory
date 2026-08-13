@@ -38,14 +38,41 @@ if [[ "${1:-}" == "detach" ]]; then
         fail)
             exit 1
             ;;
+        detach-then-fail)
+            /usr/bin/hdiutil "$@" >/dev/null 2>&1 || true
+            exit 1
+            ;;
         *)
             exec /usr/bin/hdiutil "$@"
             ;;
     esac
 fi
 
-if [[ "${1:-}" == "info" && "${MACPASTE_HISTORY_DMG_INFO_FAULT:-}" == "stale" ]]; then
-    cat "$MACPASTE_HISTORY_DMG_STALE_INFO"
+if [[ "${1:-}" == "info" && -n "${MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT:-}" ]]; then
+    case "$MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT" in
+        stale)
+            cat "$MACPASTE_HISTORY_DMG_CAPTURED_INFO"
+            ;;
+        malformed-plist)
+            printf '%s\n' '<plist><dict>'
+            ;;
+        wrong-images-type)
+            /usr/bin/python3 - <<'PY'
+import plistlib
+import sys
+sys.stdout.buffer.write(plistlib.dumps({"images": "not-an-array"}))
+PY
+            ;;
+        malformed-entity)
+            /usr/bin/python3 - <<'PY'
+import plistlib
+import sys
+sys.stdout.buffer.write(plistlib.dumps({
+    "images": [{"image-path": "/unrelated.dmg", "system-entities": "not-an-array"}]
+}))
+PY
+            ;;
+    esac
     exit 0
 fi
 
@@ -59,8 +86,8 @@ cleanup_fault_plist() {
 }
 trap cleanup_fault_plist EXIT
 /usr/bin/hdiutil "$@" >"$plist_output"
-if [[ "${MACPASTE_HISTORY_DMG_INFO_FAULT:-}" == "stale" ]]; then
-    /usr/bin/hdiutil info -plist >"$MACPASTE_HISTORY_DMG_STALE_INFO"
+if [[ -n "${MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT:-}" ]]; then
+    /usr/bin/hdiutil info -plist >"$MACPASTE_HISTORY_DMG_CAPTURED_INFO"
 fi
 
 case "${MACPASTE_HISTORY_DMG_ATTACH_FAULT:-}" in
@@ -227,17 +254,94 @@ verify_candidate_with_detach_failure() {
         verify_candidate "$dmg" "$expected_digest"
 }
 
-verify_candidate_with_stale_info() {
+verify_candidate_with_detach_status_failure() {
     local dmg="$1"
     local expected_digest="$2"
-    local stale_info="$TEST_ROOT/stale-hdiutil-info.plist"
-    : >"$stale_info"
     MACPASTE_HISTORY_DMG_TEST_MODE=1 \
         MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
         MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
-        MACPASTE_HISTORY_DMG_INFO_FAULT=stale \
-        MACPASTE_HISTORY_DMG_STALE_INFO="$stale_info" \
+        MACPASTE_HISTORY_DMG_DETACH_FAULT=detach-then-fail \
         verify_candidate "$dmg" "$expected_digest"
+}
+
+verify_candidate_with_stale_info() {
+    local dmg="$1"
+    local expected_digest="$2"
+    local captured_info="$TEST_ROOT/stale-hdiutil-info.plist"
+    : >"$captured_info"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
+        MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT=stale \
+        MACPASTE_HISTORY_DMG_CAPTURED_INFO="$captured_info" \
+        verify_candidate "$dmg" "$expected_digest"
+}
+
+verify_candidate_with_after_info_fault() {
+    local fault="$1"
+    local dmg="$2"
+    local expected_digest="$3"
+    local captured_info="$TEST_ROOT/after-info-$fault.plist"
+    : >"$captured_info"
+    MACPASTE_HISTORY_DMG_TEST_MODE=1 \
+        MACPASTE_HISTORY_HDIUTIL="$FAULT_HDIUTIL" \
+        MACPASTE_HISTORY_HDIUTIL_CALL_LOG="$HDIUTIL_CALL_LOG" \
+        MACPASTE_HISTORY_DMG_AFTER_INFO_FAULT="$fault" \
+        MACPASTE_HISTORY_DMG_CAPTURED_INFO="$captured_info" \
+        verify_candidate "$dmg" "$expected_digest"
+}
+
+verify_preserving_existing_mount() {
+    local dmg="$1"
+    local expected_digest="$2"
+    local existing_mount="$TEST_ROOT/existing-mount"
+    local existing_plist="$TEST_ROOT/existing-attach.plist"
+    local before_info="$TEST_ROOT/existing-before.plist"
+    local after_info="$TEST_ROOT/existing-after.plist"
+    local existing_device=""
+    mkdir "$existing_mount"
+    /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$existing_mount" -plist "$dmg" >"$existing_plist"
+    existing_device="$(/usr/bin/python3 - "$existing_plist" <<'PY'
+import plistlib
+import sys
+with open(sys.argv[1], "rb") as source:
+    entities = plistlib.load(source).get("system-entities", [])
+mounted = [entity.get("dev-entry") for entity in entities if entity.get("mount-point")]
+if len(mounted) != 1:
+    raise SystemExit(1)
+print(mounted[0])
+PY
+)"
+    /usr/bin/hdiutil info -plist >"$before_info"
+    local verify_status=0
+    verify_candidate "$dmg" "$expected_digest" >/dev/null 2>&1 || verify_status=$?
+    /usr/bin/hdiutil info -plist >"$after_info"
+    local preserved_status=0
+    /usr/bin/python3 - "$before_info" "$after_info" "$dmg" "$existing_device" "$existing_mount" <<'PY' || preserved_status=$?
+import os
+import plistlib
+import sys
+
+def matching(path):
+    with open(path, "rb") as source:
+        data = plistlib.load(source)
+    result = set()
+    for image in data.get("images", []):
+        if os.path.realpath(image.get("image-path", "")) != os.path.realpath(sys.argv[3]):
+            continue
+        for entity in image.get("system-entities", []):
+            if isinstance(entity, dict):
+                result.add((entity.get("dev-entry"), entity.get("mount-point")))
+    return result
+
+before = matching(sys.argv[1])
+after = matching(sys.argv[2])
+expected = (sys.argv[4], sys.argv[5])
+if expected not in before or expected not in after or before != after:
+    raise SystemExit(1)
+PY
+    /usr/bin/hdiutil detach "$existing_device" -force >/dev/null 2>&1 || true
+    [[ "$verify_status" -eq 0 && "$preserved_status" -eq 0 ]]
 }
 
 detach_all_mounts_for_dmg() {
@@ -430,6 +534,12 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
     assert_strict_checksum_variants_rejected \
         "strict DMG checksum rejects" "$candidate_output" "$(app_digest "$source_app")"
 
+    expect_success \
+        "verification preserves a pre-existing mount of the same DMG" \
+        verify_preserving_existing_mount \
+        "$candidate_output" \
+        "$(app_digest "$source_app")"
+
     for attach_fault in malformed-plist multiple-mounted-entities invalid-entity-fields; do
         expect_failure \
             "post-attach $attach_fault" \
@@ -450,11 +560,28 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}
     assert_no_mount_for_dmg "detach failure test cleanup" "$candidate_output"
 
     expect_failure \
+        "successful verification rejects failed detach status without residual mount" \
+        verify_candidate_with_detach_status_failure \
+        "$candidate_output" \
+        "$(app_digest "$source_app")"
+    assert_no_mount_for_dmg "failed detach status test cleanup" "$candidate_output"
+
+    expect_failure \
         "successful verification rejects stale associated image state" \
         verify_candidate_with_stale_info \
         "$candidate_output" \
         "$(app_digest "$source_app")"
     assert_no_mount_for_dmg "stale info test cleanup" "$candidate_output"
+
+    for after_info_fault in malformed-plist wrong-images-type malformed-entity; do
+        expect_failure \
+            "successful verification rejects after-info $after_info_fault" \
+            verify_candidate_with_after_info_fault \
+            "$after_info_fault" \
+            "$candidate_output" \
+            "$(app_digest "$source_app")"
+        assert_no_mount_for_dmg "after-info $after_info_fault cleanup" "$candidate_output"
+    done
 
     : >"$HDIUTIL_CALL_LOG"
     expect_failure \
