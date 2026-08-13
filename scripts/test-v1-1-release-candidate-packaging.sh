@@ -257,10 +257,18 @@ else
     mkdir "$multiple_apps_root"
     /usr/bin/ditto "$SOURCE_APP" "$multiple_apps_root/粘易.app"
     /usr/bin/ditto "$SOURCE_APP" "$multiple_apps_root/Extra.app"
-    (
-        cd "$multiple_apps_root"
-        /usr/bin/ditto -c -k --sequesterRsrc 粘易.app Extra.app "$multiple_apps_archive"
-    )
+    /usr/bin/python3 - "$multiple_apps_root" "$multiple_apps_archive" <<'PY'
+import os
+import sys
+import zipfile
+
+root, archive_path = sys.argv[1:]
+with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+    for directory, _, filenames in os.walk(root):
+        for filename in filenames:
+            path = os.path.join(directory, filename)
+            archive.write(path, os.path.relpath(path, root))
+PY
     (
         cd "$(dirname "$multiple_apps_archive")"
         /usr/bin/shasum -a 256 "$(basename "$multiple_apps_archive")" \
