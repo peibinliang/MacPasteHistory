@@ -8,6 +8,7 @@ PRODUCER="$REPO_ROOT/scripts/collect-v1-1-upgrade-evidence.sh"
 FIXTURE="$TEST_ROOT/evidence"
 FAKE_XCRUN="$TEST_ROOT/fake-xcrun"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
+EXPECTED_TREE="test-fixture"
 BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 
 case "$TEST_ROOT" in
@@ -115,7 +116,7 @@ create_fixture() {
         /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$FIXTURE/$file.plist"
     done
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 test-fixture "$FIXTURE/.upgrade-evidence-produced"
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
 }
 
 cat >"$FAKE_XCRUN" <<'EOF'
@@ -151,7 +152,7 @@ else
     create_fixture
     /usr/bin/plutil -replace integrityCheck -string corrupt "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 test-fixture "$FIXTURE/.upgrade-evidence-produced"
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
     if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
         MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" \
         "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE" >/dev/null 2>&1; then
@@ -159,6 +160,26 @@ else
             add_failure "rehashed substantive summary tampering: verifier lacks retained-attachment byte comparison."
         fi
     fi
+
+    create_fixture
+    /usr/bin/plutil -insert candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
+        "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "old xcresult attachment relabeled as new commit" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace evidenceRunID -string 99999999-8888-7777-6666-555555555555 \
+        "$FIXTURE/reopen-summary.plist"
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "mixed attachment run IDs" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 arbitrary-tree "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "arbitrary marker source tree" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
 
     create_fixture
     expect_unrelated_xcresult_failure "unrelated one-test xcresult cannot validate self-reported evidence" \
