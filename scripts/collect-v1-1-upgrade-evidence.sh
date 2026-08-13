@@ -158,6 +158,8 @@ for entry in 'sourceVersion:string:1.0.5' 'sourceBuild:string:7' 'sourceTag:stri
     key="${entry%%:*}"; remainder="${entry#*:}"; type="${remainder%%:*}"; value="${remainder#*:}"
     /usr/bin/plutil -insert "$key" "-$type" "$value" "$meta"
 done
+/usr/bin/plutil -insert evidenceRunID -string "$run_id" "$meta"
+/usr/bin/plutil -insert sourceTree -string "${source_tree:-test-fixture}" "$meta"
 
 /bin/cp "$test_evidence_dir/supported.plist" "$stage/supported-capability-summary.plist"
 /bin/cp "$test_evidence_dir/unavailable.plist" "$stage/unavailable-capability-summary.plist"

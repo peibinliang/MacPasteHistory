@@ -160,6 +160,8 @@ for summary in "$supported" "$unavailable" "$rollback" "$reopen"; do
     require_value "$summary" sourceContractSHA256 "$EXPECTED_BASELINE_SHA" "Attachment source contract mismatch"
 done
 source_tree="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceTree"])' "$producer_marker" 2>/dev/null || true)"
+require_value "$metadata" evidenceRunID "$run_id" "Metadata run ID mismatch"
+require_value "$metadata" sourceTree "$source_tree" "Metadata source tree mismatch"
 if [[ "$test_mode" == "1" ]]; then
     [[ "$source_tree" == test-fixture ]] || { echo "Test fixture source tree mismatch." >&2; exit 1; }
 else

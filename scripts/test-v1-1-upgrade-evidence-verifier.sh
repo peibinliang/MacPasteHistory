@@ -80,6 +80,8 @@ create_fixture() {
     /usr/bin/plutil -insert focusedXCResult -string focused-upgrade-tests.xcresult "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert evidenceScope -string 'Database migration, preferences, and local credential presence only' "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert guiOrSparkleClaim -string 'Not claimed by database tests' "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert sourceTree -string "$EXPECTED_TREE" "$FIXTURE/upgrade-evidence.plist"
 
     /usr/bin/plutil -create xml1 "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/plutil -insert capability -string supported "$FIXTURE/supported-capability-summary.plist"

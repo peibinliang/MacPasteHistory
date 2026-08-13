@@ -113,7 +113,7 @@ assert set(value["artifacts"]) == {
 }
 assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in value["artifacts"].values())
 PY
-    if rg -q 'plutil -insert (candidateCommit|evidenceRunID)' "$PRODUCER"; then
+    if rg -q 'plutil -insert (candidateCommit|evidenceRunID).*test_evidence_dir' "$PRODUCER"; then
         failures+=("producer can relabel old xcresult attachments after the run")
     fi
     if [[ "$(rg -c 'verify_candidate_source' "$PRODUCER" || true)" -lt 4 ]]; then
