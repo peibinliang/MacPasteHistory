@@ -5,6 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VALIDATOR="$REPO_ROOT/scripts/verify-v1-1-upgrade-xcresult.py"
 EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
+EXPECTED_BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 
 usage() {
     echo "Usage: $0 --xcresult ABSOLUTE --output-dir ABSOLUTE --candidate-commit COMMIT [--test-evidence-dir TEST_FIXTURE]" >&2
@@ -95,6 +96,9 @@ for index in 0 1 2 3; do
     [[ -z "$baseline" || "$baseline" == "$before" ]] || { echo "Mixed baseline checksums are forbidden." >&2; exit 1; }
     run_id="$item_run"; baseline="$before"
 done
+[[ "$baseline" == "$EXPECTED_BASELINE_SHA" ]] || {
+    echo "Machine evidence does not match the committed V1.0.5 baseline checksum." >&2; exit 1;
+}
 if /usr/bin/grep -REin 'TBD|TODO|PLACEHOLDER|clipboard[_ -]?payload|clipboard[_ -]?content|api[_ -]?key|credential[_ -]?value|private[_ -]?history' "$test_evidence_dir" >/dev/null 2>&1; then
     echo "Machine test evidence contains placeholder or payload-shaped fields." >&2; exit 1
 fi

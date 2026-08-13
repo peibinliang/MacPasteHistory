@@ -13,6 +13,8 @@ import SQLite3
 enum LegacyMigrationFixtures {
     static let publishedV105Tag = "v1.0.5"
     static let publishedV105Commit = "6675a9b5d345d8c119de03099f318784383ea4b0"
+    static let publishedV105UpgradeBaselineSHA256 =
+        "c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 
     static func createPublishedV105V4(on database: DatabaseConnection) throws {
         try PublishedV105Migrator(database: database).migrate()
@@ -67,6 +69,9 @@ enum LegacyMigrationFixtures {
             let database = try DatabaseConnection(databaseURL: databaseURL)
             try createPublishedV105V4(on: database)
             try seedPublishedV105History(on: database)
+            try database.execute(
+                "UPDATE schema_migrations SET applied_at = '2026-01-05 09:00:00';"
+            )
             try database.close()
             try writePublishedV105Settings(to: settingsURL)
             try Data("synthetic-local-credential-fixture".utf8).write(
@@ -81,6 +86,9 @@ enum LegacyMigrationFixtures {
                 )
             }
             let checksum = try PublishedV105UpgradeBaseline.checksum(of: rootURL)
+            guard checksum == publishedV105UpgradeBaselineSHA256 else {
+                throw DatabaseError.invalidInput("Published V1.0.5 upgrade baseline checksum drifted")
+            }
             return PublishedV105UpgradeBaseline(
                 rootURL: rootURL,
                 databaseURL: databaseURL,

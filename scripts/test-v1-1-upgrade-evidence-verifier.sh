@@ -8,7 +8,7 @@ PRODUCER="$REPO_ROOT/scripts/collect-v1-1-upgrade-evidence.sh"
 FIXTURE="$TEST_ROOT/evidence"
 FAKE_XCRUN="$TEST_ROOT/fake-xcrun"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
-BASELINE_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 
 case "$TEST_ROOT" in
     /private/tmp/macpastehistory-v11-upgrade-verifier.*) ;;

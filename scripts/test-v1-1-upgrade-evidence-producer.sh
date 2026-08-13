@@ -10,7 +10,7 @@ ATTACHMENTS="$TEST_ROOT/attachments"
 OUTPUT="$TEST_ROOT/output"
 COMMIT="0123456789abcdef0123456789abcdef01234567"
 RUN_ID="11111111-2222-3333-4444-555555555555"
-BASELINE_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 
 cleanup() { rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT

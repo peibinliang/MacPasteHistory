@@ -7,6 +7,7 @@ EXPECTED_SOURCE_VERSION="1.0.5"
 EXPECTED_SOURCE_BUILD="7"
 EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
+EXPECTED_BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XCRUN=/usr/bin/xcrun
 
@@ -114,7 +115,8 @@ baseline_after="$(plist_raw "$metadata" baselineSHA256After || true)"
 baseline_recorded="$(awk 'NF {print $1; exit}' "$baseline_file")"
 [[ "$baseline_before" =~ ^[0-9a-f]{64}$ \
     && "$baseline_before" == "$baseline_after" \
-    && "$baseline_before" == "$baseline_recorded" ]] || {
+    && "$baseline_before" == "$baseline_recorded" \
+    && "$baseline_before" == "$EXPECTED_BASELINE_SHA" ]] || {
     echo "Immutable V1.0.5 baseline checksum is missing or changed." >&2
     exit 1
 }
