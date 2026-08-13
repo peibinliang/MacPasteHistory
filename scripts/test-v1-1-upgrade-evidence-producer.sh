@@ -119,7 +119,7 @@ PY
     if [[ "$(rg -c 'verify_candidate_source' "$PRODUCER" || true)" -lt 4 ]]; then
         failures+=("collector does not recheck exact clean source after run/export/before publish")
     fi
-    if ! rg -q 'mv.*output_dir|/bin/mv.*output_dir' "$PRODUCER"; then
+    if ! rg -q 'rename-directory-exclusive.py.*stage.*output_dir' "$PRODUCER"; then
         failures+=("producer does not atomically publish an owned sibling staging directory")
     fi
     rm -rf "$OUTPUT"

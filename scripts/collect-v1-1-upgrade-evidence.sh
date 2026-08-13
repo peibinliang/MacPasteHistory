@@ -34,6 +34,25 @@ output_parent="$(cd "$output_parent" && pwd -P)"
 XCRUN=/usr/bin/xcrun
 source_tree=""
 result_owned=0
+result_identity=""
+work=""
+stage=""
+stage_owned=0
+published_owned=0
+published_identity=""
+cleanup() {
+    if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then rm -rf "$work"; fi
+    if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" ]]; then rm -rf "$stage"; fi
+    if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
+        && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]]; then
+        rm -rf "$output_dir"
+    fi
+    if [[ "$result_owned" == 1 && -d "$xcresult" && ! -L "$xcresult" \
+        && "$(/usr/bin/stat -f '%d:%i' "$xcresult" 2>/dev/null || true)" == "$result_identity" ]]; then
+        rm -rf "$xcresult"
+    fi
+}
+trap cleanup EXIT
 verify_candidate_source() {
     [[ "$test_mode" == "1" ]] && return 0
     [[ "$(/usr/bin/git -C "$REPO_ROOT" rev-parse HEAD)" == "$candidate_commit" \
@@ -69,32 +88,27 @@ else
     }
     verify_candidate_source
     run_id="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
-    result_owned=1
     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
         /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
         -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' \
         -resultBundlePath "$xcresult" \
         -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests \
         "INFOPLIST_KEY_MACPASTEUpgradeEvidenceCommit=$candidate_commit" \
-        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceRunID=$run_id" test
+        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceRunID=$run_id" test || {
+            if [[ -d "$xcresult" && ! -L "$xcresult" ]]; then
+                result_owned=1
+                result_identity="$(/usr/bin/stat -f '%d:%i' "$xcresult")"
+            fi
+            exit 1
+        }
+    result_owned=1
+    result_identity="$(/usr/bin/stat -f '%d:%i' "$xcresult")"
     verify_candidate_source
 fi
 
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
 stage="$(mktemp -d "$output_parent/.macpastehistory-v11-evidence.XXXXXX")"
 stage_owned=1
-published_owned=0
-published_identity=""
-cleanup() {
-    rm -rf "$work"
-    if [[ "$stage_owned" == 1 && -d "$stage" && ! -L "$stage" ]]; then rm -rf "$stage"; fi
-    if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
-        && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]]; then
-        rm -rf "$output_dir"
-    fi
-    if [[ "$result_owned" == 1 && -d "$xcresult" && ! -L "$xcresult" ]]; then rm -rf "$xcresult"; fi
-}
-trap cleanup EXIT
 "$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json"
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json"
 /usr/bin/python3 "$VALIDATOR" "$work/summary.json" "$work/tests.json"
@@ -174,8 +188,14 @@ verify_candidate_source
     "$stage" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" "$stage/.upgrade-evidence-produced"
 verify_candidate_source
 [[ ! -e "$output_dir" ]] || { echo "Evidence output appeared during collection." >&2; exit 1; }
-/bin/mv -n "$stage" "$output_dir"
+if [[ -n "${MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK:-}" ]]; then
+    [[ "$test_mode" == 1 && -x "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK" ]] || exit 1
+    "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK"
+fi
+stage_identity="$(/usr/bin/stat -f '%d:%i' "$stage")"
+/usr/bin/python3 "$REPO_ROOT/scripts/rename-directory-exclusive.py" "$stage" "$output_dir"
 [[ -d "$output_dir" && ! -e "$stage" ]] || { echo "Atomic evidence publication failed." >&2; exit 1; }
+[[ "$(/usr/bin/stat -f '%d:%i' "$output_dir")" == "$stage_identity" ]] || { echo "Published evidence identity changed." >&2; exit 1; }
 stage_owned=0
 published_owned=1
 published_identity="$(/usr/bin/stat -f '%d:%i' "$output_dir")"
