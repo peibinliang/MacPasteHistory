@@ -1,10 +1,18 @@
 import SwiftUI
 
 struct HistoryTagManagementView: View {
+    private enum FocusedControl: Hashable {
+        case createTag
+        case renameTag(Int64)
+        case reusableTag(Int64)
+    }
+
     @StateObject private var viewModel: HistoryTagManagementViewModel
     @State private var newTagName = ""
     @State private var renamingTag: HistoryTag?
     @State private var renamedValue = ""
+    @State private var focusBeforeDelete: FocusedControl?
+    @FocusState private var focusedControl: FocusedControl?
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: HistoryTagManagementViewModel) {
@@ -21,20 +29,23 @@ struct HistoryTagManagementView: View {
             feedback
         }
         .padding(20)
-        .frame(minWidth: 440, minHeight: 360)
-        .task { await viewModel.load() }
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 360)
+        .task {
+            await viewModel.load()
+            focusedControl = .createTag
+        }
         .alert(
             L10n.string("Delete Tag?"),
             isPresented: Binding(
                 get: { viewModel.pendingDeletion != nil },
-                set: { if $0 == false { viewModel.cancelPendingDelete() } }
+                set: { if $0 == false { cancelPendingDelete() } }
             )
         ) {
             Button(L10n.string("Delete Tag"), role: .destructive) {
-                Task { await viewModel.confirmPendingDelete() }
+                confirmPendingDelete()
             }
             Button(L10n.string("Cancel"), role: .cancel) {
-                viewModel.cancelPendingDelete()
+                cancelPendingDelete()
             }
         } message: {
             Text(L10n.string(
@@ -73,16 +84,23 @@ struct HistoryTagManagementView: View {
 
     private var createTag: some View {
         HStack {
-            TextField(L10n.string("Enter a tag name"), text: $newTagName)
-                .accessibilityLabel(L10n.string("Tag Name"))
-            Button(L10n.string("Create and Attach Tag")) {
-                let value = newTagName
-                newTagName = ""
-                Task { await viewModel.createOrReuseAndAttach(named: value) }
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            createTagNameField
+                .layoutPriority(1)
+            createTagButton
         }
+    }
+
+    private var createTagNameField: some View {
+        TextField(L10n.string("Enter a tag name"), text: $newTagName)
+            .accessibilityLabel(L10n.string("Tag Name"))
+            .focused($focusedControl, equals: .createTag)
+            .onSubmit(createAndAttachTag)
+    }
+
+    private var createTagButton: some View {
+        Button(L10n.string("Create and Attach Tag"), action: createAndAttachTag)
+            .buttonStyle(.borderedProminent)
+            .disabled(trimmedNewTagName.isEmpty)
     }
 
     private var reusableTags: some View {
@@ -111,29 +129,25 @@ struct HistoryTagManagementView: View {
         return HStack {
             if renamingTag?.id == tag.id {
                 TextField(L10n.string("Tag Name"), text: $renamedValue)
+                    .focused($focusedControl, equals: .renameTag(tag.id))
+                    .onSubmit { commitRename(tag) }
                 Button(L10n.string("Save")) {
-                    renamingTag = nil
-                    Task { await viewModel.rename(tag, to: renamedValue) }
+                    commitRename(tag)
                 }
             } else {
                 Text(tag.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer()
                 Button(isAttached ? L10n.string("Remove Tag from History") : L10n.string("Assign Tag")) {
-                    Task {
-                        if isAttached {
-                            await viewModel.detach(tag)
-                        } else {
-                            await viewModel.createOrReuseAndAttach(named: tag.name)
-                        }
-                    }
+                    toggleAttachment(for: tag, isAttached: isAttached)
                 }
                 Menu {
                     Button(L10n.string("Rename Tag")) {
-                        renamingTag = tag
-                        renamedValue = tag.name
+                        beginRenaming(tag)
                     }
                     Button(L10n.string("Delete Tag"), role: .destructive) {
-                        viewModel.requestDelete(tag)
+                        requestDelete(tag)
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -143,6 +157,11 @@ struct HistoryTagManagementView: View {
             }
         }
         .padding(.vertical, 3)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tag.name)
+        .accessibilityValue(L10n.string(isAttached ? "Attached" : "Not attached"))
+        .focusable()
+        .focused($focusedControl, equals: .reusableTag(tag.id))
     }
 
     private func tagChip(_ tag: HistoryTag) -> some View {
@@ -170,6 +189,83 @@ struct HistoryTagManagementView: View {
                 .font(.caption)
                 .foregroundStyle(feedback.isFailure ? Color.red : Color.secondary)
                 .accessibilityLabel(L10n.string(feedback.localizationKey))
+        }
+    }
+
+    private var trimmedNewTagName: String {
+        newTagName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func createAndAttachTag() {
+        guard trimmedNewTagName.isEmpty == false else { return }
+        let value = newTagName
+        newTagName = ""
+        Task {
+            await viewModel.createOrReuseAndAttach(named: value)
+            focusedControl = .createTag
+        }
+    }
+
+    private func toggleAttachment(for tag: HistoryTag, isAttached: Bool) {
+        Task {
+            if isAttached {
+                await viewModel.detach(tag)
+            } else {
+                await viewModel.createOrReuseAndAttach(named: tag.name)
+            }
+            focusedControl = .reusableTag(tag.id)
+        }
+    }
+
+    private func beginRenaming(_ tag: HistoryTag) {
+        renamingTag = tag
+        renamedValue = tag.name
+        Task { @MainActor in
+            await Task.yield()
+            focusedControl = .renameTag(tag.id)
+        }
+    }
+
+    private func commitRename(_ tag: HistoryTag) {
+        let value = renamedValue
+        renamingTag = nil
+        Task {
+            await viewModel.rename(tag, to: value)
+            focusedControl = .reusableTag(tag.id)
+        }
+    }
+
+    private func requestDelete(_ tag: HistoryTag) {
+        focusBeforeDelete = .reusableTag(tag.id)
+        focusedControl = nil
+        viewModel.requestDelete(tag)
+    }
+
+    private func cancelPendingDelete() {
+        guard viewModel.pendingDeletion != nil else { return }
+        viewModel.cancelPendingDelete()
+        restoreFocusAfterDeleteDialog()
+    }
+
+    private func confirmPendingDelete() {
+        let deletedTagID = viewModel.pendingDeletion?.tag.id
+        Task {
+            await viewModel.confirmPendingDelete()
+            if viewModel.pendingDeletion == nil {
+                focusBeforeDelete = viewModel.availableTags
+                    .first { $0.id != deletedTagID }
+                    .map { .reusableTag($0.id) } ?? .createTag
+                restoreFocusAfterDeleteDialog()
+            }
+        }
+    }
+
+    private func restoreFocusAfterDeleteDialog() {
+        let restorationTarget = focusBeforeDelete ?? .createTag
+        focusBeforeDelete = nil
+        Task { @MainActor in
+            await Task.yield()
+            focusedControl = restorationTarget
         }
     }
 }

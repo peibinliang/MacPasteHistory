@@ -409,6 +409,8 @@
 "Tag list" = "标签列表";
 "Attached tags" = "已关联标签";
 "Add or remove tags" = "添加或移除标签";
+"Attached" = "已关联";
+"Not attached" = "未关联";
 "Smart Collections" = "智能集合";
 "New Smart Collection" = "新建智能集合";
 "Edit Smart Collection" = "编辑智能集合";
