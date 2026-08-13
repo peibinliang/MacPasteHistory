@@ -144,6 +144,98 @@ final class MigrationManagerV7Tests: XCTestCase {
         XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
     }
 
+    func testMigrate_whenRebuiltIndexIsMissingBaseRow_shouldRollbackV7AndRetryWithoutLosingV6History() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try createVersion6Baseline(database: temporary.connection)
+        try insertHistory(id: 741, text: "missing coverage survivor", database: temporary.connection)
+        let faultyMigrator = MigrationManager(
+            database: temporary.connection,
+            migrationHooks: FTS5MigrationHooks(afterRebuildBeforeVerification: {
+                try temporary.connection.execute(
+                    "DELETE FROM clipboard_history_fts_docsize WHERE id = 741;"
+                )
+            })
+        )
+
+        XCTAssertThrowsError(try faultyMigrator.migrate())
+
+        try assertV7Rollback(
+            preservedHistoryID: 741,
+            preservedText: "missing coverage survivor",
+            database: temporary.connection
+        )
+
+        try MigrationManager(database: temporary.connection).migrate()
+
+        XCTAssertEqual(try matchedRowIDs("survivor", database: temporary.connection), [741])
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
+    func testMigrate_whenRebuiltIndexContainsExtraRow_shouldRollbackV7AndRetryWithoutLosingV6History() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try createVersion6Baseline(database: temporary.connection)
+        try insertHistory(id: 751, text: "extra coverage survivor", database: temporary.connection)
+        let faultyMigrator = MigrationManager(
+            database: temporary.connection,
+            migrationHooks: FTS5MigrationHooks(afterRebuildBeforeVerification: {
+                try temporary.connection.execute(
+                    """
+                    INSERT INTO clipboard_history_fts_docsize(id, sz)
+                    SELECT 999751, sz
+                    FROM clipboard_history_fts_docsize
+                    WHERE id = 751;
+                    """
+                )
+            })
+        )
+
+        XCTAssertThrowsError(try faultyMigrator.migrate())
+
+        try assertV7Rollback(
+            preservedHistoryID: 751,
+            preservedText: "extra coverage survivor",
+            database: temporary.connection
+        )
+
+        try MigrationManager(database: temporary.connection).migrate()
+
+        XCTAssertEqual(try matchedRowIDs("survivor", database: temporary.connection), [751])
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
+    func testMigrate_whenCoverageVerificationThrows_shouldRollbackV7AndRetryWithoutLosingV6History() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try createVersion6Baseline(database: temporary.connection)
+        try insertHistory(id: 761, text: "verification fault survivor", database: temporary.connection)
+        let faultyMigrator = MigrationManager(
+            database: temporary.connection,
+            migrationHooks: FTS5MigrationHooks(afterRebuildBeforeVerification: {
+                throw InjectedCoverageVerificationError()
+            })
+        )
+
+        XCTAssertThrowsError(try faultyMigrator.migrate()) { error in
+            XCTAssertTrue(error is InjectedCoverageVerificationError)
+        }
+
+        try assertV7Rollback(
+            preservedHistoryID: 761,
+            preservedText: "verification fault survivor",
+            database: temporary.connection
+        )
+
+        try MigrationManager(database: temporary.connection).migrate()
+
+        XCTAssertEqual(try matchedRowIDs("survivor", database: temporary.connection), [761])
+        XCTAssertEqual(try migrationCount(version: 7, database: temporary.connection), 1)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: temporary.connection), 7)
+    }
+
     private func createVersion6Baseline(database: DatabaseConnection) throws {
         try MigrationManager(database: database).migrate()
         for trigger in try triggerNames(database: database) {
@@ -174,6 +266,41 @@ final class MigrationManagerV7Tests: XCTestCase {
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw DatabaseError.stepFailed(database.lastErrorMessage)
         }
+    }
+
+    private func assertV7Rollback(
+        preservedHistoryID: Int,
+        preservedText: String,
+        database: DatabaseConnection,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        XCTAssertNil(
+            try objectType(named: "clipboard_history_fts", database: database),
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(
+            try strings(
+                "SELECT name FROM sqlite_master WHERE name LIKE 'clipboard_history_fts%' ORDER BY name;",
+                database: database
+            ),
+            [],
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(try triggerNames(database: database), [], file: file, line: line)
+        XCTAssertEqual(try migrationCount(version: 7, database: database), 0, file: file, line: line)
+        XCTAssertEqual(try scalarInt("PRAGMA user_version;", database: database), 6, file: file, line: line)
+        XCTAssertEqual(
+            try scalarText(
+                "SELECT searchable_text FROM clipboard_history WHERE id = \(preservedHistoryID);",
+                database: database
+            ),
+            preservedText,
+            file: file,
+            line: line
+        )
     }
 
     private func matchedRowIDs(_ term: String, database: DatabaseConnection) throws -> [Int64] {
@@ -287,5 +414,7 @@ final class MigrationManagerV7Tests: XCTestCase {
         sql.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
+
+private struct InjectedCoverageVerificationError: Error {}
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
