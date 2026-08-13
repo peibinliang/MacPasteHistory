@@ -80,6 +80,53 @@ final class HistoryTagRepositoryTests: XCTestCase {
         XCTAssertEqual(try historyRepository.historyItem(id: history.id)?.textContent, history.textContent)
     }
 
+    func testAttachTag_shouldReturnOnlyAffectedHydratedHistorySnapshotAtCommittedRevision() throws {
+        let affectedHistory = try historyRepository.saveText(
+            "affected attach snapshot",
+            sourceApp: "Fixture",
+            sourceBundleID: "com.example.fixture"
+        )
+        let unrelatedHistory = try historyRepository.saveText(
+            "unrelated attach snapshot",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let tag = try tagRepository.createOrReuseTag(named: "Café")
+
+        let affectedSnapshot: ClipboardHistoryItem = try tagRepository.attachTag(
+            id: tag.id,
+            toHistoryID: affectedHistory.id
+        )
+
+        XCTAssertEqual(affectedSnapshot.id, affectedHistory.id)
+        XCTAssertEqual(affectedSnapshot.tags, [tag])
+        XCTAssertEqual(affectedSnapshot.tagRevision, tagRepository.currentTagRevision)
+        XCTAssertEqual(affectedSnapshot.textContent, affectedHistory.textContent)
+        XCTAssertTrue(try tagRepository.fetchTags(forHistoryID: unrelatedHistory.id).isEmpty)
+    }
+
+    func testDetachTag_shouldReturnOnlyAffectedHydratedHistorySnapshotAtCommittedRevision() throws {
+        let affectedHistory = try historyRepository.saveText(
+            "affected detach snapshot",
+            sourceApp: nil,
+            sourceBundleID: nil
+        )
+        let retainedTag = try tagRepository.createOrReuseTag(named: "Retained")
+        let removedTag = try tagRepository.createOrReuseTag(named: "Removed")
+        try tagRepository.attachTag(id: retainedTag.id, toHistoryID: affectedHistory.id)
+        try tagRepository.attachTag(id: removedTag.id, toHistoryID: affectedHistory.id)
+
+        let affectedSnapshot: ClipboardHistoryItem = try tagRepository.detachTag(
+            id: removedTag.id,
+            fromHistoryID: affectedHistory.id
+        )
+
+        XCTAssertEqual(affectedSnapshot.id, affectedHistory.id)
+        XCTAssertEqual(affectedSnapshot.tags, [retainedTag])
+        XCTAssertEqual(affectedSnapshot.tagRevision, tagRepository.currentTagRevision)
+        XCTAssertEqual(affectedSnapshot.textContent, affectedHistory.textContent)
+    }
+
     func testAttachTag_whenHistoryAlreadyHasTwentyDistinctTags_shouldRejectOnlyNewAssociation() throws {
         let history = try historyRepository.saveText(
             "bounded association payload",
