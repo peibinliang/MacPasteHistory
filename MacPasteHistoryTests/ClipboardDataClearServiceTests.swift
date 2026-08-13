@@ -230,6 +230,30 @@ final class ClipboardDataClearServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
     }
 
+    func testClearAllData_whenPinnedDatabaseDeleteFails_shouldRestorePinnedRowsAndAssets() throws {
+        let historyItem = try saveImageRecord()
+        let number = try PinnedSlotNumber(validating: 7)
+        let slot = try assignPinnedImage(from: historyItem, to: number)
+        let snapshot = try pinnedImageSnapshot(from: slot)
+        let originalData = try Data(contentsOf: snapshot.fileURL)
+        let thumbnailData = try Data(contentsOf: snapshot.thumbnailURL)
+        try database.execute(
+            """
+            CREATE TRIGGER reject_pinned_clear_for_atomicity_test
+            BEFORE DELETE ON pinned_slots
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture pinned clear failure');
+            END;
+            """
+        )
+
+        XCTAssertThrowsError(try makeClearService().clearAllData())
+
+        XCTAssertEqual(try pinnedRepository.fetchSlot(number), slot)
+        XCTAssertEqual(try Data(contentsOf: snapshot.fileURL), originalData)
+        XCTAssertEqual(try Data(contentsOf: snapshot.thumbnailURL), thumbnailData)
+    }
+
     func testClearAllData_whenManagedDirectoryContainsSymlink_shouldNeverFollowOrDeleteExternalData() throws {
         _ = try pinnedRepository.assign(
             .customText("clear row despite unsafe residue"),
