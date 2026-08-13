@@ -17,7 +17,8 @@ final class PinnedSlotPresentationAcceptanceTests: XCTestCase {
             clear: {}
         ))
 
-        XCTAssertTrue(labels.contains("Slot 4, Empty"), "Accessibility labels: \(labels)")
+        let expected = String(format: L10n.string("pinned.accessibility.empty"), 4)
+        XCTAssertTrue(labels.contains(expected), "Accessibility labels: \(labels)")
     }
 
     func testTextSlotAccessibilityLabel_shouldIdentifyNumberKindAndBoundedPreview() throws {
@@ -34,7 +35,13 @@ final class PinnedSlotPresentationAcceptanceTests: XCTestCase {
             clear: {}
         ))
 
-        let matchingLabel = labels.first { $0.hasPrefix("Slot 7, Text, ") }
+        let marker = "bounded-preview-marker"
+        let expectedPrefix = String(
+            format: L10n.string("pinned.accessibility.text"),
+            7,
+            marker
+        ).replacingOccurrences(of: marker, with: "")
+        let matchingLabel = labels.first { $0.hasPrefix(expectedPrefix) }
         XCTAssertNotNil(matchingLabel, "Accessibility labels: \(labels)")
         XCTAssertLessThanOrEqual(matchingLabel?.count ?? .max, 100)
     }
