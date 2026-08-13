@@ -141,6 +141,27 @@ expect_failure \
     "Version verifier treats dots literally" \
     "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
 
+create_fixture
+perl -pi -e 's/MacPasteHistory-1\.1\.0-8\.zip/MacPasteHistory-1.0.5-7.zip/g' \
+    "$CURRENT_FIXTURE/docs/release/RELEASE_PREP_GUIDE.md"
+expect_failure \
+    "Version verifier rejects a stale current guide archive" \
+    "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
+
+create_fixture
+perl -pi -e 's/MacPasteHistory-1\.1\.0-8\.zip/MacPasteHistory-1.0.5-7.zip/g' \
+    "$CURRENT_FIXTURE/docs/release/manual-qa-record.md"
+expect_failure \
+    "Version verifier rejects a stale current QA archive" \
+    "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
+
+create_fixture
+perl -pi -e 's/EXPECTED_VERSION="1\.1\.0"/EXPECTED_VERSION="1.0.5"/; s/EXPECTED_BUILD="8"/EXPECTED_BUILD="7"/' \
+    "$CURRENT_FIXTURE/scripts/verify-sparkle-configuration.sh"
+expect_failure \
+    "Sparkle verifier rejects stale V1.0.5 constants" \
+    "$CURRENT_FIXTURE/scripts/verify-sparkle-configuration.sh"
+
 release_app="$TEST_ROOT/release/粘易.app"
 mkdir -p \
     "$release_app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc/Contents" \
@@ -174,7 +195,7 @@ echo "# Release Configuration Verifier Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Negative cases | \`9\` |"
+echo "| Negative cases | \`12\` |"
 echo "| Positive bundle cases | \`1\` |"
 echo "| Failures | \`${#failures[@]}\` |"
 echo
