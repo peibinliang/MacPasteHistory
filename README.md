@@ -55,7 +55,7 @@
 
 ### 固定槽位
 
-- 主面板提供 1–9 共九个固定槽位，可保存历史文本、历史图片的独立快照，也可直接编辑自定义文本
+- 主面板提供 1–9 共九个固定槽位，可保存历史文本、历史图片的独立快照，也可直接编辑 1–100,000 个字符的非空自定义文本
 - 可从历史记录菜单选择目标槽位；替换已有内容前必须确认，取消或并发状态变化不会覆盖原快照
 - 主面板历史列表获得键盘焦点时可按 `1`–`9` 复用对应槽位；搜索框和自定义文本编辑器中的数字输入不会触发槽位
 - “复制槽位”只写入剪贴板，不需要辅助功能权限；“粘贴槽位”沿用自动粘贴设置，关闭或缺少权限时保留剪贴板内容并提示手动 `Command-V`
@@ -174,4 +174,6 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 - [整体架构](docs/architecture/overall-architecture.md)
 - [数据库设计](docs/database/schema.md)
 - [变更记录](docs/changelog/CHANGELOG.md)
+- [当前功能清单](docs/feature-list.md)
+- [V1.1 候选发布说明](docs/release/V1.1-release-notes.md)
 - [Release 准备指南](docs/release/RELEASE_PREP_GUIDE.md)

@@ -12,7 +12,8 @@
 - Added typed Pinned Slot copy/paste routing, exact-once usage attribution, and a Settings editor for disabled-by-default per-slot global shortcuts with inline isolated conflict feedback.
 - Added immutable SQLite migration V6, Unicode-normalized reusable Tags, batch-hydrated revisioned Tag snapshots, and safe quoted/repeated `tag:` search with identical immediate/database AND semantics.
 - Added ordered Smart Collection definitions and dynamic fail-closed execution through the existing parser, filter, candidate-provider, and ranker pipeline without membership rows or History payload copies.
-- Added Tag-management and Smart Collection execution ViewModel APIs plus App repository wiring; user-visible History Tag controls and Collection navigation remain pending and are not claimed as completed UI.
+- Added user-visible **Manage Tags** entry points to text/image History rows and details, with create/reuse, attach/detach, rename, and confirmed delete flows.
+- Added the main-panel **Smart Collections** bar with create/open/edit, move-up/move-down ordering, confirmed deletion, and strict empty-result error presentation for invalid or failed saved queries.
 
 ### Changed
 

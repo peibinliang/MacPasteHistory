@@ -55,7 +55,7 @@
 
 ### Pinned Slots
 
-- Provides exactly nine numbered slots, 1–9, for independent History text/image snapshots or directly edited custom text
+- Provides exactly nine numbered slots, 1–9, for independent History text/image snapshots or directly edited, non-blank custom text of 1–100,000 characters
 - Assigns a History item to a chosen slot and requires confirmation before replacing occupied content; cancellation or stale state preserves the prior snapshot
 - Reuses slots with local number keys `1`–`9` while the History list owns keyboard focus; number entry in search and custom-text editors remains ordinary text input
 - **Copy Slot** writes only to the clipboard and needs no Accessibility permission; **Paste Slot** follows Automatic Paste and keeps a manual `Command-V` fallback when disabled or unauthorized
@@ -157,4 +157,6 @@ Clipboard history, images, Tags, Smart Collections, Application Rules, and prefe
 - [Architecture](docs/architecture/overall-architecture.md)
 - [Database Schema](docs/database/schema.md)
 - [Changelog](docs/changelog/CHANGELOG.md)
+- [Current Feature List](docs/feature-list.md)
+- [V1.1 Candidate Release Notes](docs/release/V1.1-release-notes.md)
 - [Release Preparation Guide](docs/release/RELEASE_PREP_GUIDE.md)

@@ -54,7 +54,7 @@
 - [x] 7.2 Add localization-key parity, interpolation, accessibility-label, and unsupported-locale fallback tests for every new user-visible state
 - [x] 7.3 Update README, English README, user guide, feature list/roadmap references, and CHANGELOG with the exact nine-slot text/image/custom-text scope, ordinary-cleanup independence, replacement confirmation, and Accessibility requirements for automatic paste only
 - [x] 7.4 Update the v1.1 feature design, overall architecture, database schema/migration history, image-storage design, shortcut/automatic-paste behavior, privacy policy, test plan/manual QA record, and development log; document the V5 table, slot asset root, deletion boundaries, local-only storage, and rollback behavior
-- [ ] 7.5 Review documentation against implemented code and record any genuinely external/manual evidence gap in `docs/planning/PENDING_DECISIONS.md` instead of marking it complete
+- [x] 7.5 Review documentation against implemented code and record any genuinely external/manual evidence gap in `docs/planning/PENDING_DECISIONS.md` instead of marking it complete
 
 ## 8. Full QA, Privacy, And Independent Review
 

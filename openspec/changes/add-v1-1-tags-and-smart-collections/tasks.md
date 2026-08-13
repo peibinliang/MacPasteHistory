@@ -76,7 +76,7 @@
 ## 10. Documentation And Localization
 
 - [x] 10.1 Add English, Simplified Chinese, and Traditional Chinese strings for Tag/Collection controls, bounds, parser issues, fail-closed states, confirmations, empty states, accessibility labels, and retry guidance; run missing-key and placeholder consistency checks.
-- [ ] 10.2 Update the Chinese and English README, User Guide, feature list, CHANGELOG, and V1.1 release notes with Tag assignment, `tag:` quoting/AND semantics, dynamic Collections, bounds, and deleted-Tag behavior.
+- [x] 10.2 Update the Chinese and English README, User Guide, feature list, CHANGELOG, and V1.1 release notes with Tag assignment, `tag:` quoting/AND semantics, dynamic Collections, bounds, and deleted-Tag behavior.
 - [x] 10.3 Update architecture, database/migration, search, cleanup, development-log, and rollback documentation with Unicode normalization, V6 ownership/cascades, revision freshness, Collection ordering, and the V7 consumer contract.
 - [x] 10.4 Update privacy and data-clear documentation to state that Tags/Collections are local metadata, Tags do not protect History from cleanup, and confirmed Clear All Data removes organization data.
 

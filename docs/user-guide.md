@@ -37,6 +37,10 @@ item's **Pin to Slot** menu to select a destination. An occupied destination
 always presents **Replace Pinned Slot?**; cancelling leaves the old text or image
 and its files unchanged.
 
+Custom text is trimmed before saving, must not be blank, and is limited to
+100,000 user-perceived characters. Choosing **Edit Custom Text** on an occupied
+slot follows the same replacement-confirmation rule as assigning History.
+
 Open a slot's menu to **Copy Slot**, **Paste Slot**, edit custom text, or clear the
 slot. Copy writes the snapshot to the clipboard and does not require Accessibility
 permission. Paste uses the same Automatic Paste policy as History: when Automatic
@@ -72,7 +76,7 @@ Search V2 keeps the same public query syntax. Stable letter/digit literal terms 
 
 To organize a text or image History item, open its **More Actions** menu and choose **Manage Tags**, or open the item detail and choose **Manage Tags** there. The Tag sheet shows currently attached Tags and reusable Tags. You can create and attach a new Tag, assign an existing Tag, remove it from only the current item, rename it everywhere, or request confirmed deletion of the reusable Tag from every item.
 
-The **Smart Collections** bar in the main panel lists saved searches. Choose **New Smart Collection**, enter a name and structured query, and save it. Choose a Collection to execute its query. Its adjacent menu can edit it, move it up or down, or request confirmed deletion; **All** leaves the active Collection and returns to ordinary History browsing. Deleting a Collection removes only its saved definition.
+The **Smart Collections** bar in the main panel lists saved searches. Choose **New Smart Collection**, enter a name and structured query, and save it. Choose a Collection to execute its query. Its adjacent menu can edit it, move it up or down, or request confirmed deletion; **All** leaves the active Collection and returns to ordinary History browsing. Deleting a Collection removes only its saved definition. Opening a Collection again, or refreshing search while it is active, executes the saved query again rather than reading a cached member list.
 
 - A Tag name contains 1–32 user-perceived characters after trimming, cannot contain control characters, and is reused when its Unicode-normalized identity already exists.
 - Each text or image History item accepts at most 20 distinct Tags. Attach, detach, rename, and confirmed Tag deletion preserve the History payload.
