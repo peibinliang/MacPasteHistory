@@ -70,35 +70,35 @@ scripts/verify-release-qa-package.sh /path/to/MacPasteHistory-*.zip
 ```
 
 The formal Sparkle update is a separate artifact. It must be named
-`MacPasteHistory-1.0.5-7.zip`, have an adjacent `.sha256`, and pass the strict verifier:
+`MacPasteHistory-1.1.0-8.zip`, have an adjacent `.sha256`, and pass the strict
+verifier. Internal RC artifacts append `-rc.<short-sha>`; final artifacts are
+rebuilt from the approved clean `main` commit and do not carry that suffix.
 
-PD-011 allows the public V1.0.5 artifact to remain ad-hoc. For that explicitly
-waived artifact, run the package verifier without `--formal-update` and record
-the expected Developer ID/notarization failure separately; do not mark the
-formal gate as passed.
+PD-011 is a V1.0.5-only historical waiver and does not authorize V1.1 ad-hoc
+distribution. Keep Developer ID signing and notarization as unresolved V1.1
+gates until a separate V1.1 decision supplies direct evidence or a scoped waiver.
 
-Actual V1.0.5 waived-artifact verification:
-
-```bash
-scripts/verify-release-qa-package.sh \
-  /path/to/MacPasteHistory-1.0.5-7.zip
-```
-
-The following formal command is retained as expected-failure evidence for the
-missing Developer ID identity and notarization:
+Current V1.1 formal-artifact verification:
 
 ```bash
 scripts/verify-release-qa-package.sh \
   --formal-update \
-  /path/to/MacPasteHistory-1.0.5-7.zip
+  /path/to/MacPasteHistory-1.1.0-8.zip
+```
 
+The appcast command below is a final-publication verification example. It does
+not authorize changing `docs/appcast.xml`, creating a release, or uploading an
+artifact:
+
+```bash
+scripts/verify-release-qa-package.sh \
 scripts/verify-sparkle-appcast.sh \
   --appcast /path/to/appcast.xml \
-  --archive /path/to/MacPasteHistory-1.0.5-7.zip \
+  --archive /path/to/MacPasteHistory-1.1.0-8.zip \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
-  --expected-version 1.0.5 \
-  --expected-build 7 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.5/MacPasteHistory-1.0.5-7.zip
+  --expected-version 1.1.0 \
+  --expected-build 8 \
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-8.zip
 ```
 
 The verifiers reject unsafe archive paths, a top-level app symlink, and bundle
@@ -172,7 +172,7 @@ scripts/verify-release-screenshot-assets.sh
 | Tester | TBD |
 | Git commit | TBD |
 | App path | TBD |
-| Version / build | `1.0.5 (7)` |
+| Version / build | `1.1.0 (8)` |
 | Signing identity | TBD |
 | Package SHA-256 | TBD |
 | Package manifest | TBD |
@@ -388,9 +388,9 @@ commit/macOS/build paths, and leave every row as **Not run** until observed.
 | Unsupported FTS capability | Run the supported capability-failure QA fixture/build. | ⬜ Not run | Startup reports a recoverable Search V2 unavailability state without partial V7 schema or History loss. |
 | Common-result memory and scrolling | Run the approved high-frequency 100k fixture and inspect Activity Monitor plus result navigation. | ⬜ Not run | Record peak RSS and responsiveness. PD-014 must be decided before this can satisfy the strict bounded-memory gate. |
 
-## V1.0.4 → V1.0.5 Upgrade Evidence
+## V1.0.5 → V1.1.0 Upgrade Evidence
 
-Use a real V1.0.4 installation and the Developer ID signed, notarized, EdDSA-signed
+Use a real V1.0.5 installation and the Developer ID signed, notarized, EdDSA-signed
 formal update. A synthetic fixture, direct app replacement, or ad-hoc build is not
 valid evidence for this section. Record the source installation path, pre/post
 counts, timestamps, screenshots or logs that contain no clipboard payloads, and
@@ -398,24 +398,24 @@ the tester for every passed row.
 
 | Scenario | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|
-| V1.0.4 baseline captured | Installed app reports V1.0.4 and pre-upgrade history, favorites, settings, and shortcut values are recorded. | ⬜ Not run | TBD |
-| Manual update check | Check for Updates reaches the fixed HTTPS appcast and offers V1.0.5 (7). | ⬜ Not run | TBD |
-| Automatic update prompt | Sparkle's scheduled check offers the same signed V1.0.5 update without a second updater instance. | ⬜ Not run | TBD |
-| Download, install, and restart | Sparkle downloads, verifies, replaces, and restarts the app as V1.0.5 (7). | ⬜ Not run | TBD |
-| History and favorites preserved | Post-upgrade history count and favorite state match the recorded V1.0.4 baseline. | ⬜ Not run | TBD |
-| Settings and shortcut preserved | Sensitive-filter preference, other settings, and configured shortcut match the recorded V1.0.4 baseline. | ⬜ Not run | TBD |
+| V1.0.5 baseline captured | Installed app reports V1.0.5 (7) and pre-upgrade history, favorites, settings, and shortcut values are recorded. | ⬜ Not run | TBD |
+| Manual update check | Check for Updates reaches the fixed HTTPS appcast and offers V1.1.0 (8). | ⬜ Not run | TBD |
+| Automatic update prompt | Sparkle's scheduled check offers the same signed V1.1.0 update without a second updater instance. | ⬜ Not run | TBD |
+| Download, install, and restart | Sparkle downloads, verifies, replaces, and restarts the app as V1.1.0 (8). | ⬜ Not run | TBD |
+| History and favorites preserved | Post-upgrade history count and favorite state match the recorded V1.0.5 baseline. | ⬜ Not run | TBD |
+| Settings and shortcut preserved | Sensitive-filter preference, other settings, and configured shortcut match the recorded V1.0.5 baseline. | ⬜ Not run | TBD |
 
 ### Update Failure And Cancellation Evidence
 
-Run these cases only with a real installed V1.0.4 and controlled update inputs.
+Run these cases only with a real installed V1.0.5 and controlled update inputs.
 Synthetic XML/archive fixtures used by shell tests are not release evidence.
 
 | Scenario | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|
-| Network unavailable | Update check reports a recoverable failure. | ⬜ Not run | V1.0.4 remains usable and data is unchanged. |
+| Network unavailable | Update check reports a recoverable failure. | ⬜ Not run | V1.0.5 remains usable and data is unchanged. |
 | HTTP 404 | Missing appcast or enclosure is reported without replacement. | ⬜ Not run | Record controlled HTTPS URL and redacted evidence path. |
-| Malformed appcast | Sparkle rejects invalid XML/metadata. | ⬜ Not run | V1.0.4 remains installed. |
-| Invalid EdDSA signature | Sparkle refuses installation. | ⬜ Not run | V1.0.4 remains usable; no bundle replacement occurs. |
+| Malformed appcast | Sparkle rejects invalid XML/metadata. | ⬜ Not run | V1.0.5 remains installed. |
+| Invalid EdDSA signature | Sparkle refuses installation. | ⬜ Not run | V1.0.5 remains usable; no bundle replacement occurs. |
 | Invalid code signature | Sparkle refuses installation. | ⬜ Not run | History and settings remain unchanged. |
 | User cancellation | Cancel download or installation. | ⬜ Not run | Current app and data remain unchanged. |
 
@@ -424,6 +424,6 @@ Synthetic XML/archive fixtures used by shell tests are not release evidence.
 | Item | Value |
 |---|---|
 | Ready for distribution? | ⬜ No |
-| Blocking issues | Developer ID signing and notarization are explicitly waived for V1.0.5 by PD-011; genuine EdDSA artifact verification, remaining GUI/manual QA, real V1.0.4 → V1.0.5 upgrade, cross-device coverage, and public-feed evidence are not yet recorded. |
+| Blocking issues | PD-011 is V1.0.5 history and does not waive V1.1 signing or notarization. Genuine V1.1 EdDSA artifact verification, all GUI/manual QA, the real V1.0.5 → V1.1.0 upgrade, cross-device coverage, and public-feed evidence are not yet recorded. |
 | Follow-up issues | Obtain explicit user approval for the exact release assets and each remote GitHub publication action after all local gates pass. |
 | Approver | TBD |
