@@ -28,7 +28,7 @@ final class FTSScalePerformanceTests: XCTestCase {
         let provider = SearchCandidateProvider(databaseURL: temporary.url)
         let selectiveRequest = request(query: "selectivequartz")
         let commonRequest = request(query: "commonneedle")
-        let ranker = SearchRanker(now: { Date(timeIntervalSince1970: 4_102_444_800) })
+        let ranker = Self.deterministicRanker()
         try await assertExactSearchMatrix(
             manifest: manifest,
             provider: provider,
@@ -192,6 +192,7 @@ final class FTSScalePerformanceTests: XCTestCase {
         )
         let cancellationCoordinator = SearchCoordinator(
             recallProvider: cancellationProvider,
+            ranker: Self.deterministicRanker(),
             sleeper: FTSScaleImmediateSleeper()
         )
         let cancelledTask = Task {
@@ -214,6 +215,7 @@ final class FTSScalePerformanceTests: XCTestCase {
         )
         let generationCoordinator = SearchCoordinator(
             recallProvider: generationProvider,
+            ranker: Self.deterministicRanker(),
             sleeper: FTSScaleImmediateSleeper()
         )
         let olderTask = Task {
@@ -235,6 +237,10 @@ final class FTSScalePerformanceTests: XCTestCase {
         XCTAssertEqual(latest.results.map(\.item.id), manifest.selectiveRankedIDs)
         XCTAssertFalse(older.isCurrent)
         XCTAssertTrue(older.results.isEmpty)
+    }
+
+    private static func deterministicRanker() -> SearchRanker {
+        SearchRanker(now: { Date(timeIntervalSince1970: 4_102_444_800) })
     }
 
     private func indexedIDs(term: String, database: DatabaseConnection) throws -> Set<Int64> {
