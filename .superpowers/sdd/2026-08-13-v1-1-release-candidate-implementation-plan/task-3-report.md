@@ -184,3 +184,46 @@ git status --short docs/appcast.xml               # empty
 The app-tree digest has an explicit v1 canonical algorithm and intentionally
 excludes xattrs/resource forks. ZIP SHA-256 continues to bind the exact
 transport artifact; the tree digest binds all portable app bundle contents.
+
+## FixRound2: Manifest extraction precondition and Sandbox truth
+
+### RED
+
+- RED commit: `147555a test: cover candidate manifest extraction and sandbox truth`
+- The new cases proved two defects before production changes: a validly signed
+  app with `com.apple.security.app-sandbox = false` passed both candidate
+  verification and packaging, and manifest verification invoked a second ZIP
+  extraction even after its candidate package verifier had rejected a
+  multiple-app archive. The extraction test prefixes `ditto` with a counting
+  sentinel and expects exactly the package verifier's one extraction, proving
+  the old manifest path reached its own extraction code.
+
+### GREEN
+
+- Candidate package verification now materializes code-signing entitlements in
+  a private temporary plist and accepts `com.apple.security.app-sandbox` only
+  when `PlistBuddy` reads the exact boolean `true`. Missing, malformed, text,
+  or `false` values fail closed without printing entitlement contents.
+- Candidate manifest package verification is now a hard extraction precondition.
+  A package-verifier failure records the violation but does not create or use a
+  manifest extraction directory. On success only, manifest verification creates
+  a unique `mktemp -d` directory matching a safe owned pattern, extracts there,
+  and cleans it through the guarded cleanup path. The tree-digest helper accepts
+  canonicalized physical directories so temporary extraction roots do not alter
+  the deterministic relative-path digest.
+
+### Verification
+
+```text
+scripts/test-v1-1-release-candidate-packaging.sh  # PASS, 19 cases
+scripts/test-sparkle-release-artifact-tooling.sh  # PASS
+bash -n <all Task 3 shell scripts>                # PASS
+git diff --check                                  # PASS
+git status --short docs/appcast.xml               # empty
+```
+
+### Concern
+
+Formal Developer ID/notarization behavior was not changed. Candidate manifest
+verification deliberately still returns its complete violation report after a
+package failure, but never inspects that rejected archive by extraction.
