@@ -3,6 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest_path=""
+candidate_name=""
+expected_commit=""
 
 required_fields=(
     "Git commit"
@@ -25,6 +27,8 @@ existing package artifacts, has a valid SHA-256 file, and embeds a valid Release
 QA baseline.
 
 Options:
+  --candidate-name NAME  Verify a commit-scoped internal RC manifest.
+  --expected-commit SHA  Require this exact source commit (candidate mode).
   -h, --help  Show this help.
 EOF
 }
@@ -67,6 +71,22 @@ resolve_path() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --candidate-name)
+            if [[ $# -lt 2 ]]; then
+                echo "--candidate-name requires a value" >&2
+                exit 2
+            fi
+            candidate_name="$2"
+            shift
+            ;;
+        --expected-commit)
+            if [[ $# -lt 2 ]]; then
+                echo "--expected-commit requires a value" >&2
+                exit 2
+            fi
+            expected_commit="$2"
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -89,6 +109,15 @@ done
 
 if [[ -z "$manifest_path" ]]; then
     usage >&2
+    exit 2
+fi
+
+if [[ -n "$candidate_name" && ! "$candidate_name" =~ ^rc\.[0-9a-f]{12}$ ]]; then
+    echo "Candidate name must be rc.<12 lowercase hexadecimal characters>" >&2
+    exit 2
+fi
+if [[ -n "$expected_commit" && -z "$candidate_name" ]]; then
+    echo "--expected-commit requires --candidate-name" >&2
     exit 2
 fi
 
@@ -121,11 +150,35 @@ require_command shasum
 
 manifest_dir="$(cd "$(dirname "$manifest_path")" && pwd)"
 
-if ! grep -qxF "# Release QA Package" "$manifest_path"; then
-    add_violation "Manifest header is missing: # Release QA Package"
+if [[ -n "$candidate_name" ]]; then
+    required_fields=(
+        "Git commit"
+        "Candidate name"
+        "Version / build"
+        "Source app"
+        "Zip"
+        "SHA-256 file"
+        "App SHA-256"
+        "Archive SHA-256"
+        "Architectures"
+        "Signature"
+        "Team ID"
+        "Notarization"
+        "Distribution status"
+    )
 fi
-if ! grep -qxF "## Baseline" "$manifest_path"; then
-    add_violation "Manifest is missing embedded baseline section."
+
+if [[ -n "$candidate_name" ]]; then
+    if ! grep -qxF "# V1.1 Release Candidate" "$manifest_path"; then
+        add_violation "Manifest header is missing: # V1.1 Release Candidate"
+    fi
+else
+    if ! grep -qxF "# Release QA Package" "$manifest_path"; then
+        add_violation "Manifest header is missing: # Release QA Package"
+    fi
+    if ! grep -qxF "## Baseline" "$manifest_path"; then
+        add_violation "Manifest is missing embedded baseline section."
+    fi
 fi
 
 for field in "${required_fields[@]}"; do
@@ -138,6 +191,7 @@ for field in "${required_fields[@]}"; do
 done
 
 packaged_app="$(table_value "$manifest_path" "Packaged app")"
+source_app="$(table_value "$manifest_path" "Source app")"
 zip_path="$(table_value "$manifest_path" "Zip")"
 checksum_path="$(table_value "$manifest_path" "SHA-256 file")"
 architectures="$(table_value "$manifest_path" "Architectures")"
@@ -149,6 +203,10 @@ checksum_resolved=""
 if [[ -n "$packaged_app" ]]; then
     packaged_app_resolved="$(resolve_path "$packaged_app" "$manifest_dir")"
 fi
+if [[ -n "$candidate_name" ]]; then
+    source_app_resolved="$(resolve_path "$source_app" "$manifest_dir")"
+    [[ -d "$source_app_resolved" && ! -L "$source_app_resolved" ]] || add_violation "Source app does not exist or is not physical: $source_app"
+fi
 if [[ -n "$zip_path" ]]; then
     zip_resolved="$(resolve_path "$zip_path" "$manifest_dir")"
 fi
@@ -156,7 +214,9 @@ if [[ -n "$checksum_path" ]]; then
     checksum_resolved="$(resolve_path "$checksum_path" "$manifest_dir")"
 fi
 
-[[ -n "$packaged_app_resolved" && -d "$packaged_app_resolved" ]] || add_violation "Packaged app does not exist: $packaged_app"
+if [[ -z "$candidate_name" ]]; then
+    [[ -n "$packaged_app_resolved" && -d "$packaged_app_resolved" ]] || add_violation "Packaged app does not exist: $packaged_app"
+fi
 [[ -n "$zip_resolved" && -s "$zip_resolved" ]] || add_violation "Zip does not exist or is empty: $zip_path"
 [[ -n "$checksum_resolved" && -s "$checksum_resolved" ]] || add_violation "SHA-256 file does not exist or is empty: $checksum_path"
 
@@ -175,22 +235,53 @@ if [[ ! "$version_build" =~ ^[0-9]+\.[0-9]+\.[0-9]+[[:space:]]\([0-9]+\)$ ]]; th
     add_violation "Version / build does not look like 'x.y.z (n)': $version_build"
 fi
 
-baseline_tmp="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-baseline.XXXXXX")"
-awk 'found { print } /^# Release QA Baseline$/ { found=1; print }' "$manifest_path" >"$baseline_tmp"
-
-baseline_status="not checked"
-if [[ -s "$baseline_tmp" ]]; then
-    if scripts/verify-release-qa-baseline.sh "$baseline_tmp" >/tmp/macpastehistory-manifest-baseline.log 2>&1; then
-        baseline_status="passed"
-    else
-        baseline_status="failed"
-        add_violation "Embedded Release QA baseline verification failed."
+if [[ -n "$candidate_name" ]]; then
+    manifest_candidate_name="$(table_value "$manifest_path" "Candidate name")"
+    manifest_commit="$(table_value "$manifest_path" "Git commit")"
+    app_checksum="$(table_value "$manifest_path" "App SHA-256")"
+    archive_checksum="$(table_value "$manifest_path" "Archive SHA-256")"
+    distribution_status="$(table_value "$manifest_path" "Distribution status")"
+    manifest_version="${version_build%% *}"
+    manifest_build="${version_build#*(}"
+    manifest_build="${manifest_build%)}"
+    [[ "$manifest_candidate_name" == "$candidate_name" ]] || add_violation "Candidate name does not match: $manifest_candidate_name"
+    [[ -z "$expected_commit" || "$manifest_commit" == "$expected_commit" ]] || add_violation "Git commit does not match expected commit."
+    [[ "$app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "App SHA-256 is not a SHA-256 digest."
+    [[ "$archive_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Archive SHA-256 is not a SHA-256 digest."
+    [[ "$(shasum -a 256 "$zip_resolved" | awk '{print $1}')" == "$archive_checksum" ]] \
+        || add_violation "Archive SHA-256 does not match the zip."
+    source_executable="$source_app_resolved/Contents/MacOS/粘易"
+    [[ -x "$source_executable" ]] || add_violation "Source app executable is missing: $source_executable"
+    if [[ -x "$source_executable" ]]; then
+        [[ "$(shasum -a 256 "$source_executable" | awk '{print $1}')" == "$app_checksum" ]] \
+            || add_violation "App SHA-256 does not match the source app executable."
     fi
-else
-    add_violation "Embedded Release QA baseline content is missing."
+    [[ "$architectures" == *x86_64* && "$architectures" == *arm64* ]] \
+        || add_violation "Candidate architectures must include x86_64 and arm64."
+    [[ "$distribution_status" == "Internal RC only" ]] || add_violation "Distribution status must be Internal RC only."
+    [[ "$(basename "$zip_path")" == "MacPasteHistory-$manifest_version-$manifest_build-$candidate_name.zip" ]] \
+        || add_violation "Zip name does not match version/build and candidate name."
 fi
 
-rm -f "$baseline_tmp"
+baseline_status="not applicable"
+if [[ -z "$candidate_name" ]]; then
+    baseline_tmp="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-baseline.XXXXXX")"
+    awk 'found { print } /^# Release QA Baseline$/ { found=1; print }' "$manifest_path" >"$baseline_tmp"
+
+    baseline_status="not checked"
+    if [[ -s "$baseline_tmp" ]]; then
+        if scripts/verify-release-qa-baseline.sh "$baseline_tmp" >/tmp/macpastehistory-manifest-baseline.log 2>&1; then
+            baseline_status="passed"
+        else
+            baseline_status="failed"
+            add_violation "Embedded Release QA baseline verification failed."
+        fi
+    else
+        add_violation "Embedded Release QA baseline content is missing."
+    fi
+
+    rm -f "$baseline_tmp"
+fi
 
 echo "# Release QA Manifest Verification"
 echo

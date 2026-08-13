@@ -6,6 +6,7 @@ zip_path=""
 checksum_path=""
 keep_extracted=0
 formal_update=0
+candidate_name=""
 checksum_explicit=0
 
 usage() {
@@ -20,6 +21,10 @@ Options:
   --formal-update  Require an archive name matching its app version/build,
                    Developer ID signature, notarization, bundle identity,
                    and Sparkle XPCs.
+  --candidate-name NAME
+                   Verify an internal RC archive named
+                   MacPasteHistory-<version>-<build>-NAME.zip. This mode
+                   never treats ad-hoc signing as distributable.
   -h, --help       Show this help.
 EOF
 }
@@ -216,6 +221,14 @@ while [[ $# -gt 0 ]]; do
         --formal-update)
             formal_update=1
             ;;
+        --candidate-name)
+            if [[ $# -lt 2 ]]; then
+                echo "--candidate-name requires a value" >&2
+                exit 2
+            fi
+            candidate_name="$2"
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -238,6 +251,15 @@ done
 
 if [[ -z "$zip_path" ]]; then
     usage >&2
+    exit 2
+fi
+
+if [[ "$formal_update" -eq 1 && -n "$candidate_name" ]]; then
+    echo "--formal-update and --candidate-name cannot be combined" >&2
+    exit 2
+fi
+if [[ -n "$candidate_name" && ! "$candidate_name" =~ ^rc\.[0-9a-f]{12}$ ]]; then
+    echo "Candidate name must be rc.<12 lowercase hexadecimal characters>" >&2
     exit 2
 fi
 
@@ -267,7 +289,7 @@ if [[ -z "$checksum_path" ]]; then
     checksum_path="$zip_path.sha256"
 fi
 
-if [[ "$formal_update" -eq 1 ]]; then
+if [[ "$formal_update" -eq 1 || -n "$candidate_name" ]]; then
     validate_archive_entries "$zip_path" "粘易.app"
 else
     validate_archive_entries "$zip_path" ""
@@ -359,6 +381,11 @@ if [[ "$formal_update" -eq 1 ]]; then
         echo "Formal update app must contain version and build metadata" >&2
         exit 1
     fi
+    if [[ "$signature" == "adhoc" || "$authority" != "Developer ID Application:"* \
+        || "$team_identifier" == "not set" ]]; then
+        echo "Developer ID Application signature is required; ad-hoc and other identities are refused" >&2
+        exit 1
+    fi
     expected_archive_name="MacPasteHistory-$version-$build_number.zip"
     if [[ "$(basename "$zip_path")" != "$expected_archive_name" ]]; then
         echo "Formal update archive must be named $expected_archive_name to match the app version/build" >&2
@@ -366,11 +393,6 @@ if [[ "$formal_update" -eq 1 ]]; then
     fi
     if [[ "$bundle_id" != "com.peibin.MacPasteHistory" ]]; then
         echo "Formal update app has an unexpected bundle identifier" >&2
-        exit 1
-    fi
-    if [[ "$signature" == "adhoc" || "$authority" != "Developer ID Application:"* \
-        || "$team_identifier" == "not set" ]]; then
-        echo "Developer ID Application signature is required; ad-hoc and other identities are refused" >&2
         exit 1
     fi
 
@@ -385,14 +407,47 @@ if [[ "$formal_update" -eq 1 ]]; then
     fi
     notarization="accepted (Notarized Developer ID)"
     "$REPO_ROOT/scripts/verify-sparkle-release-bundle.sh" "$app_path" >/dev/null
+elif [[ -n "$candidate_name" ]]; then
+    if [[ -z "$version" || "$version" == "unknown" || -z "$build_number" || "$build_number" == "unknown" ]]; then
+        echo "Candidate app must contain version and build metadata" >&2
+        exit 1
+    fi
+    expected_archive_name="MacPasteHistory-$version-$build_number-$candidate_name.zip"
+    if [[ "$(basename "$zip_path")" != "$expected_archive_name" ]]; then
+        echo "Candidate archive must be named $expected_archive_name to match the app version/build and commit" >&2
+        exit 1
+    fi
+    if [[ "$bundle_id" != "com.peibin.MacPasteHistory" ]]; then
+        echo "Candidate app has an unexpected bundle identifier" >&2
+        exit 1
+    fi
+    if [[ "$signature" == "adhoc" || "$authority" != "Developer ID Application:"* \
+        || "$team_identifier" == "not set" ]]; then
+        notarization="not checked; non-distributable internal RC (ad-hoc or non-Developer ID signature)"
+    else
+        notarization="not checked; internal RC only"
+    fi
 fi
 
+sandbox_status="present"
 if ! printf "%s\n" "$entitlements_output" | grep -q "com.apple.security.app-sandbox"; then
-    echo "App Sandbox entitlement is missing" >&2
-    exit 1
+    if [[ -n "$candidate_name" ]]; then
+        sandbox_status="missing; non-distributable internal RC"
+    else
+        echo "App Sandbox entitlement is missing" >&2
+        exit 1
+    fi
 fi
 
-codesign --verify --deep --strict "$app_path"
+signature_validation="passed"
+if ! codesign --verify --deep --strict "$app_path" >/dev/null 2>&1; then
+    if [[ -n "$candidate_name" ]]; then
+        signature_validation="failed; non-distributable internal RC"
+    else
+        echo "App failed strict code-signature verification" >&2
+        exit 1
+    fi
+fi
 
 echo
 echo "# Release QA Package Verification"
@@ -404,11 +459,16 @@ echo "| Bundle identifier | \`$bundle_id\` |"
 echo "| Version / build | \`$version ($build_number)\` |"
 echo "| Architectures | \`$architectures\` |"
 echo "| Signature | \`$signature\` |"
+echo "| Signature validation | \`$signature_validation\` |"
 echo "| Authority | \`$authority\` |"
 echo "| Team identifier | \`$team_identifier\` |"
-echo "| App Sandbox entitlement | \`present\` |"
+echo "| App Sandbox entitlement | \`$sandbox_status\` |"
 echo "| Notarization | \`$notarization\` |"
 echo "| Formal update mode | \`$([[ "$formal_update" -eq 1 ]] && printf "yes" || printf "no")\` |"
+echo "| Candidate mode | \`${candidate_name:-no}\` |"
+if [[ -n "$candidate_name" ]]; then
+    echo "| Distribution status | \`Internal RC only\` |"
+fi
 
 if [[ "$keep_extracted" -eq 1 ]]; then
     echo
