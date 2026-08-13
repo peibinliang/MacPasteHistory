@@ -309,6 +309,50 @@ final class PinnedSlotImageStorageTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.thumbnailURL.path))
     }
 
+    func testClear_whenSameSlotIsReplacedAfterQuarantine_shouldNotDeleteReplacementOrOrphanAssets() throws {
+        let number = try PinnedSlotNumber(validating: 3)
+        let original = try assignmentService.assignHistoryImage(
+            try makeStoredHistoryImage(width: 14, height: 9),
+            sourceHistoryID: 1331,
+            to: number,
+            expecting: .empty
+        )
+        let originalSnapshot = try imageSnapshot(from: original)
+        let replacementSource = try makeStoredHistoryImage(width: 23, height: 17)
+        var replacement: PinnedSlot?
+        let interleavingFileManager = QuarantineInterleavingFileManager(
+            assetsDirectory: slotAssetsURL.appendingPathComponent("assets", isDirectory: true),
+            trashDirectory: slotAssetsURL.appendingPathComponent("trash", isDirectory: true)
+        ) { [assignmentService] in
+            replacement = try assignmentService?.assignHistoryImage(
+                replacementSource,
+                sourceHistoryID: 1332,
+                to: number,
+                expecting: .occupied(revision: original.revision)
+            )
+        }
+        let clearService = PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: makeImageStorage(fileManager: interleavingFileManager)
+        )
+
+        XCTAssertThrowsError(try clearService.clear(number)) { error in
+            XCTAssertEqual(error as? PinnedSlotRepositoryError, .staleExpectedState(number))
+        }
+
+        let committedReplacement = try XCTUnwrap(replacement)
+        let replacementSnapshot = try imageSnapshot(from: committedReplacement)
+        XCTAssertEqual(try repository.fetchSlot(number), committedReplacement)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: replacementSnapshot.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: replacementSnapshot.thumbnailURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originalSnapshot.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originalSnapshot.thumbnailURL.path))
+        XCTAssertEqual(try managedRegularFiles(), [
+            replacementSnapshot.fileURL.standardizedFileURL.path,
+            replacementSnapshot.thumbnailURL.standardizedFileURL.path,
+        ])
+    }
+
     func testClear_whenDatabaseDeleteAndQuarantineRestoreFail_shouldReportRollbackFailure() throws {
         let number = try PinnedSlotNumber(validating: 8)
         let assigned = try assignmentService.assignHistoryImage(
@@ -631,5 +675,34 @@ private final class RestoreFailingFileManager: FileManager, @unchecked Sendable 
             throw CocoaError(.fileWriteUnknown)
         }
         try super.moveItem(at: sourceURL, to: destinationURL)
+    }
+}
+
+private final class QuarantineInterleavingFileManager: FileManager, @unchecked Sendable {
+    private let assetsDirectory: URL
+    private let trashDirectory: URL
+    private let afterQuarantine: () throws -> Void
+    private var didInterleave = false
+
+    init(
+        assetsDirectory: URL,
+        trashDirectory: URL,
+        afterQuarantine: @escaping () throws -> Void
+    ) {
+        self.assetsDirectory = assetsDirectory.standardizedFileURL
+        self.trashDirectory = trashDirectory.standardizedFileURL
+        self.afterQuarantine = afterQuarantine
+        super.init()
+    }
+
+    override func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        try super.moveItem(at: sourceURL, to: destinationURL)
+        guard didInterleave == false,
+              sourceURL.standardizedFileURL.deletingLastPathComponent() == assetsDirectory,
+              destinationURL.standardizedFileURL.deletingLastPathComponent() == trashDirectory else {
+            return
+        }
+        didInterleave = true
+        try afterQuarantine()
     }
 }
