@@ -4,13 +4,14 @@ import json
 import pathlib
 import sys
 
-verify = len(sys.argv) == 6 and sys.argv[1] == "--verify"
-if (verify and len(sys.argv) != 6) or (not verify and len(sys.argv) != 5):
-    raise SystemExit("usage: v1-1-upgrade-manifest.py [--verify] DIRECTORY COMMIT RUN_ID OUTPUT")
+verify = len(sys.argv) == 7 and sys.argv[1] == "--verify"
+if (verify and len(sys.argv) != 7) or (not verify and len(sys.argv) != 6):
+    raise SystemExit("usage: v1-1-upgrade-manifest.py [--verify] DIRECTORY COMMIT RUN_ID SOURCE_TREE OUTPUT")
 offset = 2 if verify else 1
 root = pathlib.Path(sys.argv[offset]).resolve(strict=True)
 commit, run_id = sys.argv[offset + 1], sys.argv[offset + 2]
-output = pathlib.Path(sys.argv[offset + 3])
+source_tree = sys.argv[offset + 3]
+output = pathlib.Path(sys.argv[offset + 4])
 expected = {
     "baseline.sha256", "database-health.plist", "focused-upgrade-tests.xcresult",
     "reopen-summary.plist", "rollback-retry-summary.plist",
@@ -44,7 +45,7 @@ allowed = expected | ({".upgrade-evidence-test-fixture"} if ".upgrade-evidence-t
 if present != allowed:
     raise SystemExit(f"non-canonical evidence file set: {sorted(present ^ allowed)}")
 artifacts = {name: digest(root / name) for name in sorted(expected)}
-value = {"artifacts": artifacts, "candidateCommit": commit, "format": 2, "runID": run_id}
+value = {"artifacts": artifacts, "candidateCommit": commit, "format": 3, "runID": run_id, "sourceTree": source_tree}
 canonical = json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
 if verify:
     if output.is_symlink() or not output.is_file() or output.read_text(encoding="utf-8") != canonical:

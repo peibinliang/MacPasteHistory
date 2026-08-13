@@ -144,18 +144,22 @@ if [[ "$test_mode" != "1" ]]; then
     extracted=(supported unavailable rollback reopen)
     produced=(supported-capability-summary unavailable-capability-summary rollback-retry-summary reopen-summary)
     for index in 0 1 2 3; do
-        for key in evidenceRunID candidateCommit testIdentifier sourceTag sourceCommit sourceContractSHA256 actualBaselineSHA256Before actualBaselineSHA256After; do
-            require_value "$work/machine/${extracted[$index]}.plist" "$key" \
-                "$(plist_raw "$evidence_dir/${produced[$index]}.plist" "$key" || true)" \
-                "Retained xcresult attachment mismatch"
-        done
+        /usr/bin/python3 "$REPO_ROOT/scripts/verify-v1-1-upgrade-summary.py" \
+            "${extracted[$index]}" "$work/machine/${extracted[$index]}.plist" \
+            "$evidence_dir/${produced[$index]}.plist"
     done
 fi
 
 run_id="$(plist_raw "$supported" evidenceRunID || true)"
 [[ -n "$run_id" ]] || { echo "Evidence run ID is missing." >&2; exit 1; }
+source_tree="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceTree"])' "$producer_marker" 2>/dev/null || true)"
+if [[ "$test_mode" == "1" ]]; then
+    [[ "$source_tree" == test-fixture ]] || { echo "Test fixture source tree mismatch." >&2; exit 1; }
+else
+    [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]] || { echo "Candidate source tree is missing." >&2; exit 1; }
+fi
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" --verify \
-    "$evidence_dir" "$expected_commit" "$run_id" "$producer_marker"
+    "$evidence_dir" "$expected_commit" "$run_id" "$source_tree" "$producer_marker"
 
 require_value "$supported" capability supported "Supported capability summary mismatch"
 require_value "$supported" sourceSchema 4 "Supported source schema mismatch"

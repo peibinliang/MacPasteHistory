@@ -44,6 +44,7 @@ write_attachment supported.plist \
 /usr/bin/plutil -insert historyPreserved -bool true "$ATTACHMENTS/supported.plist"
 /usr/bin/plutil -insert settingsPreserved -bool true "$ATTACHMENTS/supported.plist"
 /usr/bin/plutil -insert credentialPresencePreserved -bool true "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert capability -string supported "$ATTACHMENTS/supported.plist"
 
 write_attachment unavailable.plist \
     'V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()'
@@ -51,6 +52,7 @@ write_attachment unavailable.plist \
 /usr/bin/plutil -insert relationalFallbackUsable -bool true "$ATTACHMENTS/unavailable.plist"
 /usr/bin/plutil -insert retryUsedFreshCopy -bool true "$ATTACHMENTS/unavailable.plist"
 /usr/bin/plutil -insert retryFinalSchema -integer 7 "$ATTACHMENTS/unavailable.plist"
+/usr/bin/plutil -insert capability -string unavailable "$ATTACHMENTS/unavailable.plist"
 
 write_attachment rollback.plist \
     'V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()'
@@ -100,8 +102,9 @@ else
 import json, re, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     value = json.load(stream)
-assert value["format"] == 2 and value["candidateCommit"] == sys.argv[2]
+assert value["format"] == 3 and value["candidateCommit"] == sys.argv[2]
 assert value["runID"] == sys.argv[3]
+assert value["sourceTree"] == "test-fixture"
 assert set(value["artifacts"]) == {
     "baseline.sha256", "database-health.plist", "focused-upgrade-tests.xcresult",
     "reopen-summary.plist", "rollback-retry-summary.plist",

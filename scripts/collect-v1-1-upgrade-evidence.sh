@@ -28,6 +28,16 @@ done
 [[ "$output_dir" == /* && ! -e "$output_dir" ]] || usage
 
 XCRUN=/usr/bin/xcrun
+source_tree=""
+verify_candidate_source() {
+    [[ "$test_mode" == "1" ]] && return 0
+    [[ "$(/usr/bin/git -C "$REPO_ROOT" rev-parse HEAD)" == "$candidate_commit" \
+        && -z "$(/usr/bin/git -C "$REPO_ROOT" status --porcelain)" \
+        && "$(/usr/bin/git -C "$REPO_ROOT" rev-parse 'HEAD^{tree}')" == "$source_tree" ]] || {
+        echo "Candidate HEAD, source tree, or clean state drifted during collection." >&2
+        exit 1
+    }
+}
 test_mode="${MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE:-0}"
 if [[ "$test_mode" == "1" ]]; then
     [[ -d "$xcresult" && ! -L "$xcresult" ]] || usage
@@ -45,12 +55,14 @@ else
         echo "Production collector requires an absent xcresult path for its attested run." >&2; exit 1;
     }
     head_commit="$(/usr/bin/git -C "$REPO_ROOT" rev-parse HEAD)"
+    source_tree="$(/usr/bin/git -C "$REPO_ROOT" rev-parse 'HEAD^{tree}')"
     [[ "$head_commit" == "$candidate_commit" ]] || {
         echo "Candidate commit is not the checked-out repository commit." >&2; exit 1;
     }
     [[ -z "$(/usr/bin/git -C "$REPO_ROOT" status --porcelain)" ]] || {
         echo "Production evidence collection requires a clean candidate worktree." >&2; exit 1;
     }
+    verify_candidate_source
     run_id="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
         /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
@@ -59,6 +71,7 @@ else
         -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests \
         "INFOPLIST_KEY_MACPASTEUpgradeEvidenceCommit=$candidate_commit" \
         "INFOPLIST_KEY_MACPASTEUpgradeEvidenceRunID=$run_id" test
+    verify_candidate_source
 fi
 
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
@@ -67,6 +80,7 @@ trap cleanup EXIT
 "$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json"
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json"
 /usr/bin/python3 "$VALIDATOR" "$work/summary.json" "$work/tests.json"
+verify_candidate_source
 
 if [[ "$test_mode" != "1" ]]; then
     [[ -z "$test_evidence_dir" ]] || {
@@ -75,6 +89,7 @@ if [[ "$test_mode" != "1" ]]; then
     "$XCRUN" xcresulttool export attachments --path "$xcresult" --output-path "$work/exported"
     /usr/bin/python3 "$REPO_ROOT/scripts/extract-v1-1-upgrade-attachments.py" \
         "$work/exported" "$work/machine"
+    verify_candidate_source
     test_evidence_dir="$work/machine"
 fi
 
@@ -128,13 +143,14 @@ for entry in 'sourceVersion:string:1.0.5' 'sourceBuild:string:7' 'sourceTag:stri
 done
 
 /bin/cp "$test_evidence_dir/supported.plist" "$output_dir/supported-capability-summary.plist"
-/usr/bin/plutil -insert capability -string supported "$output_dir/supported-capability-summary.plist"
 /bin/cp "$test_evidence_dir/unavailable.plist" "$output_dir/unavailable-capability-summary.plist"
-/usr/bin/plutil -insert capability -string unavailable "$output_dir/unavailable-capability-summary.plist"
 /bin/cp "$test_evidence_dir/rollback.plist" "$output_dir/rollback-retry-summary.plist"
 /bin/cp "$test_evidence_dir/reopen.plist" "$output_dir/reopen-summary.plist"
-/bin/cp "$test_evidence_dir/supported.plist" "$output_dir/database-health.plist"
+/usr/bin/plutil -create xml1 "$output_dir/database-health.plist"
+/usr/bin/plutil -insert integrityCheck -string "$(plist_raw "$test_evidence_dir/supported.plist" integrityCheck)" "$output_dir/database-health.plist"
+/usr/bin/plutil -insert foreignKeyViolationCount -integer "$(plist_raw "$test_evidence_dir/supported.plist" foreignKeyViolationCount)" "$output_dir/database-health.plist"
 if [[ "$test_mode" == "1" ]]; then : >"$output_dir/.upgrade-evidence-test-fixture"; fi
+verify_candidate_source
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-    "$output_dir" "$candidate_commit" "$run_id" "$output_dir/.upgrade-evidence-produced"
+    "$output_dir" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" "$output_dir/.upgrade-evidence-produced"
 echo "PASS: collected machine-bound V1.1 upgrade evidence"

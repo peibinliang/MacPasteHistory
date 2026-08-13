@@ -23,6 +23,11 @@ if manifest_path.is_symlink() or not manifest_path.is_file():
     raise SystemExit("attachment manifest must be a physical file")
 with manifest_path.open(encoding="utf-8") as stream:
     manifest = json.load(stream)
+if not isinstance(manifest, list) or len(manifest) != len(EXPECTED):
+    raise SystemExit("attachment manifest must contain exactly four rows")
+identifiers = [row.get("testIdentifier") for row in manifest if isinstance(row, dict)]
+if len(identifiers) != len(EXPECTED) or len(set(identifiers)) != len(EXPECTED):
+    raise SystemExit("attachment manifest contains duplicate or malformed identifiers")
 rows = {row.get("testIdentifier"): row for row in manifest}
 if set(rows) != set(EXPECTED):
     raise SystemExit("attachment manifest must contain exactly the four focused test identifiers")

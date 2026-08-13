@@ -34,6 +34,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()",
             baselineChecksum: originalChecksum,
             fields: [
+                "capability": "supported",
                 "sourceSchema": 4, "finalSchema": 7, "integrityCheck": "ok",
                 "foreignKeyViolationCount": 0, "historyPreserved": true,
                 "settingsPreserved": true, "credentialPresencePreserved": true
@@ -84,6 +85,7 @@ final class V11UpgradeEvidenceTests: XCTestCase {
             testIdentifier: "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()",
             baselineChecksum: originalChecksum,
             fields: [
+                "capability": "unavailable",
                 "stoppedSchema": 6, "relationalFallbackUsable": true,
                 "retryUsedFreshCopy": true, "retryFinalSchema": 7
             ]

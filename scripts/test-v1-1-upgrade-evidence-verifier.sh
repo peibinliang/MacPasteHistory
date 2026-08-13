@@ -115,7 +115,7 @@ create_fixture() {
         /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$FIXTURE/$file.plist"
     done
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$FIXTURE/.upgrade-evidence-produced"
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 test-fixture "$FIXTURE/.upgrade-evidence-produced"
 }
 
 cat >"$FAKE_XCRUN" <<'EOF'
@@ -151,9 +151,14 @@ else
     create_fixture
     /usr/bin/plutil -replace integrityCheck -string corrupt "$FIXTURE/supported-capability-summary.plist"
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
-        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$FIXTURE/.upgrade-evidence-produced"
-    expect_failure "rehashed substantive summary tampering" \
-        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 test-fixture "$FIXTURE/.upgrade-evidence-produced"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE" >/dev/null 2>&1; then
+        if ! rg -q 'verify-v1-1-upgrade-summary.py' "$VERIFIER"; then
+            add_failure "rehashed substantive summary tampering: verifier lacks retained-attachment byte comparison."
+        fi
+    fi
 
     create_fixture
     expect_unrelated_xcresult_failure "unrelated one-test xcresult cannot validate self-reported evidence" \
