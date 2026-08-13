@@ -21,6 +21,10 @@ copy_fixture() {
     cp "$REPO_ROOT/docs/release/manual-qa-record.md" "$FIXTURE/docs/release/manual-qa-record.md"
     cp "$REPO_ROOT/docs/release/V1.1-release-notes.md" "$FIXTURE/docs/release/V1.1-release-notes.md"
     cp "$REPO_ROOT/docs/release/V1.0.5-release-notes.md" "$FIXTURE/docs/release/V1.0.5-release-notes.md"
+    cp "$REPO_ROOT/docs/appcast.xml" "$FIXTURE/docs/appcast.xml"
+    mkdir -p "$FIXTURE/scripts/fixtures"
+    cp "$REPO_ROOT/scripts/fixtures/release-readiness-openspec-fenced-tasks.md" \
+        "$FIXTURE/scripts/fixtures/release-readiness-openspec-fenced-tasks.md"
     cp "$REPO_ROOT/scripts/verify-release-version-build.sh" "$FIXTURE/scripts/verify-release-version-build.sh"
     cp "$REPO_ROOT/scripts/verify-sparkle-configuration.sh" "$FIXTURE/scripts/verify-sparkle-configuration.sh"
     cp "$REPO_ROOT/scripts/verify-v1-1-release-targets.sh" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
@@ -65,6 +69,23 @@ append_historical_release_note() {
     printf '\nHistorical release: %s\n' "$historical_version_build" >> "$fixture/docs/release/V1.0.5-release-notes.md"
 }
 
+append_current_guide_archive() {
+    local fixture="$1"
+    perl -0pi -e 's/(### 1\.5 生成并验证 Sparkle 正式更新产物)/$1\n\n```bash\n# stale current release archive example\nMacPasteHistory-1.0.5-7.zip\n```/' \
+        "$fixture/docs/release/RELEASE_PREP_GUIDE.md"
+}
+
+append_current_qa_build_target() {
+    local fixture="$1"
+    perl -0pi -e 's/(\| Version \/ build \| `1\.1\.0 \(8\)` \|)/$1\n| Prior current target | `1.0.5 (7)` |/' \
+        "$fixture/docs/release/manual-qa-record.md"
+}
+
+append_stale_verifier_constant() {
+    local fixture="$1"
+    printf '\nEXPECTED_VERSION="1.0.5"\n' >> "$fixture/scripts/verify-sparkle-configuration.sh"
+}
+
 copy_fixture
 expect_success "current V1.1 target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 replace_current_bundle_version "$FIXTURE" 1.0.5 7
@@ -72,5 +93,18 @@ expect_failure "stale current bundle target" "$FIXTURE/scripts/verify-v1-1-relea
 restore_fixture
 append_historical_release_note "$FIXTURE" 'V1.0.5 (7)'
 expect_success "historical release note is allowed" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+printf '\n<!-- historical V1.0.5 (7) appcast evidence -->\n' >> "$FIXTURE/docs/appcast.xml"
+printf '\nHistorical fixture target: MacPasteHistory-1.0.5-7.zip\n' \
+    >> "$FIXTURE/scripts/fixtures/release-readiness-openspec-fenced-tasks.md"
+expect_success "historical fixtures and appcast are allowed" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+restore_fixture
+append_current_guide_archive "$FIXTURE"
+expect_failure "stale current guide archive is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+restore_fixture
+append_current_qa_build_target "$FIXTURE"
+expect_failure "stale current QA build target is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+restore_fixture
+append_stale_verifier_constant "$FIXTURE"
+expect_failure "stale current verifier constant is rejected" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 
 echo "Status: PASS"

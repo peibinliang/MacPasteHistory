@@ -91,7 +91,6 @@ not authorize changing `docs/appcast.xml`, creating a release, or uploading an
 artifact:
 
 ```bash
-scripts/verify-release-qa-package.sh \
 scripts/verify-sparkle-appcast.sh \
   --appcast /path/to/appcast.xml \
   --archive /path/to/MacPasteHistory-1.1.0-8.zip \
@@ -195,12 +194,13 @@ scripts/verify-release-screenshot-assets.sh
 
 ## Scoped V1.1 GUI QA Harness Session (Not Formal Release Evidence)
 
-This session preserves useful partial observations without changing the V1.0.5
-formal Build Under Test above. The temporary bundle changed identity and Dock
-metadata and was re-signed ad hoc so Computer Use could address its window. It
-therefore cannot prove package identity, signing, menu-bar-only lifecycle, update,
-upgrade, or distribution behavior of the unmodified Release artifact. All formal
-manual rows remain **Not run** until repeated against the actual release candidate.
+This session preserves useful partial observations without changing the current
+formal Build Under Test above, which is assigned `1.1.0 (8)`. The temporary bundle
+changed identity and Dock metadata and was re-signed ad hoc so Computer Use could
+address its window. It therefore cannot prove package identity, signing,
+menu-bar-only lifecycle, update, upgrade, or distribution behavior of the exact
+versioned RC or final artifact. All formal manual rows remain **Not run** until
+repeated against the actual release candidate.
 
 | Field | Value |
 |---|---|
@@ -210,7 +210,7 @@ manual rows remain **Not run** until repeated against the actual release candida
 | Original built app | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
 | Addressable QA Harness | `/private/tmp/粘易-V1.1-Codex-QA.app` |
 | Harness changes | Bundle ID `com.peibin.MacPasteHistory.qa.codexv11`; `LSUIElement=false`; QA-only display name; ad-hoc re-sign; isolated UserDefaults and App Support |
-| Version / build | Embedded `1.0.5 (7)`; source branch is a V1.1 development candidate with no V1.1 release version/build assigned |
+| Version / build | Historical embedded `1.0.5 (7)`; it predates the current formal `1.1.0 (8)` target and is not exact versioned RC/final evidence |
 | macOS | `26.5.2 (25F84)`, Apple Silicon |
 | Locale | Simplified Chinese (`zh-Hans`) |
 | Signing / package status | QA Harness ad hoc, no Team ID; no package SHA, appcast, notarization, update ZIP, or distribution approval |
@@ -222,9 +222,11 @@ manual rows remain **Not run** until repeated against the actual release candida
 Computer Use later addressed the original built app by its canonical full path,
 without changing its Bundle ID, `LSUIElement`, resources, or ad-hoc signature. This
 removes the QA Harness identity caveat for the observations below, but the embedded
-version remains `1.0.5 (7)` and no V1.1 release version/build has been assigned.
-These observations therefore remain scoped development-candidate evidence and do
-not populate the V1.0.5 formal Build Under Test or close a V1.1 final release gate.
+version remains the historical `1.0.5 (7)` rather than the current formal
+`1.1.0 (8)` target. The source commit and built artifact are not the exact versioned
+RC or final artifact, so these observations remain scoped development-candidate
+evidence and do not populate the current formal Build Under Test or close a V1.1
+final release gate.
 
 | Field | Value |
 |---|---|
@@ -233,7 +235,7 @@ not populate the V1.0.5 formal Build Under Test or close a V1.1 final release ga
 | Production source commit | `0d227bbefea1f789e5671440a1ae4946f9def200` |
 | App path | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
 | Package identity | Original `com.peibin.MacPasteHistory`, `LSUIElement=true`, universal `x86_64 arm64` |
-| Embedded version / build | `1.0.5 (7)`; no V1.1 release version/build assigned |
+| Embedded version / build | Historical `1.0.5 (7)`; predates the current formal `1.1.0 (8)` target and is not exact versioned RC/final evidence |
 | Signing | Original ad-hoc signature, no Team ID; no re-signing for this session |
 | macOS / locale | `26.5.2 (25F84)`, Apple Silicon, Simplified Chinese (`zh-Hans`) |
 | Isolated App Support | `/Users/peibin/Library/Containers/com.peibin.MacPasteHistory/Data/v11-formal-gui.CWYPkl` |

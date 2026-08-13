@@ -31,6 +31,33 @@ require_literal() {
     fi
 }
 
+forbid_literal() {
+    local file="$1"
+    local literal="$2"
+    local label="$3"
+
+    if grep -Fq -- "$literal" "$file"; then
+        add_violation "$label"
+    fi
+}
+
+forbid_literal_in_section() {
+    local file="$1"
+    local start_heading="$2"
+    local end_heading="$3"
+    local literal="$4"
+    local label="$5"
+
+    if awk -v start_heading="$start_heading" -v end_heading="$end_heading" -v literal="$literal" '
+        index($0, start_heading) == 1 { in_section = 1; next }
+        in_section && end_heading != "" && index($0, end_heading) == 1 { exit }
+        in_section && index($0, literal) { found = 1; exit }
+        END { exit(found ? 0 : 1) }
+    ' "$file"; then
+        add_violation "$label"
+    fi
+}
+
 plist_value() {
     local key="$1"
     /usr/libexec/PlistBuddy -c "Print :$key" "$INFO_PLIST" 2>/dev/null || true
@@ -54,6 +81,16 @@ require_literal "$SPARKLE_VERIFIER" "EXPECTED_BUILD=\"$EXPECTED_BUILD\"" \
     "Sparkle verifier has a stale build constant."
 require_literal "$SPARKLE_VERIFIER" "V1.1 version and build" \
     "Sparkle verifier has a stale current-target output label."
+forbid_literal "$VERSION_VERIFIER" 'EXPECTED_VERSION="1.0.5"' \
+    "Version verifier retains a stale V1.0.5 version constant."
+forbid_literal "$VERSION_VERIFIER" 'EXPECTED_BUILD="7"' \
+    "Version verifier retains a stale V1.0.5 build constant."
+forbid_literal "$SPARKLE_VERIFIER" 'EXPECTED_VERSION="1.0.5"' \
+    "Sparkle verifier retains a stale V1.0.5 version constant."
+forbid_literal "$SPARKLE_VERIFIER" 'EXPECTED_BUILD="7"' \
+    "Sparkle verifier retains a stale V1.0.5 build constant."
+forbid_literal "$SPARKLE_VERIFIER" "V1.0.5 version and build" \
+    "Sparkle verifier retains a stale current-target output label."
 
 require_literal "$RELEASE_GUIDE" "> **版本**: v$EXPECTED_VERSION |" \
     "Release guide header does not name V1.1."
@@ -65,6 +102,12 @@ require_literal "$RELEASE_GUIDE" "MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BU
     "Release guide does not name the V1.1 archive."
 require_literal "$RELEASE_GUIDE" "$EXPECTED_UPGRADE_HEADING" \
     "Release guide does not name the V1.0.5-to-V1.1.0 upgrade evidence."
+forbid_literal_in_section "$RELEASE_GUIDE" "### 1.5 " "## 阶段 2" \
+    "MacPasteHistory-1.0.5-7.zip" \
+    "Release guide current packaging commands retain a stale V1.0.5 archive."
+forbid_literal_in_section "$RELEASE_GUIDE" "## 阶段 5" "" \
+    "MacPasteHistory-1.0.5-7.zip" \
+    "Release guide current readiness command retains a stale V1.0.5 archive."
 
 require_literal "$MANUAL_QA_RECORD" "| Version / build | \`$EXPECTED_VERSION_BUILD\` |" \
     "Manual QA Build Under Test does not name V1.1."
@@ -72,6 +115,9 @@ require_literal "$MANUAL_QA_RECORD" "$EXPECTED_ARCHIVE" \
     "Manual QA current archive example is stale."
 require_literal "$MANUAL_QA_RECORD" "$EXPECTED_UPGRADE_HEADING" \
     "Manual QA upgrade heading is stale."
+forbid_literal_in_section "$MANUAL_QA_RECORD" "## Build Under Test" "## Environment Coverage" \
+    "1.0.5 (7)" \
+    "Manual QA Build Under Test retains a stale V1.0.5 target."
 
 require_literal "$RELEASE_NOTES" "V1.1 internal RC artifacts append \`-rc.<short-sha>\`" \
     "V1.1 notes do not document commit-scoped RC artifacts."
