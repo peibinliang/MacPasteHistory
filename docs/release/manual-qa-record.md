@@ -411,7 +411,7 @@ produced directory with:
 
 ```bash
 scripts/collect-v1-1-upgrade-evidence.sh \
-  --xcresult /absolute/path/to/focused-upgrade-tests.xcresult \
+  --xcresult /absolute/absent/path/to/new-focused-upgrade-tests.xcresult \
   --output-dir /absolute/path/to/v1.1-upgrade-evidence \
   --candidate-commit <40-character-candidate-commit>
 scripts/verify-v1-1-upgrade-evidence.sh \
@@ -421,8 +421,13 @@ scripts/verify-v1-1-upgrade-evidence.sh \
 
 Production collection and verification always use `/usr/bin/xcrun`; tool
 substitution is restricted to explicitly marked shell-test fixtures. The
-collector rejects mixed test runs, mixed baseline checksums, mismatched source
-or candidate commits, wrong test identifiers, and payload-shaped fields.
+collector requires a clean exact candidate commit, creates a unique run ID,
+runs the four focused tests itself, and requires both values in every retained
+XCTest attachment. It rejects old/pre-existing xcresults, mixed test runs,
+mixed actual or contract baseline checksums, mismatched source or candidate
+commits, wrong test identifiers, and payload-shaped fields. The formal verifier
+re-exports the four attachments and verifies the canonical artifact manifest;
+summaries copied outside the retained xcresult are not independent evidence.
 
 This automated evidence proves database migration, preference preservation, and
 local credential presence only. It does not prove GUI behavior, Sparkle download,

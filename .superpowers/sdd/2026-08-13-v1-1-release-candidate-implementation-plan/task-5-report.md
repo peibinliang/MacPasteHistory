@@ -150,3 +150,32 @@ attachments, collected them, and passed the formal verifier. Focused XCTest was
 Producer/verifier negative contracts, Xcode references, privacy scans, bash
 syntax, diff checks, and appcast no-change checks passed. Manual QA rows remain
 `⬜ Not run`; this evidence makes no GUI or Sparkle claim.
+
+## Fix Round 2
+
+**RED checkpoint:** `3572e68` (`test: reject relabeled upgrade evidence and path escapes`)
+
+**GREEN checkpoint:** `183cbd3` (`test: attest upgrade evidence in a single run`)
+
+Round 2 removes the remaining relabeling boundary. Production collection now
+requires a clean exact HEAD and absent result path, creates a unique run ID, and
+runs the exact four focused tests itself. Candidate commit, run ID, the actual
+immutable baseline digest, and the separate frozen source-contract digest are
+written by the tests into their retained attachments; the collector never adds
+or replaces attestation fields after the test run.
+
+The formal verifier re-exports the four attachments from the retained xcresult,
+checks their exact target/test identity and attestation fields against the
+produced summaries, and verifies a canonical JSON producer manifest containing
+the candidate commit, run ID, and SHA-256 for every artifact including the
+xcresult tree. Attachment extraction rejects absolute paths, `..`, symlinks,
+non-regular files, parent-directory symlinks, and resolution outside its private
+export root. Producer output must be absent and is assembled in a private
+directory before publication.
+
+The attachment-containment, producer, verifier, bash syntax, Python compile, and
+diff checks pass at `183cbd3`. The local execution service then rejected Xcode
+execution because its usage quota was exhausted, so focused/adjacent XCTest and
+the production collector closure must be rerun before this round is considered
+fully verified. This is explicitly recorded as an execution blocker, not a test
+pass, and no manual QA row was changed.
