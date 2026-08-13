@@ -6,7 +6,7 @@ struct SearchCandidateCursor: Equatable {
 }
 
 struct SearchCandidatePage: Equatable {
-    static let defaultPageSize = 100
+    static let defaultPageSize = maximumPageSize
     static let minimumPageSize = 100
     static let maximumPageSize = 500
 
