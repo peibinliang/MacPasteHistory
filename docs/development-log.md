@@ -421,6 +421,7 @@
 - Added a versioned `config.applicationRules` Codable envelope in UserDefaults and an additive, idempotent migration from `config.blockedApps`. The legacy key remains unchanged through V1.1 for downgrade and malformed-envelope enabled-deny fallback; no SQLite version changed.
 - Added best-effort `lastExternalApplication` tracking that excludes 粘易 and supplies the Settings shortcut while documenting that pasteboard producer identity is unavailable and focus races can misattribute a copy.
 - Kept rule decisions and diagnostics payload-free and local. The change adds no network access, entitlement, or permission; Retention, Preferred Content Type, Temporary, Encrypted, and other future rule actions remain deferred.
+- Added the explicit `CapturePolicy` allow/reject boundary and direct precedence/payload-inspection contracts, plus scoped rule-control accessibility/removal assertions and persisted add/edit/duplicate/unavailable-source coverage. On 2026-08-13, the current-HEAD focused Application Rules and adjacent regression selection participated in a 149-test run with 0 failures; manual upgrade/source-attribution QA and final release review remain open.
 
 ## 2026-08-12 — V1.1 Pinned Slots P0 Persistence
 
@@ -438,7 +439,7 @@
 - Added independent per-slot global shortcut persistence, Carbon identities, runtime startup wiring, and a Settings editor. Missing preferences project nine disabled slots; conflicts are shown inline only for the affected slot.
 - Integrated slot deletion into confirmed Clear All Data with deterministic best-effort component failure reporting, while regression fixtures prove ordinary History deletion, retention/count/storage cleanup, and reconciliation do not own slot rows or assets.
 - Added matching English, Simplified Chinese, and Traditional Chinese Pinned Slot presentation strings plus automated ViewModel behavior, panel keyboard policy, shortcut service/runtime, cleanup, migration, paste integration, and Clear All Data coverage.
-- Final Pinned Slots automated verification passed 517/517 tests. Layout, accessibility-label, relaunch, manual running-app QA, and external shortcut interaction evidence remain open and are not substituted by the automated result.
+- Final Pinned Slots automated verification passed 517/517 tests. Follow-up contracts added real SwiftUI default-panel layout fitting, localized empty/text accessibility labels with bounded previews, database close/reopen persistence, full three-language key/interpolation parity, and unsupported-locale fallback; those follow-ups also participated in the 2026-08-13 149-test focused run with 0 failures. Manual running-app, VoiceOver interaction, external shortcut, and release QA remain open and are not substituted by the automated result.
 
 ## 2026-08-12 — V1.1 Tags And Smart Collections
 
@@ -452,6 +453,8 @@
 - Organization metadata remains local and payload-free in public logs, with no new network path, Keychain access, Accessibility request, automation permission, entitlement, analytics, or external storage.
 - Connected History row/detail **Manage Tags** entry points and the main-panel Smart Collections bar, including create/open/edit/reorder and confirmed Collection deletion. Manual macOS UI, accessibility, keyboard, relaunch, compact/light/dark, cleanup, and Clear All QA remain open; no automated evidence substitutes for those gates.
 - Reconciled the READMEs and user guide with those wired entry points, replaced the legacy blocked-only release row with Application Rules coverage, and added explicit V1.1 Application Rules plus Tags/Smart Collections manual matrices. Every new manual result remains `Not run` pending direct evidence.
+- Completed atomic attach/detach result ownership: each committed association mutation returns the affected hydrated History snapshot at the repository revision while the 20-Tag limit remains enforced inside the transaction. Added one shared parser/immediate/database parity matrix for Unicode identity, repeated-Tag AND semantics, malformed safety, pagination, and mixed filters; both suites participated in the 2026-08-13 149-test focused run with 0 failures.
+- Automated entry-point and ViewModel/repository contracts cover text/image row and detail Tag access, create-or-reuse/attach/detach/rename/confirmed-delete flows, and immediate revisioned row replacement by stable History ID without changing payload or selection identity. Collection contracts cover pre-write validation, ordered navigation/reorder/delete controls, relaunch-stable order, and definition-only deletion. Visual/keyboard/VoiceOver/compact/light/dark manual acceptance remains open.
 
 ## 2026-08-12 — V1.1 FTS5 Search V2
 
@@ -459,7 +462,7 @@
 - Added bound quoted-literal `MATCH` encoding and indexed application/type/favorite/date/V6 Tag intersections. Stable three-or-more-character letter/digit literals can now recall History beyond the former 500-candidate window without exposing raw FTS syntax.
 - Added a newest-first compatibility phase capped at 500 for short, Unicode-uncertain, mixed-script, Emoji/symbol, normalization-sensitive, and fuzzy-only input; indexed and compatibility results are deduplicated before the existing matcher and ranker, with generation/cancellation ownership preserved.
 - Added payload-free diagnosis for missing, stale, extra, and corrupt derived index state plus idempotent transactional rebuild that preserves base History and rolls back on failure or cancellation.
-- Focused functional verification passed 47/47; a follow-up 19/19 capability/migration run proved that unavailable FTS5/trigram returns a typed recoverable error before schema mutation while preserving V6, base History, and `DELETE` journal mode. Subsequent keyset paging, batched health, and scale evidence is recorded below; full-suite/build/release evidence and manual QA remain open.
+- Focused functional verification passed 47/47; a follow-up 19/19 capability/migration run proved that unavailable FTS5/trigram preserves V6, base History, and `DELETE` journal mode before schema mutation. The later graceful-fallback contracts now keep database initialization and capture usable, expose the unavailable capability to search, and use bounded newest-first relational recall capped at 500 until a capable launch can retry V7. Subsequent keyset paging, batched health, and scale evidence is recorded below; full-suite/build/release evidence and manual QA remain open.
 
 ## 2026-08-13 — V1.1 FTS5 Search V2 scale gate
 

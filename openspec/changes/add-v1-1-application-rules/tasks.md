@@ -18,7 +18,7 @@
 
 ## 3. Central Capture Policy And Source Attribution
 
-- [ ] 3.1 Introduce one testable capture-policy decision boundary with explicit allow/reject reasons and enforce the order Global Pause, normalized Application Rule, sensitive-content filter, then existing normal capture gates.
+- [x] 3.1 Introduce one testable capture-policy decision boundary with explicit allow/reject reasons and enforce the order Global Pause, normalized Application Rule, sensitive-content filter, then existing normal capture gates.
 - [x] 3.2 Integrate the policy boundary into `ClipboardMonitor` so Don't Record rejects before payload inspection where possible, Record only continues evaluation, and text/image handling, validation, deduplication, and content-type preferences remain unchanged.
 - [x] 3.3 Refactor the source application provider to maintain a best-effort `lastExternalApplication`, excluding this app by normalized bundle identifier and rejecting missing or invalid application identities.
 - [x] 3.4 Snapshot the observed foreground application exactly once per pasteboard change and reuse that same snapshot for rule lookup and persisted source metadata, including focus-race coverage.
@@ -31,7 +31,7 @@
 - [x] 4.2 Make “add current application” consume `lastExternalApplication`; when unavailable, do not create a rule and present an actionable explanation plus manual bundle-ID entry instead of selecting MacPasteHistory itself.
 - [x] 4.3 Replace the Blocked Apps section in Privacy settings with Application Rules rows showing application identity, Record/Don't Record action, enabled state, and accessible add, edit, remove, and confirmation/error interactions.
 - [x] 4.4 Add clear Privacy copy explaining that pasteboard origin is unavailable, foreground attribution is best-effort and can race with focus changes, Record remains subject to sensitive/content gates, and all rule data remains local.
-- [ ] 4.5 Add or update UI-state and accessibility tests for rule controls, destructive removal confirmation where used, validation errors, duplicate identities, unavailable external applications, and disclosure presentation.
+- [x] 4.5 Add or update UI-state and accessibility tests for rule controls, destructive removal confirmation where used, validation errors, duplicate identities, unavailable external applications, and disclosure presentation.
 
 ## 5. Localization And Documentation
 
@@ -42,7 +42,7 @@
 
 ## 6. GREEN Checkpoint And Focused Verification
 
-- [ ] 6.1 Run all RED tests from section 1 and confirm they now pass; add edge-case coverage until the changed models, migration, policy, source attribution, and settings logic meet the project's relevant-service coverage target without deleting meaningful assertions.
+- [x] 6.1 Run all RED tests from section 1 and confirm they now pass; add edge-case coverage until the changed models, migration, policy, source attribution, and settings logic meet the project's relevant-service coverage target without deleting meaningful assertions.
 - [ ] 6.2 Commit the minimal GREEN implementation and its focused tests separately from the RED checkpoint, then inspect the commit diff for unrelated refactors, placeholder policies, new permissions, network access, secret material, and clipboard-payload logging.
 - [x] 6.3 Regenerate the Xcode project if source/resource membership changed and run `scripts/validate-xcode-file-references.sh` to prove all Swift and localization resources resolve.
 - [x] 6.4 Run Debug and Release builds plus focused `UserDefaultsConfig`, migration, policy, `ClipboardMonitor`, `PrivacyService`, source-provider, `SettingsViewModel`, localization, and logging-safety test suites.

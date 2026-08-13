@@ -27,7 +27,7 @@
 - [x] 4.1 Add immutable transactional migration V6 creating `tags`, `history_tags`, and `smart_collections` with the frozen columns, checks, unique keys, foreign keys, and only the non-redundant indexes specified by the design.
 - [x] 4.2 Verify `PRAGMA foreign_key_list` and index metadata prove cascades run from association rows to History/Tag parents only and cannot delete a History row through Tag ownership.
 - [x] 4.3 Implement Tag models and repository reads/create-or-reuse/rename/delete operations with application-generated normalized keys, preflight bounds, typed constraint errors, and race-safe transaction handling.
-- [ ] 4.4 Implement atomic History-Tag attach/detach operations, enforce at most 20 distinct Tags per History record inside the write transaction, and return the affected hydrated History snapshot.
+- [x] 4.4 Implement atomic History-Tag attach/detach operations, enforce at most 20 distinct Tags per History record inside the write transaction, and return the affected hydrated History snapshot.
 - [x] 4.5 Implement Smart Collection models and repository create/read/edit/delete operations with normalized name uniqueness, original query plus `query_version = 1`, the 100-item bound, and payload-free rows.
 - [x] 4.6 Implement append, reorder, and delete compaction with `BEGIN IMMEDIATE`, a collision-safe temporary ordering phase, and final contiguous zero-based unique `sort_order` values.
 - [ ] 4.7 Verify fresh, V4-to-V6, and V5-to-V6 databases converge on the same schema/data behavior; verify a failed migration leaves no partial tables or migration record and an older compatible binary can ignore V6 without destructive downgrade.
@@ -47,19 +47,19 @@
 - [x] 6.3 Add Tag suggestions sourced from persisted display names and insert correctly quoted/escaped public `tag:` syntax without exposing raw SQL or future FTS syntax.
 - [x] 6.4 Implement immediate loaded-item Tag filtering from revision-current normalized snapshots and combine it with keywords, app/type/date/favorite filters using the existing filter-merger semantics.
 - [x] 6.5 Implement database Tag filtering with normalized bound parameters and one existence predicate per distinct requested Tag (or an equivalent grouped distinct-count plan), never interpolating user input into SQL.
-- [ ] 6.6 Run one shared fixture matrix through parser, immediate filtering, and database candidate filtering to prove identical Unicode identity, repeated-Tag AND semantics, malformed-query safety, pagination, and mixed-filter results.
+- [x] 6.6 Run one shared fixture matrix through parser, immediate filtering, and database candidate filtering to prove identical Unicode identity, repeated-Tag AND semantics, malformed-query safety, pagination, and mixed-filter results.
 
 ## 7. Tag Management Experience
 
-- [ ] 7.1 Add reusable Tag management and assignment actions for both text and image History rows/details, including create-or-reuse, attach, detach, rename, and confirmed delete flows.
-- [ ] 7.2 Present current Tags in deterministic accessible form, update affected rows immediately after successful mutations, and preserve History payload/selection state on rejected or failed operations.
+- [x] 7.1 Add reusable Tag management and assignment actions for both text and image History rows/details, including create-or-reuse, attach, detach, rename, and confirmed delete flows.
+- [x] 7.2 Present current Tags in deterministic accessible form, update affected rows immediately after successful mutations, and preserve History payload/selection state on rejected or failed operations.
 - [ ] 7.3 Surface localized guidance for invalid names, equivalent-name reuse, the 20-Tag limit, uniqueness conflicts, deleted History races, and retryable repository failures without logging user-entered content.
 - [ ] 7.4 Add accessibility labels, keyboard navigation, focus restoration, VoiceOver-readable Tag state, and light/dark/compact-layout verification for all new Tag controls.
 
 ## 8. Smart Collection Execution And UI
 
-- [ ] 8.1 Add create/edit UI that validates normalized name bounds, query bounds, Collection count, and zero parser issues before opening a repository write transaction while preserving the user's original query text.
-- [ ] 8.2 Add ordered Collection navigation plus keyboard-accessible reorder and confirmed delete actions; verify order survives relaunch and deleting a definition does not mutate History or Tags.
+- [x] 8.1 Add create/edit UI that validates normalized name bounds, query bounds, Collection count, and zero parser issues before opening a repository write transaction while preserving the user's original query text.
+- [x] 8.2 Add ordered Collection navigation plus keyboard-accessible reorder and confirmed delete actions; verify order survives relaunch and deleting a definition does not mutate History or Tags.
 - [x] 8.3 Execute a Collection through the same public parser, filter merger, database candidate provider, and ranker every time it opens or refreshes; do not store membership rows, History IDs, or payload copies.
 - [x] 8.4 Implement strict fail-closed presentation for malformed persisted queries, unsupported `query_version`, and candidate-provider failures: publish no History, preserve the stored definition, and offer localized edit or retry guidance.
 - [x] 8.5 Verify newly matching History appears dynamically, no-longer-matching/deleted History disappears, a deleted referenced Tag yields zero matches, and Collection execution never falls back to an unfiltered list.
