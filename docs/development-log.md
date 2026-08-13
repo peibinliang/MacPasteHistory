@@ -490,6 +490,12 @@
 - Independent Pinned Slots QA and reviewer passes identified an image mutation atomicity defect. RED commits `78dba79`, `1610a9a`, `50b123d`, and `f6a5bca` reproduced the mutation and asset-loss races before GREEN commit `4f7855f` made the mutations atomic. The follow-up reviewer was clean, and independent gap QA reran 59/59 repository, image-storage, ViewModel, and Clear All tests with no failure. This closes Pinned tasks 8.4 and 8.5. Manual task 8.3 and final task 8.6 remain open because every Pinned GUI/VoiceOver/external-paste/global-shortcut/localization/cleanup/relaunch/upgrade row is still `Not run`.
 - The supported macOS 14/15 destination matrix and historical checkpoint chronology deviations remain explicit product decisions under PD-018 and PD-017; their OpenSpec tasks remain unchecked.
 
+## 2026-08-13 — V1.1 isolated Release launch attempt
+
+- Built clean head `0d227bb` as an ad-hoc signed universal Release app and launched it with a dedicated `MACPASTEHISTORY_APP_SUPPORT_DIR` and QA-only UserDefaults suite. The isolated directory was seeded with six synthetic History rows; no production History or preferences were used.
+- A post-launch read-only SQLite check confirmed migration records V1 through V7, all six synthetic History rows, empty initial Pinned/Tag/Collection organization tables, and `DELETE` journal mode. This is direct startup/migration evidence only.
+- Computer Use could not inspect the running window because the macOS session was locked. No GUI, keyboard, VoiceOver, external-application paste, shortcut, localization, cleanup, relaunch, or upgrade row was marked complete; the corresponding manual QA entries remain `Not run` under PD-015.
+
 ## 2026-08-13 — V1.1 FTS5 repair and fallback hardening documentation
 
 - Documented that a recorded V7 is ready only when the current runtime supports FTS5/trigram and the installed external-content table plus exact three-trigger set match canonical V7. Stale or unsupported installed state remains unchanged, exposes Search V2 as unavailable, and receives no automatic rebuild.
