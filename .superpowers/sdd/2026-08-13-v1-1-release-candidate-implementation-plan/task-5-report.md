@@ -180,6 +180,31 @@ the production collector closure must be rerun before this round is considered
 fully verified. This is explicitly recorded as an execution blocker, not a test
 pass, and no manual QA row was changed.
 
+## Final Atomic Publication Correction
+
+**RED checkpoint:** `194617f` (`test: expose upgrade publication races`)
+
+**GREEN checkpoint:** `ad4386d` (`test: publish upgrade evidence exclusively`)
+
+The last atomicity audit proved that `mv -n` can nest a staged directory into a
+destination created after the absence check, and that a failing xcodebuild can
+leave a partial result before the former cleanup trap exists. The collector now
+installs its ownership-aware trap before any operation that may create the
+result or staging directory. Partial results are removed only when this run
+created the formerly absent path and its captured filesystem identity still
+matches; a racing replacement is never removed.
+
+Publication uses macOS `renameatx_np(..., RENAME_EXCL)` through the scoped Python
+helper, with physical same-parent/same-filesystem validation. A collision fails
+without nesting, overwriting, modifying, or deleting the competing directory.
+After rename, the published directory must preserve the staged device/inode,
+the stage path must be gone, and the existing canonical manifest check ensures
+the exact expected top-level artifact set. Post-publication source drift cleanup
+continues to use the captured publication identity guard.
+
+Producer, verifier, attachment containment, all-shell syntax, Python compile,
+diff, and appcast checks pass at `ad4386d`. No Xcode runtime retry was attempted.
+
 ## Fix Round 3
 
 **RED checkpoint:** `cb99caa` (`test: expose upgrade summary and source drift gaps`)
