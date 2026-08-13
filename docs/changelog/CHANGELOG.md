@@ -6,6 +6,7 @@
 
 - Added local FTS5 Search V2 with append-only migration V7, trigram indexed recall beyond the former newest-500 window for stable literal terms, and a bounded compatibility path for short or Unicode-uncertain queries.
 - Added payload-free FTS index health diagnosis and transactional rebuild from authoritative History, with failure and cancellation rollback.
+- Added fixed-seed Release scale gates for Search V2 at 10k, 50k, and 100k rows, including exact membership, ranking, compatibility bounds, corruption/rebuild, p95 latency, journal mode, and peak RSS evidence.
 - Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
 - Added exactly nine Pinned Slots for independent History text/image snapshots and custom text, with main-panel previews, History assignment, replacement confirmation, clear controls, and panel-local `1`–`9` reuse.
 - Added typed Pinned Slot copy/paste routing, exact-once usage attribution, and a Settings editor for disabled-by-default per-slot global shortcuts with inline isolated conflict feedback.

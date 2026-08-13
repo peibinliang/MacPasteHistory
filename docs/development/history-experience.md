@@ -44,7 +44,9 @@ Migration V7 supplies an external-content FTS5 trigram index whose source of tru
 
 For stable letter/digit literals of at least three characters, indexed recall removes the former newest-500 candidate ceiling. Short terms, Chinese or mixed-script boundaries, Emoji/symbols, normalization-sensitive input, and fuzzy-only matches preserve compatibility through a newest-first fallback capped at 500 candidates. Indexed and compatibility IDs are deduplicated before the unchanged matcher and ranker determine visible membership and ordering. Immediate loaded-item filtering remains visible during database work, and only the latest `SearchCoordinator` generation may publish.
 
-The current implementation checks cancellation between recall phases but does not yet stream/page the indexed result set. Fixed-seed 10k/50k/100k membership, latency, memory, migration/backfill, and rebuild performance gates remain pending and must not be inferred from the 47-test focused functional suite.
+The indexed provider now pages candidate hydration with composite keyset cursors, using `(last_captured_at, id)` to avoid duplicates when many records share a timestamp. `SearchCoordinator` checks cancellation before and after each page and rejects stale generations before publication. Final ranking still receives the complete matched candidate set so Search V2 does not hide older valid matches or change visible ordering through partial top-N ranking.
+
+The 2026-08-13 Release scale matrix uses fixed seed `21761844554519349`, 20 samples, SQLite `3.51.0`, local FTS5/trigram support, and `DELETE` journal mode. Search p95 latency passed at 10k/50k/100k rows: 17.695 ms, 77.659 ms, and 186.541 ms respectively, below the 100/250/500 ms gates. The same run records backfill, rebuild, and peak RSS evidence; full-suite/build/manual QA gates are still tracked separately.
 
 An off-main-actor health service diagnoses missing, stale, extra, and corrupt derived state and can rebuild it transactionally from base History. Failure or cancellation retains base History and the last committed index; summaries are payload-free.
 

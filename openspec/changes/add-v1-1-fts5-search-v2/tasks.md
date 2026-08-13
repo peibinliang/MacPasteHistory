@@ -60,11 +60,11 @@
 
 ## 8. Scale And Performance Gates
 
-- [ ] 8.1 Build fixed-seed 10k, 50k, and 100k fixtures with old and recent matches, high/low-frequency Latin, Chinese, mixed scripts, Emoji, short terms, OCR, derived content, V6 tags, deletes, and controlled index corruption.
-- [ ] 8.2 At each dataset tier, verify exact expected ID membership and SearchRanker ordering for indexed literals, every structured-filter intersection, compatibility queries, cancellation, migration/backfill, and rebuild.
-- [ ] 8.3 After warm-up outside the main actor, measure end-to-end selective/common-query p95 latency and block release unless it is at most 100 ms for 10k, 250 ms for 50k, and 500 ms for 100k rows.
-- [ ] 8.4 Record hardware, OS, SQLite capabilities, command, fixture seed, sample count, `DELETE` journal confirmation, latency distribution, rebuild/backfill duration, and peak memory so results are reproducible.
-- [ ] 8.5 Fail the release gate for any missed ID, unexpected ordering, stale publication, integrity failure, main-thread work, unbounded fallback, memory regression, or exceeded tier budget, and record any requested gate exception in the pending-decision list before proceeding.
+- [x] 8.1 Build fixed-seed 10k, 50k, and 100k fixtures with old and recent matches, high/low-frequency Latin, Chinese, mixed scripts, Emoji, short terms, OCR, derived content, V6 tags, deletes, and controlled index corruption.
+- [x] 8.2 At each dataset tier, verify exact expected ID membership and SearchRanker ordering for indexed literals, every structured-filter intersection, compatibility queries, cancellation, migration/backfill, and rebuild.
+- [x] 8.3 After warm-up outside the main actor, measure end-to-end selective/common-query p95 latency and block release unless it is at most 100 ms for 10k, 250 ms for 50k, and 500 ms for 100k rows.
+- [x] 8.4 Record hardware, OS, SQLite capabilities, command, fixture seed, sample count, `DELETE` journal confirmation, latency distribution, rebuild/backfill duration, and peak memory so results are reproducible.
+- [x] 8.5 Fail the release gate for any missed ID, unexpected ordering, stale publication, integrity failure, main-thread work, unbounded fallback, memory regression, or exceeded tier budget, and record any requested gate exception in the pending-decision list before proceeding.
 
 ## 9. Integration, Documentation, QA, And Review
 

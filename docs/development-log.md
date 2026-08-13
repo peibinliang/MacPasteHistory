@@ -459,3 +459,10 @@
 - Added a newest-first compatibility phase capped at 500 for short, Unicode-uncertain, mixed-script, Emoji/symbol, normalization-sensitive, and fuzzy-only input; indexed and compatibility results are deduplicated before the existing matcher and ranker, with generation/cancellation ownership preserved.
 - Added payload-free diagnosis for missing, stale, extra, and corrupt derived index state plus idempotent transactional rebuild that preserves base History and rolls back on failure or cancellation.
 - Focused functional verification passed 47/47; a follow-up 19/19 capability/migration run proved that unavailable FTS5/trigram returns a typed recoverable error before schema mutation while preserving V6, base History, and `DELETE` journal mode. Indexed streaming/paging, fixed-seed 10k/50k/100k fixtures, latency/memory gates, full-suite/build/release evidence, and manual QA remain open.
+
+## 2026-08-13 — V1.1 FTS5 Search V2 scale gate
+
+- Added composite-keyset paging for indexed recall batches and cancellation checks around each page. The default batch now uses the configured maximum page size to avoid excessive read-only connection churn on common terms while retaining complete recall for final Swift ranking.
+- Replaced the health service's per-row phrase checks with a temporary trigram shadow index and `fts5vocab(instance)` comparison so diagnosis remains payload-free while detecting missing, stale, extra, and corrupt derived state at scale.
+- Corrected the scale fixture ordering contract to account for the existing `SearchRanker` favorite weighting instead of assuming ID-only recency order, and moved the scale gate to Release configuration with testability explicitly enabled.
+- Release scale matrix passed for 10k/50k/100k rows with fixed seed `21761844554519349`, 20 samples, SQLite `3.51.0`, FTS5/trigram enabled, and `DELETE` journal mode. Search p95 was 17.695/77.659/186.541 ms against the 100/250/500 ms gates; 100k peak RSS was 158,154,752 bytes, backfill was 400.428 ms, and rebuild was 8,070.906 ms. Full-suite/build/release evidence, independent final review, and manual QA remain open.
