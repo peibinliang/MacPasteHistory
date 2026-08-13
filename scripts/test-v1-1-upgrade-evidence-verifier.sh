@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d /private/tmp/macpastehistory-v11-upgrade-verifier.XXXXXX)"
 VERIFIER="$REPO_ROOT/scripts/verify-v1-1-upgrade-evidence.sh"
+PRODUCER="$REPO_ROOT/scripts/collect-v1-1-upgrade-evidence.sh"
 FIXTURE="$TEST_ROOT/evidence"
 FAKE_XCRUN="$TEST_ROOT/fake-xcrun"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
@@ -48,9 +49,21 @@ expect_failure() {
     fi
 }
 
+expect_unrelated_xcresult_failure() {
+    local label="$1"
+    shift
+    local output=""
+    if output="$(MACPASTE_HISTORY_FAKE_UNRELATED_XCRESULT=1 \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" "$@" 2>&1)"; then
+        add_failure "$label: expected failure, got '$output'."
+    fi
+}
+
 create_fixture() {
     rm -rf "$FIXTURE"
     mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
+    : >"$FIXTURE/.upgrade-evidence-test-fixture"
     /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
     printf '%s  v1.0.5-v4-baseline\n' "$BASELINE_SHA" >"$FIXTURE/baseline.sha256"
     /usr/bin/plutil -create xml1 "$FIXTURE/upgrade-evidence.plist"
@@ -97,6 +110,14 @@ create_fixture() {
 cat >"$FAKE_XCRUN" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$*" == *"test-results tests"* ]]; then
+    if [[ "${MACPASTE_HISTORY_FAKE_UNRELATED_XCRESULT:-0}" == "1" ]]; then
+        printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"UnrelatedTests","nodeType":"Test Suite","children":[{"name":"testUnrelated()","nodeIdentifier":"UnrelatedTests/testUnrelated()","nodeType":"Test Case","result":"Passed"}]}]}]}'
+    else
+        printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]}]}]}'
+    fi
+    exit 0
+fi
 if [[ "${MACPASTE_HISTORY_FAKE_XCRESULT_FAILURE:-0}" == "1" ]]; then
     printf '%s\n' '{"failedTests":1,"skippedTests":0,"totalTestCount":4}'
 else
@@ -109,7 +130,18 @@ create_fixture
 if [[ ! -x "$VERIFIER" ]]; then
     add_failure "missing verifier: $VERIFIER is not executable."
 else
+    [[ -x "$PRODUCER" ]] || add_failure "missing producer: $PRODUCER is not executable."
     expect_success "valid upgrade evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    expect_unrelated_xcresult_failure "unrelated one-test xcresult cannot validate self-reported evidence" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    if MACPASTE_HISTORY_XCRUN="$FAKE_XCRUN" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE" >/dev/null 2>&1; then
+        add_failure "production xcrun override: verifier accepted a fake tool outside explicit fixture mode."
+    fi
 
     for required in baseline.sha256 upgrade-evidence.plist supported-capability-summary.plist \
         unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist; do

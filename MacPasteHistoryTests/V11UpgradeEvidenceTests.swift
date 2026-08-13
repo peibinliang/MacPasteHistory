@@ -193,7 +193,7 @@ private extension V11UpgradeEvidenceTests {
     func prepareFailure(stage: UpgradeMigrationStage, database: DatabaseConnection) throws {
         switch stage {
         case .v5:
-            try database.execute("CREATE VIEW pinned_slots AS SELECT 1 AS incompatible_schema;")
+            try LegacyMigrationFixtures.installV5RecordFailure(on: database)
         case .v6:
             try LegacyMigrationFixtures.createPinnedSlotsV5(on: database)
             try database.execute("CREATE VIEW smart_collections AS SELECT 1 AS incompatible_schema;")
@@ -238,7 +238,12 @@ private extension V11UpgradeEvidenceTests {
         )
         switch stage {
         case .v5:
-            XCTAssertEqual(try objectType("pinned_slots", database: database), "view", file: file, line: line)
+            XCTAssertNil(
+                try objectType("pinned_slots", database: database),
+                "V5 table creation must roll back when the migration record insert fails",
+                file: file,
+                line: line
+            )
         case .v6:
             XCTAssertFalse(try tableExists("tags", database: database), file: file, line: line)
             XCTAssertFalse(try tableExists("history_tags", database: database), file: file, line: line)
@@ -332,12 +337,7 @@ private extension V11UpgradeEvidenceTests {
         let suiteName = "V11UpgradeRules.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName), file: file, line: line)
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let settings = try XCTUnwrap(
-            NSDictionary(contentsOf: candidate.settingsURL) as? [String: Any],
-            file: file,
-            line: line
-        )
-        defaults.setPersistentDomain(settings, forName: suiteName)
+        try candidate.installSettings(inPersistentDomain: suiteName)
         var config = UserDefaultsConfig(defaults: defaults)
         let firstRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
         let secondRead = config.applicationRules.sorted { $0.bundleID < $1.bundleID }
@@ -350,9 +350,30 @@ private extension V11UpgradeEvidenceTests {
         edited.displayName = "Edited Synthetic App"
         edited.action = .record
         edited.isEnabled = false
-        config.applicationRules = [edited]
-        XCTAssertEqual(config.applicationRules, [edited], file: file, line: line)
-        XCTAssertEqual(config.blockedApps.count, 2, "Legacy values remain for fail-safe/downgrade", file: file, line: line)
+        let added = try ApplicationRule(
+            bundleID: "com.example.added-after-migration",
+            displayName: "Added After Migration",
+            action: .dontRecord,
+            isEnabled: true
+        )
+        let expectedRules = [edited, added]
+        config.applicationRules = expectedRules
+
+        config = UserDefaultsConfig(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+        XCTAssertEqual(
+            config.applicationRules,
+            expectedRules,
+            "A reopened config must retain exact user edits without re-importing the V1.0.5 fixture",
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(
+            config.blockedApps.count,
+            2,
+            "Legacy values remain for fail-safe/downgrade",
+            file: file,
+            line: line
+        )
     }
 
     func assertSchemaVersions(

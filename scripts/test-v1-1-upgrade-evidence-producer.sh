@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PRODUCER="$REPO_ROOT/scripts/collect-v1-1-upgrade-evidence.sh"
+TEST_ROOT="$(mktemp -d /private/tmp/macpastehistory-v11-upgrade-producer.XXXXXX)"
+XCRUN="$TEST_ROOT/fake-xcrun"
+XCRESULT="$TEST_ROOT/focused.xcresult"
+ATTACHMENTS="$TEST_ROOT/attachments"
+OUTPUT="$TEST_ROOT/output"
+COMMIT="0123456789abcdef0123456789abcdef01234567"
+RUN_ID="11111111-2222-3333-4444-555555555555"
+BASELINE_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+cleanup() { rm -rf "$TEST_ROOT"; }
+trap cleanup EXIT
+
+mkdir "$XCRESULT" "$ATTACHMENTS"
+/usr/bin/plutil -create xml1 "$XCRESULT/Info.plist"
+
+write_attachment() {
+    local file="$1"
+    local test_id="$2"
+    /usr/bin/plutil -create xml1 "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert evidenceRunID -string "$RUN_ID" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert testIdentifier -string "$test_id" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert candidateCommit -string "$COMMIT" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
+}
+
+write_attachment supported.plist \
+    'V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()'
+/usr/bin/plutil -insert sourceSchema -integer 4 "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert finalSchema -integer 7 "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert integrityCheck -string ok "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert foreignKeyViolationCount -integer 0 "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert historyPreserved -bool true "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert settingsPreserved -bool true "$ATTACHMENTS/supported.plist"
+/usr/bin/plutil -insert credentialPresencePreserved -bool true "$ATTACHMENTS/supported.plist"
+
+write_attachment unavailable.plist \
+    'V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()'
+/usr/bin/plutil -insert stoppedSchema -integer 6 "$ATTACHMENTS/unavailable.plist"
+/usr/bin/plutil -insert relationalFallbackUsable -bool true "$ATTACHMENTS/unavailable.plist"
+/usr/bin/plutil -insert retryUsedFreshCopy -bool true "$ATTACHMENTS/unavailable.plist"
+/usr/bin/plutil -insert retryFinalSchema -integer 7 "$ATTACHMENTS/unavailable.plist"
+
+write_attachment rollback.plist \
+    'V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()'
+for version in 5 6 7; do
+    /usr/bin/plutil -insert "v${version}Rollback" -bool true "$ATTACHMENTS/rollback.plist"
+    /usr/bin/plutil -insert "v${version}RetryUsedFreshCopy" -bool true "$ATTACHMENTS/rollback.plist"
+    /usr/bin/plutil -insert "v${version}RetryFinalSchema" -integer 7 "$ATTACHMENTS/rollback.plist"
+done
+
+write_attachment reopen.plist \
+    'V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()'
+/usr/bin/plutil -insert slotsPreserved -bool true "$ATTACHMENTS/reopen.plist"
+/usr/bin/plutil -insert tagsPreserved -bool true "$ATTACHMENTS/reopen.plist"
+/usr/bin/plutil -insert collectionsPreserved -bool true "$ATTACHMENTS/reopen.plist"
+/usr/bin/plutil -insert rulesPreservedAfterReopen -bool true "$ATTACHMENTS/reopen.plist"
+/usr/bin/plutil -insert searchPreserved -bool true "$ATTACHMENTS/reopen.plist"
+
+cat >"$XCRUN" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"test-results summary"* ]]; then
+    printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+elif [[ "$*" == *"test-results tests"* ]]; then
+    printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]}]}]}'
+else
+    exit 64
+fi
+EOF
+chmod +x "$XCRUN"
+
+failures=()
+run_producer() {
+    MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+    MACPASTE_HISTORY_XCRUN="$XCRUN" \
+    "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+        --output-dir "$OUTPUT" --candidate-commit "$COMMIT"
+}
+
+if [[ ! -x "$PRODUCER" ]]; then
+    failures+=("missing producer")
+elif ! run_producer >/dev/null 2>&1; then
+    failures+=("valid machine-generated attachments were rejected")
+else
+    [[ -f "$OUTPUT/upgrade-evidence.plist" ]] || failures+=("metadata missing")
+    [[ -f "$OUTPUT/.upgrade-evidence-produced" ]] || failures+=("producer provenance marker missing")
+
+    rm -rf "$OUTPUT"
+    /usr/bin/plutil -replace candidateCommit -string fedcba9876543210fedcba9876543210fedcba98 \
+        "$ATTACHMENTS/supported.plist"
+    if run_producer >/dev/null 2>&1; then failures+=("attachment commit mismatch accepted"); fi
+
+    /usr/bin/plutil -replace candidateCommit -string "$COMMIT" "$ATTACHMENTS/supported.plist"
+    rm -rf "$OUTPUT"
+    /usr/bin/plutil -replace evidenceRunID -string 99999999-8888-7777-6666-555555555555 \
+        "$ATTACHMENTS/reopen.plist"
+    if run_producer >/dev/null 2>&1; then failures+=("mixed evidence run accepted"); fi
+
+    /usr/bin/plutil -replace evidenceRunID -string "$RUN_ID" "$ATTACHMENTS/reopen.plist"
+    rm -rf "$OUTPUT"
+    /usr/bin/plutil -replace testIdentifier -string \
+        'UnrelatedTests/testUnrelated()' "$ATTACHMENTS/reopen.plist"
+    if run_producer >/dev/null 2>&1; then failures+=("wrong attachment test identifier accepted"); fi
+
+    /usr/bin/plutil -replace testIdentifier -string \
+        'V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()' \
+        "$ATTACHMENTS/reopen.plist"
+    rm -rf "$OUTPUT"
+    printf '%s\n' 'clipboard_payload=forbidden' >"$ATTACHMENTS/unsafe.log"
+    if run_producer >/dev/null 2>&1; then failures+=("payload-shaped attachment accepted"); fi
+fi
+
+if [[ "${#failures[@]}" -gt 0 ]]; then
+    printf 'FAIL: %s\n' "${failures[@]}" >&2
+    exit 1
+fi
+echo "PASS: V1.1 upgrade evidence producer contract"
