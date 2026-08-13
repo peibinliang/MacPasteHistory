@@ -9,8 +9,10 @@ EXPECTED_VERSION="1.1.0"
 EXPECTED_BUILD="8"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
 CANDIDATE_NAME="rc.0123456789ab"
+EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
 MOUNTED_DEVICES=()
 FAILURES=()
+CREATED_DMG=""
 
 case "$TEST_ROOT" in
     /private/tmp/macpastehistory-release-dmg.*) ;;
@@ -73,7 +75,7 @@ create_fixture_app() {
 create_dmg_from_directory() {
     local source_dir="$1"
     local dmg_path="$2"
-    /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -srcfolder "$source_dir" "$dmg_path"
+    /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -srcfolder "$source_dir" "$dmg_path" >/dev/null
     (
         cd "$(dirname "$dmg_path")"
         /usr/bin/shasum -a 256 "$(basename "$dmg_path")" >"$(basename "$dmg_path").sha256"
@@ -83,13 +85,15 @@ create_dmg_from_directory() {
 create_dmg_fixture() {
     local label="$1"
     local source_app="$2"
-    local layout="$TEST_ROOT/layout-$label"
-    local dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-$label.dmg"
+    local fixture_dir="$TEST_ROOT/dmg-$label"
+    local layout="$fixture_dir/layout"
+    local dmg="$fixture_dir/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
+    mkdir "$fixture_dir"
     mkdir "$layout"
     /usr/bin/ditto "$source_app" "$layout/粘易.app"
     ln -s /Applications "$layout/Applications"
     create_dmg_from_directory "$layout" "$dmg"
-    printf '%s\n' "$dmg"
+    CREATED_DMG="$dmg"
 }
 
 app_digest() {
@@ -101,6 +105,7 @@ verify_candidate() {
     local expected_digest="$2"
     "$VERIFIER" \
         --candidate-name "$CANDIDATE_NAME" \
+        --expected-commit "$EXPECTED_COMMIT" \
         --expected-app-digest "$expected_digest" \
         "$dmg"
 }
@@ -124,7 +129,7 @@ assert_builder_output() {
 [[ -x "$BUILDER" ]] || add_failure "builder script does not exist or is not executable"
 [[ -x "$VERIFIER" ]] || add_failure "verifier script does not exist or is not executable"
 
-if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
+if [[ -x "$BUILDER" && -x "$VERIFIER" && "${MACPASTE_HISTORY_DMG_TEST_CASE:-all}" != "package" ]]; then
     source_app="$TEST_ROOT/source/粘易.app"
     create_fixture_app "$source_app"
     candidate_output="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
@@ -143,52 +148,63 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
     ln -s "$source_app" "$symlink_source"
     expect_failure "symlink source app" "$BUILDER" --app "$symlink_source" --output "$TEST_ROOT/symlink-source.dmg"
 
-    multiple_layout="$TEST_ROOT/layout-multiple"
+    multiple_fixture="$TEST_ROOT/dmg-multiple"
+    multiple_layout="$multiple_fixture/layout"
+    mkdir "$multiple_fixture"
     mkdir "$multiple_layout"
     /usr/bin/ditto "$source_app" "$multiple_layout/粘易.app"
     /usr/bin/ditto "$source_app" "$multiple_layout/Extra.app"
-    multiple_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-multiple.dmg"
+    multiple_dmg="$multiple_fixture/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
     create_dmg_from_directory "$multiple_layout" "$multiple_dmg"
     expect_failure "multiple apps" verify_candidate "$multiple_dmg" "$(app_digest "$source_app")"
 
-    unexpected_layout="$TEST_ROOT/layout-unexpected"
+    unexpected_fixture="$TEST_ROOT/dmg-unexpected"
+    unexpected_layout="$unexpected_fixture/layout"
+    mkdir "$unexpected_fixture"
     mkdir "$unexpected_layout"
     /usr/bin/ditto "$source_app" "$unexpected_layout/粘易.app"
     printf '%s\n' unexpected >"$unexpected_layout/README.txt"
-    unexpected_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-unexpected.dmg"
+    unexpected_dmg="$unexpected_fixture/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
     create_dmg_from_directory "$unexpected_layout" "$unexpected_dmg"
     expect_failure "unexpected regular file" verify_candidate "$unexpected_dmg" "$(app_digest "$source_app")"
 
-    symlink_layout="$TEST_ROOT/layout-symlink-app"
+    symlink_fixture="$TEST_ROOT/dmg-symlink"
+    symlink_layout="$symlink_fixture/layout"
+    mkdir "$symlink_fixture"
     mkdir "$symlink_layout"
     ln -s "$source_app" "$symlink_layout/粘易.app"
-    symlink_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-symlink.dmg"
+    symlink_dmg="$symlink_fixture/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
     create_dmg_from_directory "$symlink_layout" "$symlink_dmg"
     expect_failure "symlink app" verify_candidate "$symlink_dmg" "$(app_digest "$source_app")"
 
-    unsafe_link_layout="$TEST_ROOT/layout-unsafe-link"
+    unsafe_link_fixture="$TEST_ROOT/dmg-unsafe-link"
+    unsafe_link_layout="$unsafe_link_fixture/layout"
+    mkdir "$unsafe_link_fixture"
     mkdir "$unsafe_link_layout"
     /usr/bin/ditto "$source_app" "$unsafe_link_layout/粘易.app"
     ln -s /tmp "$unsafe_link_layout/Applications"
-    unsafe_link_dmg="$TEST_ROOT/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME-unsafe-link.dmg"
+    unsafe_link_dmg="$unsafe_link_fixture/MacPasteHistory-1.1.0-8-$CANDIDATE_NAME.dmg"
     create_dmg_from_directory "$unsafe_link_layout" "$unsafe_link_dmg"
     expect_failure "unsafe Applications symlink" verify_candidate "$unsafe_link_dmg" "$(app_digest "$source_app")"
 
     mismatch_bundle_app="$TEST_ROOT/mismatch-bundle/粘易.app"
     create_fixture_app "$mismatch_bundle_app" com.example.Wrong
-    mismatch_bundle_dmg="$(create_dmg_fixture mismatch-bundle "$mismatch_bundle_app")"
+    create_dmg_fixture mismatch-bundle "$mismatch_bundle_app"
+    mismatch_bundle_dmg="$CREATED_DMG"
     expect_failure "bundle ID mismatch" verify_candidate "$mismatch_bundle_dmg" "$(app_digest "$mismatch_bundle_app")"
 
     mismatch_version_app="$TEST_ROOT/mismatch-version/粘易.app"
     create_fixture_app "$mismatch_version_app" "$EXPECTED_BUNDLE_ID" 1.1.1 9
-    mismatch_version_dmg="$(create_dmg_fixture mismatch-version "$mismatch_version_app")"
+    create_dmg_fixture mismatch-version "$mismatch_version_app"
+    mismatch_version_dmg="$CREATED_DMG"
     expect_failure "version or build mismatch" verify_candidate "$mismatch_version_dmg" "$(app_digest "$mismatch_version_app")"
 
     thin_binary="$TEST_ROOT/thin-executable"
     /usr/bin/lipo /usr/bin/true -thin x86_64 -output "$thin_binary"
     nonuniversal_app="$TEST_ROOT/nonuniversal/粘易.app"
     create_fixture_app "$nonuniversal_app" "$EXPECTED_BUNDLE_ID" "$EXPECTED_VERSION" "$EXPECTED_BUILD" "$thin_binary"
-    nonuniversal_dmg="$(create_dmg_fixture nonuniversal "$nonuniversal_app")"
+    create_dmg_fixture nonuniversal "$nonuniversal_app"
+    nonuniversal_dmg="$CREATED_DMG"
     expect_failure "non-universal executable" verify_candidate "$nonuniversal_dmg" "$(app_digest "$nonuniversal_app")"
 
     wrong_digest="$(printf '%064d' 0)"
@@ -202,13 +218,15 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
     unsigned_app="$TEST_ROOT/unsigned/粘易.app"
     /usr/bin/ditto "$source_app" "$unsigned_app"
     printf '%s\n' tamper >>"$unsigned_app/Contents/MacOS/粘易"
-    unsigned_dmg="$(create_dmg_fixture unsigned "$unsigned_app")"
+    create_dmg_fixture unsigned "$unsigned_app"
+    unsigned_dmg="$CREATED_DMG"
     expect_failure "strict code signature" verify_candidate "$unsigned_dmg" "$(app_digest "$unsigned_app")"
 
     no_sandbox_app="$TEST_ROOT/no-sandbox/粘易.app"
     create_fixture_app "$no_sandbox_app"
     /usr/bin/codesign --force --deep --sign - "$no_sandbox_app" >/dev/null
-    no_sandbox_dmg="$(create_dmg_fixture no-sandbox "$no_sandbox_app")"
+    create_dmg_fixture no-sandbox "$no_sandbox_app"
+    no_sandbox_dmg="$CREATED_DMG"
     expect_failure "boolean sandbox" verify_candidate "$no_sandbox_dmg" "$(app_digest "$no_sandbox_app")"
 
     expect_failure "formal mode rejects ad-hoc RC" "$VERIFIER" --formal "$candidate_output"
@@ -217,6 +235,52 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
     expect_failure "builder rejects version mismatch" "$BUILDER" --app "$mismatch_version_app" --output "$stale_partial"
     [[ ! -e "$stale_partial" && ! -e "$stale_partial.sha256" ]] \
         || add_failure "builder failure left a partial DMG or checksum"
+fi
+
+if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
+    package_repo="$TEST_ROOT/package-repository"
+    package_app="$TEST_ROOT/package-source/粘易.app"
+    package_output="$TEST_ROOT/package-output"
+    package_notes="$TEST_ROOT/V1.1-release-notes.md"
+    mkdir -p "$package_repo/scripts" "$package_output"
+    create_fixture_app "$package_app"
+    printf '%s\n' '# V1.1 DMG integration fixture' >"$package_notes"
+    cp \
+        "$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" \
+        "$REPO_ROOT/scripts/build-release-dmg.sh" \
+        "$REPO_ROOT/scripts/verify-release-dmg.sh" \
+        "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+        "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" \
+        "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" \
+        "$package_repo/scripts/"
+    chmod +x "$package_repo/scripts/"*
+    git -C "$package_repo" init -q -b release/v1.1
+    git -C "$package_repo" add scripts
+    git -C "$package_repo" \
+        -c user.name='MacPasteHistory Fixture' \
+        -c user.email='fixture@example.invalid' \
+        commit -q -m 'fixture: initialize DMG packaging repository'
+    package_sha="$(git -C "$package_repo" rev-parse --short=12 HEAD)"
+    package_candidate="rc.$package_sha"
+    package_dmg="$package_output/MacPasteHistory-1.1.0-8-$package_candidate.dmg"
+    package_zip="$package_output/MacPasteHistory-1.1.0-8-$package_candidate.zip"
+    expect_success \
+        "RC orchestration" \
+        /bin/bash -c \
+        "cd \"$package_repo\" && scripts/package-v1-1-release-candidate.sh --app \"$package_app\" --output-dir \"$package_output\" --release-notes \"$package_notes\""
+    [[ -s "$package_dmg" && -s "$package_dmg.sha256" ]] \
+        || add_failure "RC orchestration: commit-scoped DMG and checksum are missing"
+    [[ -s "$package_zip" && -s "$package_zip.sha256" ]] \
+        || add_failure "RC orchestration: commit-scoped ZIP and checksum are missing"
+    if [[ -s "$package_dmg" ]]; then
+        expect_success \
+            "RC orchestration DMG verification" \
+            "$package_repo/scripts/verify-release-dmg.sh" \
+            --candidate-name "$package_candidate" \
+            --expected-commit "$(git -C "$package_repo" rev-parse HEAD)" \
+            --expected-app-digest "$(app_digest "$package_app")" \
+            "$package_dmg"
+    fi
 fi
 
 if [[ "${#FAILURES[@]}" -gt 0 ]]; then
