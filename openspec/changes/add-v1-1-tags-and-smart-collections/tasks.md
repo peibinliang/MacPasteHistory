@@ -83,7 +83,7 @@
 ## 11. GREEN Verification And Independent Review
 
 - [ ] 11.1 Run the focused Unicode, V6 migration, repository, parser, dual-path search, Tag revision, Smart Collection, cleanup, and localization tests until the complete RED matrix is GREEN; commit the production implementation as the required TDD GREEN checkpoint.
-- [ ] 11.2 Run Xcode file-reference validation, `git diff --check`, Debug and Release builds, the complete unit/integration test suite with relevant new-code coverage of at least 80%, migration fixture upgrades, and the privacy/log scans.
+- [x] 11.2 Run Xcode file-reference validation, `git diff --check`, Debug and Release builds, the complete unit/integration test suite with relevant new-code coverage of at least 80%, migration fixture upgrades, and the privacy/log scans.
 - [ ] 11.3 Execute manual macOS QA for text/image Tag assignment, Unicode-equivalent reuse, 20-Tag rejection, `tag:` search/suggestions, active-search mutation, Collection create/edit/reorder/delete/relaunch, dynamic membership, fail-closed errors, cleanup, and Clear All Data.
 - [x] 11.4 Have an independent QA subagent verify acceptance evidence and an independent reviewer subagent audit Unicode correctness, SQL safety, migration immutability/cascade direction, transaction races, search consistency, fail-closed behavior, privacy, accessibility, and documentation.
 - [x] 11.5 Fix every blocking review finding, add regression tests before each fix, rerun affected and full verification, and obtain clean follow-up QA and reviewer sign-off.

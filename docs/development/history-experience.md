@@ -2,7 +2,7 @@
 
 ## Background
 
-This document now covers the implemented text/image browsing and structured-search lifecycle, including the V1.1 public Tag query contract. Tags and Smart Collections are local organization metadata; the current branch has their persistence and ViewModel execution boundaries but not connected History/Collection SwiftUI controls.
+This document covers the implemented text/image browsing and structured-search lifecycle, including the V1.1 public Tag query contract. Tags and Smart Collections are local organization metadata. Text and image History rows/details open the shared Tag-management flow, and the main-panel Collection bar supports create, open, edit, reorder, and confirmed deletion.
 
 ## User Flow
 
@@ -48,7 +48,7 @@ For stable letter/digit literals of at least three characters, indexed recall re
 
 The indexed provider now pages candidate hydration in batches of at most 2,000 with composite keyset cursors, using `(last_captured_at, id)` to avoid duplicates when many records share a timestamp. `SearchCoordinator` checks cancellation before and after each page and rejects stale generations before publication. Final ranking still receives the complete matched candidate set so Search V2 does not hide older valid matches or change visible ordering through partial top-N ranking. Compatibility recall remains separately capped at the newest 500 structured-filtered candidates. This preserves product ordering but is not strict O(page) memory; PD-014 tracks whether V1.1 should accept measured peak RSS or require a different result-pagination contract.
 
-The 2026-08-13 Release scale matrix uses fixed seed `21761844554519349`, 20 samples, SQLite `3.51.0`, local FTS5/trigram support, and `DELETE` journal mode. Search p95 latency passed at 10k/50k/100k rows: 13.238 ms, 75.299 ms, and 180.266 ms respectively, below the 100/250/500 ms gates. The complete environment, provider/ranker phases, backfill, rebuild, peak RSS, and retained XCTest evidence is in [FTS5 Search V2 Scale Gate](../testing/fts5-search-v2-scale-gate.md); full-suite/build/manual QA gates are still tracked separately.
+The final 2026-08-13 Release scale matrix uses fixed seed `21761844554519349`, 20 samples, SQLite `3.51.0`, local FTS5/trigram support, and `DELETE` journal mode. Search p95 latency passed at 10k/50k/100k rows: 7.146 ms, 40.872 ms, and 92.390 ms respectively, below the 100/250/500 ms gates. The complete environment, provider/ranker phases, every-tier correctness matrix, backfill, rebuild, peak RSS, and retained XCTest evidence is in [FTS5 Search V2 Scale Gate](../testing/fts5-search-v2-scale-gate.md); supported-macOS and manual QA gates are still tracked separately.
 
 An off-main-actor health service diagnoses missing, stale, extra, and corrupt derived state by streaming a vocabulary comparison against a temporary trigram shadow index, and can rebuild the persistent index transactionally from base History. Failure or cancellation retains base History and the last committed index; summaries are payload-free.
 

@@ -2,9 +2,9 @@
 
 ## Scope
 
-The release scale matrix uses fixed seed `21761844554519349` to generate pre-V7 SQLite fixtures at 10,000, 50,000, and 100,000 retained-history scales. The fixtures include selective and common Latin matches, Chinese, mixed scripts, Emoji, short compatibility terms, OCR, derived content, V6 Tags, favorites, applications, deletions, and controlled FTS corruption. Each run verifies capability and `DELETE` journal policy, migration/backfill, expected index membership, independently encoded `SearchRanker` order, bounded compatibility recall, a structured Tag/favorite/application intersection, corruption diagnosis, and rebuild.
+The release scale matrix uses fixed seed `21761844554519349` to generate pre-V7 SQLite fixtures at 10,000, 50,000, and 100,000 retained-history scales. The fixtures include selective and common Latin matches, Chinese, mixed scripts, Emoji, short compatibility terms, OCR, derived content, V6 Tags, favorites, applications, deletions, and controlled FTS corruption. Each run verifies capability and `DELETE` journal policy, migration/backfill, exact index membership, independently encoded `SearchRanker` order, bounded compatibility recall, every supported structured-filter intersection, cancellation/latest-generation ownership, corruption diagnosis, and rebuild.
 
-This evidence does not prove every structured-filter intersection or cancellation scenario at every tier. It also does not replace the still-open supported-macOS test/build matrix, manual QA, strict bounded-memory product decision, or release-candidate approval. Separate current-host full-suite/build, privacy, and independent-review evidence is recorded below, but OpenSpec tasks 4.5, 8.2, 8.5, and 9.3 therefore remain open.
+The final matrix covers exact membership and `SearchRanker` ordering for indexed literals, every supported structured-filter intersection, compatibility queries, cancellation/latest-generation ownership, migration/backfill, corruption diagnosis, and rebuild at every tier. It does not replace the still-open supported-macOS test/build matrix, manual QA, strict bounded-memory product decision, or release-candidate approval. OpenSpec task 8.2 is complete; tasks 4.5, 8.5, and 9.3 remain open.
 
 ## Reproduction
 
@@ -31,15 +31,15 @@ The script runs `FTSScaleFixtureTests` and `FTSScalePerformanceTests` with the X
 
 | Tier | Budget p95 | Observed p95 | Provider p95 | Ranker p95 | V7 backfill | Rebuild | Peak RSS | Result |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| 10k | 100 ms | 6.037 ms | 3.314 ms | 2.739 ms | 16.352 ms | 355.744 ms | 121,896,960 bytes | PASS |
-| 50k | 250 ms | 35.390 ms | 21.752 ms | 13.667 ms | 94.080 ms | 1,920.801 ms | 133,824,512 bytes | PASS |
-| 100k | 500 ms | 79.696 ms | 50.363 ms | 29.204 ms | 215.159 ms | 4,565.566 ms | 158,171,136 bytes | PASS |
+| 10k | 100 ms | 7.146 ms | 3.689 ms | 3.491 ms | 19.885 ms | 361.961 ms | 123,568,128 bytes | PASS |
+| 50k | 250 ms | 40.872 ms | 22.650 ms | 18.352 ms | 94.427 ms | 1,879.416 ms | 147,226,624 bytes | PASS |
+| 100k | 500 ms | 92.390 ms | 55.075 ms | 37.119 ms | 200.956 ms | 3,892.967 ms | 168,935,424 bytes | PASS |
 
 All three result bundles reported 6/6 tests passed and no skipped, failed, or expected-failure tests. The retained `.xcresult` evidence on the release-test machine is:
 
-- 10k: `Test-MacPasteHistory-2026.08.13_10-58-40-+0800.xcresult`
-- 50k: `Test-MacPasteHistory-2026.08.13_10-53-10-+0800.xcresult`
-- 100k: `Test-MacPasteHistory-2026.08.13_10-54-07-+0800.xcresult`
+- 10k: `Test-MacPasteHistory-2026.08.13_11-54-43-+0800.xcresult`
+- 50k: `Test-MacPasteHistory-2026.08.13_11-55-08-+0800.xcresult`
+- 100k: `Test-MacPasteHistory-2026.08.13_11-55-15-+0800.xcresult`
 
 Each result contains a kept `FTS scale matrix <tier>` attachment with the exact seed, sample count, journal, SQLite capabilities, latency phases, backfill/rebuild duration, peak RSS, OS, CPU, physical memory, and command.
 
@@ -54,7 +54,9 @@ The post-fix automated release composite completed against integration head `954
 - Independent Search V2 review ran 38 focused tests with 38 passes and reported no correctness, migration-safety, privacy, performance, or test-coverage findings.
 - `V11CrossChangeIntegrationTests` passed 1/1 at `9545d41`, proving ordinary and saved structured-query parity across V5 Pinned Slots, V6 Tags and Smart Collections, Application Rules, and indexed recall.
 
-These results close the automated integration, privacy, and independent-review gates only. The all-supported-macOS build/runtime task 9.3 remains open. They also do not close strict bounded-memory task 4.5, exhaustive per-tier correctness tasks 8.2/8.5, manual QA task 9.5, or final release-candidate approval.
+The subsequent coverage-enabled complete run at clean head `4f7855f` executed 733 tests: 732 passed, the scale test was skipped by its documented opt-in environment guard, and none failed. Differential production coverage against `main` was 4,542/5,642 executable lines (80.5033676%); application coverage was 12,132/19,677 (61.65574%). Debug and universal Release builds, file-reference validation, privacy/log scans, strict validation, and diff checks also passed on the current host.
+
+These results close the automated integration, privacy, independent-review, exhaustive per-tier correctness, and Tags/Collections new-code coverage gates. The all-supported-macOS build/runtime task 9.3, strict bounded-memory tasks 4.5/8.5, manual QA task 9.5, and final release-candidate approval remain open.
 
 ## Search And Health Performance Design
 
