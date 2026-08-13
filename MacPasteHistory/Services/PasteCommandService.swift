@@ -4,7 +4,7 @@ import Carbon
 import Foundation
 
 enum PasteActivationPolicy {
-    static let options: NSApplication.ActivationOptions = [.activateIgnoringOtherApps]
+    static let options: NSApplication.ActivationOptions = []
 }
 
 enum PasteTargetPolicy {
