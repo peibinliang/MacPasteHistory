@@ -135,6 +135,42 @@ final class FTSIndexHealthServiceTests: XCTestCase {
         }
     }
 
+    func testDiagnose_withTenThousandHealthyRows_shouldCompleteAsOneBoundedBatch() async throws {
+        try database.execute(
+            """
+            WITH RECURSIVE sequence(value) AS (
+                VALUES(1)
+                UNION ALL
+                SELECT value + 1 FROM sequence WHERE value < 10000
+            )
+            INSERT INTO clipboard_history (
+                content_type,
+                text_content,
+                content_hash,
+                created_at,
+                updated_at,
+                searchable_text
+            )
+            SELECT
+                'text',
+                'health batch payload ' || value,
+                'health-batch-' || value,
+                value,
+                value,
+                'health batch payload ' || value
+            FROM sequence;
+            """
+        )
+
+        let startedAt = ContinuousClock.now
+        let report = try await service.diagnose()
+        let elapsed = startedAt.duration(to: .now)
+
+        XCTAssertEqual(report.status, .healthy)
+        XCTAssertEqual(report.baseHistoryCount, 10_000)
+        XCTAssertLessThan(elapsed, .seconds(2))
+    }
+
     func testRebuild_shouldBeIdempotentAndPreserveBaseHistoryWhileRepairingDerivedState() async throws {
         let first = try repository.saveText("first rebuild target", sourceApp: nil, sourceBundleID: nil)
         let second = try repository.saveText("second rebuild target", sourceApp: nil, sourceBundleID: nil)
