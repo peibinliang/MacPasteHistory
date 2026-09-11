@@ -42,15 +42,43 @@ grep -vF '| Application Rules privacy gate |' "$TEMPLATE" >"$missing_privacy_rec
 run_validator "$baseline_record" "$baseline_output"
 run_validator "$missing_privacy_record" "$missing_privacy_output"
 
-for required in \
-    'V1.1 Application Rules|Fresh install default Record' \
-    'V1.1 Tags And Smart Collections|Tag entry points' \
-    'V1.1 FTS5 Search V2|Old-record indexed recall' \
-    'Release App Workflow|Pinned Slots empty state' \
-    'V1.0.5 → V1.1.0 Upgrade Evidence|V1.0.5 baseline captured'; do
+required_v11_rows=(
+    'Release App Workflow|Pinned Slots empty state'
+    'Release App Workflow|Pin History text/image'
+    'Release App Workflow|Custom Pinned text'
+    'Release App Workflow|Occupied replacement'
+    'Release App Workflow|Pinned copy'
+    'Release App Workflow|Pinned Automatic Paste'
+    'Release App Workflow|Pinned local number keys'
+    'Release App Workflow|Pinned global shortcuts'
+    'Release App Workflow|Pinned cleanup isolation'
+    'Release App Workflow|Clear one Pinned Slot'
+    'V1.1 Application Rules|Fresh install default Record'
+    "V1.1 Application Rules|Enabled Don't Record"
+    'V1.1 Application Rules|Enabled Record'
+    'V1.1 Application Rules|Malformed new rules fail safe'
+    'V1.1 Application Rules|Three localized Privacy interfaces'
+    'V1.1 Tags And Smart Collections|Tag entry points'
+    'V1.1 Tags And Smart Collections|Tag validation and limit'
+    'V1.1 Tags And Smart Collections|Collection validation and failure'
+    'V1.1 Tags And Smart Collections|Organization localization and accessibility'
+    'V1.1 FTS5 Search V2|Old-record indexed recall'
+    'V1.1 FTS5 Search V2|Rapid query replacement'
+    'V1.1 FTS5 Search V2|Successful rebuild'
+    'V1.1 FTS5 Search V2|Unsupported FTS capability'
+    'V1.1 FTS5 Search V2|Common-result memory and scrolling'
+    'V1.0.5 → V1.1.0 Upgrade Evidence|V1.0.5 baseline captured'
+    'V1.0.5 → V1.1.0 Upgrade Evidence|Download, install, and restart'
+    'V1.0.5 → V1.1.0 Upgrade Evidence|Invalid EdDSA signature'
+    'V1.0.5 → V1.1.0 Upgrade Evidence|User cancellation'
+)
+
+fixture_index=0
+for required in "${required_v11_rows[@]}"; do
     section="${required%%|*}"
     row="${required#*|}"
-    fixture="$TEST_ROOT/missing-${row// /-}.md"
+    fixture_index=$((fixture_index + 1))
+    fixture="$TEST_ROOT/missing-v11-row-$fixture_index.md"
     output="$fixture.out"
     grep -vF "| $row |" "$TEMPLATE" >"$fixture"
     run_validator "$fixture" "$output"

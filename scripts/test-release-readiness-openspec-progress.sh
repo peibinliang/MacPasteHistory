@@ -32,6 +32,22 @@ for option in \
         || add_failure "help is missing explicit input $option"
 done
 
+for implementation_contract in \
+    'candidate-evidence.json' \
+    'xcresulttool get test-results summary' \
+    'verify_exact_evidence_digest' \
+    'verify_build_evidence' \
+    'verify_full_xctest_evidence' \
+    'verify_decision_scope' \
+    'git show.*docs/appcast.xml' \
+    'publish_output_atomically'; do
+    if ! grep -Eq "$implementation_contract" "$REPORT" \
+        "$REPO_ROOT/scripts/start-manual-release-qa-session.sh" \
+        "$REPO_ROOT/scripts/verify-manual-release-qa-session.sh"; then
+        add_failure "missing hardened readiness contract: $implementation_contract"
+    fi
+done
+
 for stale in 'V1.0.4 baseline captured' 'V1.0.4 → V1.0.5'; do
     if grep -Fq "$stale" "$REPORT"; then
         add_failure "readiness retains stale upgrade scenario: $stale"
@@ -64,6 +80,77 @@ for evidence in supported coverage scale full debug universal; do
 | Retained results | \`$TEST_ROOT\` |
 EOF
 done
+
+
+# A handwritten PASS table and an empty directory are not executable evidence.
+handwritten_json="$TEST_ROOT/handwritten.json"
+set +e
+env PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    "$REPORT" \
+    --skip-xcodegen --skip-release-smoke --skip-install-preflight --allow-adhoc \
+    --json-output "$handwritten_json" \
+    --candidate-manifest "$TEST_ROOT/missing-manifest.md" \
+    --candidate-dmg "$TEST_ROOT/missing.dmg" \
+    --candidate-zip "$TEST_ROOT/missing.zip" \
+    --candidate-appcast "$TEST_ROOT/missing-appcast.xml" \
+    --upgrade-evidence "$TEST_ROOT/missing-upgrade" \
+    --supported-macos-evidence "$TEST_ROOT/supported.md" \
+    --coverage-evidence "$TEST_ROOT/coverage.md" \
+    --scale-evidence "$TEST_ROOT/scale.md" \
+    --full-xctest-evidence "$TEST_ROOT/full.md" \
+    --debug-build-evidence "$TEST_ROOT/debug.md" \
+    --universal-release-evidence "$TEST_ROOT/universal.md" \
+    >"$TEST_ROOT/handwritten.out" 2>&1
+set -e
+if [[ -s "$handwritten_json" ]] && ! /usr/bin/python3 - "$handwritten_json" <<'PY'
+import json
+import sys
+
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+checks = {row["name"]: row for row in payload["checks"]}
+for name in (
+    "Supported macOS 14 evidence",
+    "Supported macOS 15 evidence",
+    "Differential coverage",
+    "Search V2 scale evidence",
+    "Complete XCTest evidence",
+    "Debug arm64 build evidence",
+    "Universal Release build evidence",
+):
+    if checks.get(name, {}).get("status") != "FAIL":
+        raise SystemExit(f"handwritten evidence passed {name}: {checks.get(name)}")
+PY
+then
+    add_failure "handwritten PASS tables or empty result directories were accepted"
+fi
+
+# Controlled path-shaped strings must remain inert JSON data.
+special_manual_record=$'/private/tmp/manual-"quoted"\\record\nUnicode 雪\npayload __import__("pathlib")'
+special_appcast=$'/private/tmp/appcast-"quoted"\\feed\nUnicode 雪\n__import__("pathlib")'
+escaping_json="$TEST_ROOT/escaping.json"
+set +e
+"$REPORT" \
+    --skip-xcodegen --skip-release-smoke --skip-install-preflight --allow-adhoc \
+    --manual-record "$special_manual_record" \
+    --candidate-appcast "$special_appcast" \
+    --json-output "$escaping_json" >"$TEST_ROOT/escaping.out" 2>&1
+set -e
+if [[ -s "$escaping_json" ]] && ! /usr/bin/python3 - \
+    "$escaping_json" "$special_manual_record" "$special_appcast" <<'PY'
+import json
+import sys
+
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+if payload["manualQaRecord"] != sys.argv[2]:
+    raise SystemExit("manual path did not round-trip")
+if payload["candidateAppcast"] != sys.argv[3]:
+    raise SystemExit("candidate appcast path did not round-trip")
+if "pwn" in payload:
+    raise SystemExit("input shaped an additional JSON field")
+PY
+then
+    add_failure "JSON escaping/injection fixture did not round-trip as inert data"
+fi
 
 missing_json="$TEST_ROOT/missing.json"
 set +e
