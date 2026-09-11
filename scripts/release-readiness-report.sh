@@ -19,6 +19,8 @@ openspec_change="add-local-ai-credentials-and-translation"
 readiness_extract_dir=""
 formal_app_path=""
 formal_archive_verified=0
+report_stage_path=""
+json_stage_path=""
 candidate_manifest=""
 candidate_dmg=""
 candidate_zip=""
@@ -27,6 +29,9 @@ upgrade_evidence=""
 supported_macos_evidence=""
 coverage_evidence=""
 scale_evidence=""
+full_xctest_evidence=""
+debug_build_evidence=""
+universal_release_evidence=""
 candidate_name=""
 candidate_commit=""
 candidate_app_digest=""
@@ -76,6 +81,12 @@ Options:
   --coverage-evidence PATH
                         Consume retained differential-coverage evidence.
   --scale-evidence PATH Consume retained Search V2 10k/50k/100k evidence.
+  --full-xctest-evidence PATH
+                        Consume a retained complete XCTest result bundle.
+  --debug-build-evidence PATH
+                        Consume an attested Debug arm64 application build.
+  --universal-release-evidence PATH
+                        Consume an attested Universal Release application build.
   --previous-release-app PATH
                         Compare the prior public app identity with the candidate.
   --expected-team-id ID Expected Apple Developer Team ID for both releases.
@@ -111,6 +122,8 @@ cleanup() {
     if [[ -n "$readiness_extract_dir" && -d "$readiness_extract_dir" ]]; then
         rm -rf "$readiness_extract_dir"
     fi
+    [[ -z "$report_stage_path" || ! -e "$report_stage_path" ]] || rm -f "$report_stage_path"
+    [[ -z "$json_stage_path" || ! -e "$json_stage_path" ]] || rm -f "$json_stage_path"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -175,7 +188,7 @@ while [[ $# -gt 0 ]]; do
             appcast_path="$2"
             shift
             ;;
-        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast|--upgrade-evidence|--supported-macos-evidence|--coverage-evidence|--scale-evidence)
+        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast|--upgrade-evidence|--supported-macos-evidence|--coverage-evidence|--scale-evidence|--full-xctest-evidence|--debug-build-evidence|--universal-release-evidence)
             if [[ $# -lt 2 ]]; then
                 echo "$1 requires a path" >&2
                 exit 2
@@ -189,6 +202,9 @@ while [[ $# -gt 0 ]]; do
                 --supported-macos-evidence) supported_macos_evidence="$2" ;;
                 --coverage-evidence) coverage_evidence="$2" ;;
                 --scale-evidence) scale_evidence="$2" ;;
+                --full-xctest-evidence) full_xctest_evidence="$2" ;;
+                --debug-build-evidence) debug_build_evidence="$2" ;;
+                --universal-release-evidence) universal_release_evidence="$2" ;;
             esac
             shift
             ;;
@@ -231,6 +247,34 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+validate_output_path() {
+    local target="$1"
+    local option="$2"
+    local parent canonical_parent
+    [[ -z "$target" ]] && return 0
+    [[ "$target" = /* ]] || { echo "$option must be an absolute path" >&2; return 1; }
+    [[ ! -e "$target" && ! -L "$target" ]] \
+        || { echo "$option refuses an existing output" >&2; return 1; }
+    parent="$(dirname "$target")"
+    [[ -d "$parent" && ! -L "$parent" ]] \
+        || { echo "$option parent must be an existing physical directory" >&2; return 1; }
+    canonical_parent="$(cd "$parent" && pwd -P)"
+    case "$canonical_parent/" in
+        "$REPO_ROOT/"|"$REPO_ROOT/"*)
+            echo "$option must stay outside the repository" >&2
+            return 1
+            ;;
+    esac
+}
+
+validate_output_path "$output_path" "--output"
+validate_output_path "$json_output_path" "--json-output"
+if [[ -n "$output_path" && -n "$json_output_path" \
+    && "$(cd "$(dirname "$output_path")" && pwd -P)" != "$(cd "$(dirname "$json_output_path")" && pwd -P)" ]]; then
+    echo "--output and --json-output must use the same physical directory for atomic publication" >&2
+    exit 2
+fi
 
 if [[ ! "$openspec_change" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
     echo "--openspec-change must be a single safe change directory name" >&2
@@ -440,23 +484,52 @@ PY
     fi
 }
 
+decision_status() {
+    local decision_id="$1"
+    awk -F'|' -v id="$decision_id" '
+            function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
+            trim($2) == id { print trim($3); exit }
+        ' "$REPO_ROOT/docs/planning/PENDING_DECISIONS.md"
+}
+
+verify_decision_scope() {
+    local decision_id="$1"
+    local requested_scope="$2"
+    local expected_scope status
+    case "$decision_id" in
+        PD-014) expected_scope="search-v2-memory-semantics" ;;
+        PD-015) expected_scope="v1.1-feature-manual-qa" ;;
+        PD-016) expected_scope="application-rule-removal-semantics" ;;
+        PD-017) expected_scope="historical-tdd-chronology" ;;
+        PD-018) expected_scope="supported-macos-14-15" ;;
+        PD-019) return 1 ;; # Cleanup ownership and attested XCTest evidence are security/evidence gates, not waivable here.
+        *) return 1 ;;
+    esac
+    [[ "$requested_scope" == "$expected_scope" ]] || return 1
+    status="$(decision_status "$decision_id")"
+    [[ "$status" == "已豁免（$expected_scope）" ]]
+}
+
 collect_product_decision_gates() {
-    local decision_id row status
+    local decision_id status expected_scope
     for decision_id in PD-014 PD-015 PD-016 PD-017 PD-018 PD-019; do
-        row="$(awk -F'|' -v id="$decision_id" '
-            function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
-            trim($2) == id { print; exit }
-        ' "$REPO_ROOT/docs/planning/PENDING_DECISIONS.md")"
-        status="$(printf '%s\n' "$row" | awk -F'|' '
-            function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
-            NF { print trim($3); exit }
-        ')"
-        if [[ -z "$row" ]]; then
+        status="$(decision_status "$decision_id")"
+        case "$decision_id" in
+            PD-014) expected_scope="search-v2-memory-semantics" ;;
+            PD-015) expected_scope="v1.1-feature-manual-qa" ;;
+            PD-016) expected_scope="application-rule-removal-semantics" ;;
+            PD-017) expected_scope="historical-tdd-chronology" ;;
+            PD-018) expected_scope="supported-macos-14-15" ;;
+            PD-019) expected_scope="non-waivable-security-and-attestation" ;;
+        esac
+        if [[ -z "$status" ]]; then
             add_failed_gate "Product decision $decision_id" "Decision row is missing." "$decision_id is missing from the pending-decision register."
         elif [[ "$status" == "待决策" ]]; then
             add_failed_gate "Product decision $decision_id" "Status is unresolved: 待决策." "$decision_id remains unresolved."
-        elif [[ "$status" == "已豁免" ]]; then
-            add_check_row "Product decision $decision_id" "PASS" "An exact named waiver is recorded for $decision_id only."
+        elif [[ "$decision_id" != "PD-019" ]] && verify_decision_scope "$decision_id" "$expected_scope"; then
+            add_check_row "Product decision $decision_id" "PASS" "Exact scoped waiver recorded: $expected_scope."
+        elif [[ "$status" == 已豁免* ]]; then
+            add_failed_gate "Product decision $decision_id" "Waiver scope is absent, wrong, or forbidden: $status." "$decision_id does not have its exact permitted scoped waiver."
         elif [[ "$status" == "已决策" || "$status" == "已解决" ]]; then
             add_check_row "Product decision $decision_id" "PASS" "Status is $status."
         else
@@ -513,7 +586,7 @@ verify_upgrade_evidence() {
     local record_path="$1"
     local section_text scenario
     local required_scenarios=(
-        "V1.0.4 baseline captured"
+        "V1.0.5 baseline captured"
         "Manual update check"
         "Automatic update prompt"
         "Download, install, and restart"
@@ -657,38 +730,214 @@ PY
     fi
 }
 
+verify_exact_evidence_digest() {
+    local path_value="$1"
+    local expected_digest="$2"
+    local actual_digest
+    [[ "$expected_digest" =~ ^[0-9a-f]{64}$ ]] || return 1
+    if [[ -f "$path_value" && ! -L "$path_value" ]]; then
+        actual_digest="$(/usr/bin/shasum -a 256 "$path_value" | awk '{print $1}')"
+    elif [[ -d "$path_value" && ! -L "$path_value" ]]; then
+        actual_digest="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$path_value")"
+    else
+        return 1
+    fi
+    [[ "$actual_digest" == "$expected_digest" ]]
+}
+
+verify_evidence_contract() {
+    local kind="$1"
+    local evidence_path="$2"
+    require_physical_absolute_input "$evidence_path" file || return 1
+    [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    /usr/bin/python3 - "$kind" "$evidence_path" "$candidate_commit" "$REPO_ROOT" <<'PY'
+import hashlib
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+
+kind, evidence_path, expected_commit, repository = sys.argv[1:]
+HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+
+def fail(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+def exact_keys(value, keys, label):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        fail(f"{label} has a missing or unexpected field")
+
+def physical(path, directory=False):
+    if not isinstance(path, str) or not os.path.isabs(path) or os.path.islink(path):
+        fail("evidence attachment must be an absolute physical path")
+    predicate = os.path.isdir if directory else os.path.isfile
+    if not predicate(path):
+        fail("evidence attachment is missing")
+    return path
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def tree_digest(path):
+    return subprocess.check_output(
+        [os.path.join(repository, "scripts/release-candidate-app-tree-digest.py"), path],
+        text=True,
+    ).strip()
+
+def verify_digest(path, expected, directory=False):
+    if not isinstance(expected, str) or not HEX64.fullmatch(expected):
+        fail("evidence digest is malformed")
+    actual = tree_digest(physical(path, True)) if directory else file_digest(physical(path))
+    if actual != expected:
+        fail("evidence attachment digest mismatch")
+
+def recursively_find_numbers(value, names):
+    found = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            normalized = re.sub(r"[^a-z]", "", key.casefold())
+            if normalized in names and isinstance(child, (int, float)) and not isinstance(child, bool):
+                found.append(child)
+            found.extend(recursively_find_numbers(child, names))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(recursively_find_numbers(child, names))
+    return found
+
+def verify_xcresult(path, digest, expected_total=None):
+    verify_digest(path, digest, True)
+    completed = subprocess.run(
+        ["/usr/bin/xcrun", "xcresulttool", "get", "test-results", "summary", "--path", path],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if completed.returncode != 0:
+        fail("xcresulttool rejected the retained result bundle")
+    try:
+        summary = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        fail("xcresulttool summary is not JSON")
+    failures = recursively_find_numbers(summary, {"failedtests", "failurecount", "failures"})
+    totals = recursively_find_numbers(summary, {"totaltestcount", "testcount", "tests"})
+    if not totals or max(totals) <= 0 or any(value != 0 for value in failures):
+        fail("xcresult does not prove a non-empty zero-failure test run")
+    if expected_total is not None and expected_total not in totals:
+        fail("declared test count does not match xcresult")
+
+with open(evidence_path, encoding="utf-8") as source:
+    try:
+        payload = json.load(source)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        fail("evidence must be strict UTF-8 JSON")
+
+common = {"schemaVersion", "kind", "candidateCommit", "status"}
+if payload.get("schemaVersion") != 1 or payload.get("kind") != kind:
+    fail("evidence schema identity mismatch")
+if payload.get("candidateCommit") != expected_commit or payload.get("status") != "PASS":
+    fail("evidence is not a PASS for the exact candidate commit")
+
+if kind == "supported-macos":
+    exact_keys(payload, common | {"runs"}, kind)
+    runs = payload["runs"]
+    if not isinstance(runs, list) or {run.get("macOS") for run in runs if isinstance(run, dict)} != {"14", "15"}:
+        fail("supported-macOS evidence must contain exactly macOS 14 and 15")
+    for run in runs:
+        exact_keys(run, {"macOS", "status", "command", "exitCode", "xcresult", "xcresultTreeSha256"}, "macOS run")
+        if run["status"] != "PASS" or run["exitCode"] != 0:
+            fail("supported-macOS command did not pass")
+        if "xcodebuild" not in run["command"] or " test" not in run["command"]:
+            fail("supported-macOS command does not prove XCTest")
+        verify_xcresult(run["xcresult"], run["xcresultTreeSha256"])
+elif kind == "coverage":
+    exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "xccovReport", "xccovReportSha256", "changedLinesReport", "changedLinesReportSha256", "coveredExecutableLines", "executableLines", "percentage"}, kind)
+    if payload["exitCode"] != 0 or "-enableCodeCoverage YES" not in payload["command"]:
+        fail("coverage command is not a successful coverage-enabled XCTest run")
+    verify_xcresult(payload["xcresult"], payload["xcresultTreeSha256"])
+    verify_digest(payload["xccovReport"], payload["xccovReportSha256"])
+    verify_digest(payload["changedLinesReport"], payload["changedLinesReportSha256"])
+    actual_xccov = subprocess.check_output(["/usr/bin/xcrun", "xccov", "view", "--report", "--json", payload["xcresult"]])
+    if actual_xccov != open(payload["xccovReport"], "rb").read():
+        fail("retained xccov report is not an exact export of the xcresult")
+    covered, total, percentage = payload["coveredExecutableLines"], payload["executableLines"], payload["percentage"]
+    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (covered, total)) or total <= 0 or not 0 <= covered <= total:
+        fail("coverage numerator or denominator is invalid")
+    if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
+        fail("differential coverage is inconsistent or below 80 percent")
+elif kind == "scale":
+    exact_keys(payload, common | {"command", "exitCode", "results", "resultsSha256", "tiers"}, kind)
+    if payload["exitCode"] != 0 or not payload["command"].startswith("MACPASTE_FTS_TIERS=10k,50k,100k scripts/run-fts-scale-matrix.sh"):
+        fail("scale evidence command is not the fixed release matrix")
+    verify_digest(payload["results"], payload["resultsSha256"])
+    tiers = payload["tiers"]
+    if not isinstance(tiers, list) or [tier.get("rows") for tier in tiers if isinstance(tier, dict)] != [10000, 50000, 100000]:
+        fail("scale evidence does not contain exact 10k/50k/100k tiers")
+    for tier in tiers:
+        exact_keys(tier, {"rows", "status", "journalMode", "searchP95Ms", "limitMs", "peakRssBytes", "correctness", "cancellation", "migration", "rebuild"}, "scale tier")
+        if tier["status"] != "PASS" or tier["journalMode"] != "DELETE" or any(tier[field] != "PASS" for field in ("correctness", "cancellation", "migration", "rebuild")):
+            fail("scale tier did not pass every semantic gate")
+        if not (isinstance(tier["searchP95Ms"], (int, float)) and 0 <= tier["searchP95Ms"] <= tier["limitMs"]):
+            fail("scale latency is invalid or exceeds its tier limit")
+        if not isinstance(tier["peakRssBytes"], int) or isinstance(tier["peakRssBytes"], bool) or tier["peakRssBytes"] <= 0:
+            fail("scale tier lacks positive peak RSS evidence")
+elif kind == "full-xctest":
+    exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount", "skippedCount"}, kind)
+    if payload["exitCode"] != 0 or payload["failureCount"] != 0 or not isinstance(payload["testCount"], int) or payload["testCount"] <= 0:
+        fail("complete XCTest evidence is not a non-empty zero-failure run")
+    command = payload["command"]
+    if "xcodebuild" not in command or "-scheme MacPasteHistory" not in command or " test" not in command:
+        fail("complete XCTest command is incomplete")
+    verify_xcresult(payload["xcresult"], payload["xcresultTreeSha256"], payload["testCount"])
+elif kind in {"debug-build", "universal-release-build"}:
+    exact_keys(payload, common | {"command", "exitCode", "configuration", "app", "appTreeSha256", "bundleIdentifier", "version", "build", "architectures"}, kind)
+    expected_configuration = "Debug" if kind == "debug-build" else "Release"
+    expected_architectures = {"arm64"} if kind == "debug-build" else {"arm64", "x86_64"}
+    if payload["exitCode"] != 0 or payload["configuration"] != expected_configuration or set(payload["architectures"]) != expected_architectures:
+        fail("build configuration or declared architectures are invalid")
+    if "xcodebuild" not in payload["command"] or f"-configuration {expected_configuration}" not in payload["command"] or " build" not in payload["command"]:
+        fail("build command does not prove the required configuration")
+    app = physical(payload["app"], True)
+    verify_digest(app, payload["appTreeSha256"], True)
+    plist_path = os.path.join(app, "Contents", "Info.plist")
+    with open(physical(plist_path), "rb") as source:
+        plist = plistlib.load(source)
+    if (plist.get("CFBundleIdentifier"), plist.get("CFBundleShortVersionString"), str(plist.get("CFBundleVersion"))) != ("com.peibin.MacPasteHistory", "1.1.0", "8"):
+        fail("build app identity is not V1.1.0 (8)")
+    executable = physical(os.path.join(app, "Contents", "MacOS", plist.get("CFBundleExecutable", "")))
+    actual_architectures = set(subprocess.check_output(["/usr/bin/lipo", "-archs", executable], text=True).split())
+    if actual_architectures != expected_architectures:
+        fail("build executable architectures do not match the gate")
+else:
+    fail("unknown evidence kind")
+PY
+}
+
 verify_supported_macos_evidence() {
-    local record="$1"
-    local version="$2"
-    require_physical_absolute_input "$record" file || return 1
-    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
-    [[ "$(table_value "$record" "macOS $version status")" == "PASS" ]] || return 1
-    local xcresult
-    xcresult="$(table_value "$record" "macOS $version xcresult")"
-    require_physical_absolute_input "$xcresult" directory
+    verify_evidence_contract "supported-macos" "$1"
 }
 
 verify_coverage_evidence() {
-    local record="$1" coverage xcresult
-    require_physical_absolute_input "$record" file || return 1
-    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
-    coverage="$(table_value "$record" "Differential coverage")"
-    coverage="${coverage%%%}"
-    [[ "$coverage" =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
-    awk -v value="$coverage" 'BEGIN { exit !(value >= 80) }' || return 1
-    xcresult="$(table_value "$record" "Retained xcresult")"
-    require_physical_absolute_input "$xcresult" directory
+    verify_evidence_contract "coverage" "$1"
 }
 
 verify_scale_evidence() {
-    local record="$1" results
-    require_physical_absolute_input "$record" file || return 1
-    [[ "$(table_value "$record" "Candidate commit")" == "$candidate_commit" ]] || return 1
-    [[ "$(table_value "$record" "Status")" == "PASS" ]] || return 1
-    [[ "$(table_value "$record" "Tiers")" == "10k, 50k, 100k" ]] || return 1
-    [[ "$(table_value "$record" "Journal mode")" == "DELETE" ]] || return 1
-    results="$(table_value "$record" "Retained results")"
-    require_physical_absolute_input "$results" directory
+    verify_evidence_contract "scale" "$1"
+}
+
+verify_full_xctest_evidence() {
+    verify_evidence_contract "full-xctest" "$1"
+}
+
+verify_build_evidence() {
+    verify_evidence_contract "$1" "$2"
 }
 
 if ! require_physical_absolute_input "$candidate_manifest" file; then
@@ -805,12 +1054,19 @@ else
 fi
 
 public_appcast_baseline="$REPO_ROOT/docs/appcast.xml"
-if ! git diff --quiet -- "$public_appcast_baseline" \
-    || ! git diff --cached --quiet -- "$public_appcast_baseline"; then
-    add_failed_gate "Public appcast drift" "docs/appcast.xml differs from HEAD." "Public appcast drift is forbidden during RC preparation."
-else
-    add_check_row "Public appcast drift" "PASS" "docs/appcast.xml is unchanged."
+public_appcast_baseline_commit="HEAD"
+if [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]]; then
+    public_appcast_baseline_commit="$candidate_commit"
 fi
+public_appcast_snapshot="$(mktemp)"
+# The immutable comparison is equivalent to: git show <candidate>:docs/appcast.xml.
+if ! git show "$public_appcast_baseline_commit:docs/appcast.xml" >"$public_appcast_snapshot" 2>/dev/null \
+    || ! cmp -s "$public_appcast_snapshot" "$public_appcast_baseline"; then
+    add_failed_gate "Public appcast drift" "docs/appcast.xml differs from the immutable candidate baseline." "Public appcast drift is forbidden during RC preparation."
+else
+    add_check_row "Public appcast drift" "PASS" "docs/appcast.xml matches the immutable candidate baseline."
+fi
+rm -f "$public_appcast_snapshot"
 
 if ! require_physical_absolute_input "$upgrade_evidence" directory; then
     add_failed_gate "V1.0.5 → V1.1.0 upgrade evidence" "Explicit attested upgrade evidence is missing." "V1.0.5 → V1.1.0 upgrade evidence is missing."
@@ -824,14 +1080,11 @@ else
     add_blocker "V1.0.5 → V1.1.0 upgrade evidence is missing, invalid, or not bound to the candidate commit."
 fi
 
-if verify_supported_macos_evidence "$supported_macos_evidence" "14"; then
+if verify_supported_macos_evidence "$supported_macos_evidence"; then
     add_check_row "Supported macOS 14 evidence" "PASS" "Direct macOS 14 PASS evidence is present."
-else
-    add_failed_gate "Supported macOS 14 evidence" "Direct macOS 14 PASS evidence is missing." "macOS 14 evidence is missing."
-fi
-if verify_supported_macos_evidence "$supported_macos_evidence" "15"; then
     add_check_row "Supported macOS 15 evidence" "PASS" "Direct macOS 15 PASS evidence is present."
 else
+    add_failed_gate "Supported macOS 14 evidence" "Direct macOS 14 PASS evidence is missing." "macOS 14 evidence is missing."
     add_failed_gate "Supported macOS 15 evidence" "Direct macOS 15 PASS evidence is missing." "macOS 15 evidence is missing."
 fi
 if verify_coverage_evidence "$coverage_evidence"; then
@@ -844,20 +1097,24 @@ if verify_scale_evidence "$scale_evidence"; then
 else
     add_failed_gate "Search V2 scale evidence" "Required 10k/50k/100k PASS/DELETE evidence is missing." "Search V2 scale evidence is missing."
 fi
+if verify_full_xctest_evidence "$full_xctest_evidence"; then
+    add_check_row "Complete XCTest evidence" "PASS" "A retained non-empty zero-failure complete XCTest result is bound to the candidate."
+else
+    add_failed_gate "Complete XCTest evidence" "Retained complete XCTest evidence is missing or invalid." "Complete XCTest evidence is missing or invalid."
+fi
+if verify_build_evidence "debug-build" "$debug_build_evidence"; then
+    add_check_row "Debug arm64 build evidence" "PASS" "The exact candidate has a verified Debug arm64 build."
+else
+    add_failed_gate "Debug arm64 build evidence" "Attested Debug arm64 build evidence is missing or invalid." "Debug arm64 build evidence is missing or invalid."
+fi
+if verify_build_evidence "universal-release-build" "$universal_release_evidence"; then
+    add_check_row "Universal Release build evidence" "PASS" "The exact candidate has a verified arm64/x86_64 Release build."
+else
+    add_failed_gate "Universal Release build evidence" "Attested Universal Release build evidence is missing or invalid." "Universal Release build evidence is missing or invalid."
+fi
 
 collect_v11_openspec_gates
 collect_product_decision_gates
-
-if [[ "$strict_final" -eq 1 && "$allow_adhoc" -eq 1 ]]; then
-    add_failed_gate \
-        "Strict-final distribution identity" \
-        "--allow-adhoc cannot be used with --strict-final." \
-        "Strict-final release readiness cannot accept an ad-hoc candidate."
-elif [[ "$strict_final" -eq 1 ]]; then
-    add_check_row "Strict-final distribution identity" "PASS" "Ad-hoc allowance is disabled."
-else
-    add_check_row "Strict-final distribution identity" "SKIP" "Internal RC mode does not claim final distribution readiness."
-fi
 
 xcode_ref_args=("$REPO_ROOT/scripts/validate-xcode-file-references.sh")
 if [[ "$skip_xcodegen" -eq 1 ]]; then
@@ -952,6 +1209,39 @@ else
         add_check_row "Embedded Sparkle framework and XPC services" "SKIP" "Formal update ZIP verification failed."
         add_check_row "Developer ID signature" "SKIP" "Formal update ZIP verification failed."
         add_check_row "Apple notarization" "SKIP" "Formal update ZIP verification failed."
+    fi
+fi
+
+if [[ "$strict_final" -eq 0 ]]; then
+    add_check_row "Strict-final distribution identity" "SKIP" "Internal RC mode does not claim final distribution readiness."
+elif [[ "$allow_adhoc" -eq 1 ]]; then
+    add_failed_gate \
+        "Strict-final distribution identity" \
+        "--allow-adhoc cannot be used with --strict-final." \
+        "Strict-final release readiness cannot accept an ad-hoc candidate."
+elif [[ "$candidate_manifest_verified" -ne 1 ]]; then
+    add_failed_gate \
+        "Strict-final distribution identity" \
+        "Verified artifact identity is unavailable." \
+        "Strict-final distribution identity must come from verified artifacts."
+else
+    candidate_signature="$(table_value "$candidate_manifest" "Signature")"
+    candidate_authority="$(table_value "$candidate_manifest" "Authority")"
+    candidate_team="$(table_value "$candidate_manifest" "Team ID")"
+    candidate_notarization="$(table_value "$candidate_manifest" "Notarization")"
+    candidate_distribution="$(table_value "$candidate_manifest" "Distribution status")"
+    if [[ "$candidate_signature" == "adhoc" || "$candidate_signature" == "unknown" \
+        || "$candidate_authority" != "Developer ID Application:"* \
+        || -z "$candidate_team" || "$candidate_team" == "not set" \
+        || "$candidate_notarization" != "accepted (Notarized Developer ID)" \
+        || "$candidate_distribution" != "Formal distribution checks passed" \
+        || "$formal_archive_verified" -ne 1 ]]; then
+        add_failed_gate \
+            "Strict-final distribution identity" \
+            "Artifact reports Signature=$candidate_signature; Authority=$candidate_authority; Team=$candidate_team; Notarization=$candidate_notarization; Distribution=$candidate_distribution; formal ZIP verified=$formal_archive_verified." \
+            "Strict-final requires artifact-proven Developer ID signing and notarization; flags or decision waivers cannot replace them."
+    else
+        add_check_row "Strict-final distribution identity" "PASS" "Verified artifacts prove Developer ID Application signing, Team identity, notarization, and formal ZIP status."
     fi
 fi
 
@@ -1251,6 +1541,7 @@ EOF
 }
 
 emit_json_summary() {
+    local destination_path="$1"
     local tmp_dir
     tmp_dir="$(mktemp -d)"
     local checks_path="$tmp_dir/checks.nul"
@@ -1290,9 +1581,8 @@ emit_json_summary() {
         printf '%s\0' "${openspec_progress_by_change[@]}" >"$openspec_progress_path"
     fi
 
-    mkdir -p "$(dirname "$json_output_path")"
     python3 - \
-        "$json_output_path" \
+        "$destination_path" \
         "$checks_path" \
         "$blockers_path" \
         "$warnings_path" \
@@ -1308,7 +1598,7 @@ emit_json_summary() {
         "$xcode_version" \
         "$first_launch_status" \
         "$license_status" \
-        "$manual_record_display" \
+        "$manual_record" \
         "$qa_session_display" \
         "$allow_adhoc" \
         "$skip_release_smoke" \
@@ -1316,6 +1606,17 @@ emit_json_summary() {
         "$strict_final" \
         "$formal_update_archive" \
         "$appcast_path" \
+        "$candidate_manifest" \
+        "$candidate_dmg" \
+        "$candidate_zip" \
+        "$candidate_appcast" \
+        "$upgrade_evidence" \
+        "$supported_macos_evidence" \
+        "$coverage_evidence" \
+        "$scale_evidence" \
+        "$full_xctest_evidence" \
+        "$debug_build_evidence" \
+        "$universal_release_evidence" \
         "$openspec_change" \
         "$openspec_progress_total" \
         "$openspec_progress_complete" \
@@ -1348,6 +1649,17 @@ import sys
     strict_final,
     formal_update_archive,
     appcast,
+    candidate_manifest,
+    candidate_dmg,
+    candidate_zip,
+    candidate_appcast,
+    upgrade_evidence,
+    supported_macos_evidence,
+    coverage_evidence,
+    scale_evidence,
+    full_xctest_evidence,
+    debug_build_evidence,
+    universal_release_evidence,
     openspec_change,
     openspec_total,
     openspec_complete,
@@ -1413,6 +1725,19 @@ payload = {
     "strictFinalMode": strict_final == "1",
     "formalUpdateArchive": formal_update_archive,
     "appcast": appcast,
+    "candidateManifest": candidate_manifest,
+    "candidateDmg": candidate_dmg,
+    "candidateZip": candidate_zip,
+    "candidateAppcast": candidate_appcast,
+    "evidence": {
+        "upgrade": upgrade_evidence,
+        "supportedMacOS": supported_macos_evidence,
+        "coverage": coverage_evidence,
+        "scale": scale_evidence,
+        "fullXCTest": full_xctest_evidence,
+        "debugBuild": debug_build_evidence,
+        "universalReleaseBuild": universal_release_evidence,
+    },
     "openSpecProgress": {
         "change": "all-v1.1-changes",
         "total": int(openspec_total),
@@ -1441,15 +1766,42 @@ PY
     rm -rf "$tmp_dir"
 }
 
+publish_output_atomically() {
+    local staged_path="$1"
+    local final_path="$2"
+    /bin/ln "$staged_path" "$final_path" || {
+        echo "Refusing to replace readiness output: $final_path" >&2
+        return 1
+    }
+    rm -f "$staged_path"
+}
+
+if [[ "$strict_final" -eq 1 && -n "$(git status --short)" ]]; then
+    add_blocker "Strict final mode requires the worktree to remain clean through report publication."
+fi
+
 if [[ -n "$output_path" ]]; then
-    mkdir -p "$(dirname "$output_path")"
-    emit_report | tee "$output_path"
+    output_parent="$(cd "$(dirname "$output_path")" && pwd -P)"
+    report_stage_path="$(mktemp "$output_parent/.release-readiness-report.XXXXXX")"
+    emit_report >"$report_stage_path"
+    cat "$report_stage_path"
 else
     emit_report
 fi
 
 if [[ -n "$json_output_path" ]]; then
-    emit_json_summary
+    json_parent="$(cd "$(dirname "$json_output_path")" && pwd -P)"
+    json_stage_path="$(mktemp "$json_parent/.release-readiness-json.XXXXXX")"
+    emit_json_summary "$json_stage_path"
+fi
+
+if [[ -n "$output_path" ]]; then
+    publish_output_atomically "$report_stage_path" "$output_path"
+    report_stage_path=""
+fi
+if [[ -n "$json_output_path" ]]; then
+    publish_output_atomically "$json_stage_path" "$json_output_path"
+    json_stage_path=""
 fi
 
 if [[ "${#blockers[@]}" -gt 0 ]]; then

@@ -2,6 +2,8 @@
 
 本清单记录不宜由开发智能体擅自决定、但暂不阻塞安全实现的问题。状态为 `待决策` 的条目由产品负责人后续统一确认。
 
+V1.1 readiness 只识别下列精确豁免状态：`PD-014 = 已豁免（search-v2-memory-semantics）`、`PD-015 = 已豁免（v1.1-feature-manual-qa）`、`PD-016 = 已豁免（application-rule-removal-semantics）`、`PD-017 = 已豁免（historical-tdd-chronology）`、`PD-018 = 已豁免（supported-macos-14-15）`。每项豁免只影响其命名范围，不代表其他人工、构建、数据、签名或发布门禁通过。PD-019 涉及清理所有权安全和真实 XCTest 附件证明，不能由通用或同表豁免替代；必须以修复和真实证据关闭。
+
 | ID | 状态 | 版本 | 问题 | 当前处理方式 | 影响 |
 | --- | --- | --- | --- | --- | --- |
 | PD-001 | 待决策 | V1.0.x | V1.0.2 是否在仅 ad-hoc 签名、未 Apple 公证的情况下视为正式发布完成？ | 视为功能基线已发布；Developer ID、公证和正式分发仍由独立 Release Task 处理。 | 不阻塞 V1.0.3 功能开发，但阻塞正式分发结论。 |

@@ -68,9 +68,12 @@ scripts/release-readiness-report.sh \
   --candidate-zip /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.zip \
   --candidate-appcast /absolute/path/to/isolated-local-appcast.xml \
   --upgrade-evidence /absolute/path/to/v1.1-upgrade-evidence \
-  --supported-macos-evidence /absolute/path/to/supported-macos-evidence.md \
-  --coverage-evidence /absolute/path/to/differential-coverage-evidence.md \
-  --scale-evidence /absolute/path/to/search-v2-scale-evidence.md \
+  --supported-macos-evidence /absolute/path/to/supported-macos-evidence.json \
+  --coverage-evidence /absolute/path/to/differential-coverage-evidence.json \
+  --scale-evidence /absolute/path/to/search-v2-scale-evidence.json \
+  --full-xctest-evidence /absolute/path/to/full-xctest-evidence.json \
+  --debug-build-evidence /absolute/path/to/debug-arm64-build-evidence.json \
+  --universal-release-evidence /absolute/path/to/universal-release-build-evidence.json \
   --manual-record /absolute/path/to/manual-qa-record.md \
   --qa-session /absolute/path/to/manual-qa-session \
   --strict-final
@@ -79,6 +82,16 @@ scripts/release-readiness-report.sh \
 `--allow-adhoc` is valid only for internal RC inspection and is incompatible
 with `--strict-final`. The candidate appcast remains isolated and is never
 copied to `docs/appcast.xml` by readiness or session tooling.
+
+The six automated evidence inputs are strict UTF-8 JSON, not editable PASS
+tables. Each uses `schemaVersion: 1`, an exact 40-character `candidateCommit`,
+`status: PASS`, the executed command and exit code, and SHA-256 bindings for
+every retained log, result bundle, report, or app. Readiness re-runs
+`xcresulttool` for test evidence, re-exports `xccov` for coverage, recomputes
+file/tree digests, validates every 10k/50k/100k scale tier, and inspects the
+Debug/Release bundle identity and executable architectures. An empty
+`.xcresult`, a handwritten percentage, a PASS label without attachments, or a
+path whose digest changed remains a blocker.
 
 For QA on another Mac, create a zip package and use the generated manifest:
 
@@ -199,6 +212,16 @@ scripts/verify-release-screenshot-assets.sh
 | Package SHA-256 | TBD |
 | Package manifest | TBD |
 | Package verification | TBD |
+| Candidate DMG | TBD |
+| Candidate ZIP | TBD |
+| Isolated candidate appcast | TBD |
+| Upgrade evidence | TBD |
+| Supported macOS evidence | TBD |
+| Differential coverage evidence | TBD |
+| Complete XCTest evidence | TBD |
+| Debug arm64 build evidence | TBD |
+| Universal Release build evidence | TBD |
+| Search V2 scale evidence | TBD |
 | Formal update ZIP | TBD |
 | Formal update SHA-256 | TBD |
 | Verified appcast | TBD |

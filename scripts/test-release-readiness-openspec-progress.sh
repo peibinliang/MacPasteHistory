@@ -34,7 +34,6 @@ done
 
 for implementation_contract in \
     'candidate-evidence.json' \
-    'xcresulttool get test-results summary' \
     'verify_exact_evidence_digest' \
     'verify_build_evidence' \
     'verify_full_xctest_evidence' \
@@ -293,8 +292,8 @@ echo "# V1.1 Release Readiness Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Explicit evidence inputs | \`8\` |"
-echo "| Required named gates | \`25\` |"
+echo "| Explicit evidence inputs | \`11\` |"
+echo "| Required named gates | \`28\` |"
 echo "| Required product decisions | \`PD-014…PD-019\` |"
 echo "| Failures | \`${#failures[@]}\` |"
 echo

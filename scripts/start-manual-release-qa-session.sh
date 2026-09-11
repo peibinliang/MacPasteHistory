@@ -99,6 +99,14 @@ if [[ -z "$OUTPUT_DIR" ]]; then
     OUTPUT_DIR="$DEFAULT_OUTPUT_ROOT/$timestamp-$git_commit"
 fi
 
+[[ "$OUTPUT_DIR" = /* ]] || OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"
+[[ ! -e "$OUTPUT_DIR" && ! -L "$OUTPUT_DIR" ]] \
+    || { echo "Session output already exists: $OUTPUT_DIR" >&2; exit 1; }
+output_parent="$(dirname "$OUTPUT_DIR")"
+mkdir -p "$output_parent"
+[[ -d "$output_parent" && ! -L "$output_parent" ]] \
+    || { echo "Session output parent must be physical: $output_parent" >&2; exit 1; }
+
 package_dir="$OUTPUT_DIR/package"
 fixture_dir="$OUTPUT_DIR/fixtures"
 verification_path="$OUTPUT_DIR/package-verification.md"
@@ -118,6 +126,10 @@ if [[ -n "$candidate_manifest$candidate_dmg$candidate_zip" ]]; then
         [[ "$candidate_file" = /* && -f "$candidate_file" && ! -L "$candidate_file" ]] \
             || { echo "Candidate input must be an absolute physical file: $candidate_file" >&2; exit 2; }
     done
+    if [[ -n "$candidate_appcast" ]]; then
+        [[ "$candidate_appcast" = /* && -f "$candidate_appcast" && ! -L "$candidate_appcast" ]] \
+            || { echo "Candidate appcast must be an absolute physical file: $candidate_appcast" >&2; exit 2; }
+    fi
     candidate_mode=1
     manifest_path="$candidate_manifest"
     zip_path="$candidate_zip"
@@ -128,18 +140,34 @@ if [[ -n "$candidate_manifest$candidate_dmg$candidate_zip" ]]; then
     scripts/verify-release-qa-manifest.sh --candidate-name "$candidate_name" --expected-commit "$candidate_commit" "$manifest_path" >"$verification_path"
     scripts/verify-release-dmg.sh --candidate-name "$candidate_name" --expected-commit "$candidate_commit" --expected-app-digest "$(awk -F'|' '$2 ~ /App SHA-256/ {gsub(/[ `]/, "", $3); print $3; exit}' "$manifest_path")" "$candidate_dmg" >>"$verification_path"
     scripts/verify-release-qa-package.sh --candidate-name "$candidate_name" "$zip_path" >>"$verification_path"
-    cat >"$OUTPUT_DIR/candidate-evidence.md" <<EOF
-# V1.1 Candidate Evidence
+    candidate_evidence_path="$OUTPUT_DIR/candidate-evidence.json"
+    /usr/bin/python3 - \
+        "$candidate_evidence_path" \
+        "$candidate_manifest" \
+        "$candidate_dmg" \
+        "$candidate_zip" \
+        "$candidate_appcast" \
+        "$candidate_name" \
+        "$candidate_commit" <<'PY'
+import json
+import os
+import sys
 
-| Field | Value |
-|---|---|
-| Candidate manifest | `$candidate_manifest` |
-| Candidate DMG | `$candidate_dmg` |
-| Candidate ZIP | `$candidate_zip` |
-| Candidate appcast | `${candidate_appcast:-not provided}` |
-| Candidate name | `$candidate_name` |
-| Git commit | `$candidate_commit` |
-EOF
+output, manifest, dmg, archive, appcast, name, commit = sys.argv[1:]
+payload = {
+    "schemaVersion": 1,
+    "candidateManifest": manifest,
+    "candidateDmg": dmg,
+    "candidateZip": archive,
+    "candidateAppcast": appcast,
+    "candidateName": name,
+    "candidateCommit": commit,
+}
+descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, ensure_ascii=False, indent=2)
+    handle.write("\n")
+PY
 else
     package_args=(--output-dir "$package_dir")
     if [[ "$should_build" -eq 0 ]]; then
@@ -202,7 +230,7 @@ Generated: $(date '+%Y-%m-%d %H:%M:%S %z')
 | SHA-256 file | \`$checksum_path\` |
 | Package manifest | \`$manifest_path\` |
 | Package verification | \`$verification_path\` |
-| Candidate evidence index | \`$([[ "$candidate_mode" -eq 1 ]] && printf '%s' "$OUTPUT_DIR/candidate-evidence.md" || printf 'not applicable')\` |
+| Candidate evidence index | \`$([[ "$candidate_mode" -eq 1 ]] && printf '%s' "$OUTPUT_DIR/candidate-evidence.json" || printf 'not applicable')\` |
 | Release baseline | \`$baseline_path\` |
 | Fixture directory | \`$fixture_dir\` |
 | Manual QA record copy | \`$manual_record_path\` |

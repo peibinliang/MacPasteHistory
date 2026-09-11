@@ -205,6 +205,10 @@ required_sections=(
     "Release App Workflow"
     "Common App Copy Matrix"
     "Privacy And Safety Checks"
+    "V1.1 Application Rules"
+    "V1.1 Tags And Smart Collections"
+    "V1.1 FTS5 Search V2"
+    "V1.0.5 → V1.1.0 Upgrade Evidence"
     "Decision"
 )
 
@@ -216,6 +220,16 @@ required_workflow_rows=(
     "Restore text"
     "Double-click paste"
     "Restore image"
+    "Pinned Slots empty state"
+    "Pin History text/image"
+    "Custom Pinned text"
+    "Occupied replacement"
+    "Pinned copy"
+    "Pinned Automatic Paste"
+    "Pinned local number keys"
+    "Pinned global shortcuts"
+    "Pinned cleanup isolation"
+    "Clear one Pinned Slot"
     "Clear all data"
     "Launch at login"
 )
@@ -244,6 +258,71 @@ required_privacy_rows=(
     "Local storage"
 )
 
+required_application_rule_rows=(
+    "Fresh install default Record"
+    "Enabled Don't Record"
+    "Enabled Record"
+    "Missing and disabled rules"
+    "Pause overrides Record"
+    "Sensitive filter overrides Record"
+    "Content-type gates after Record"
+    "Enabled legacy migration"
+    "Disabled legacy migration"
+    "Migration idempotence and later edits"
+    "Malformed new rules fail safe"
+    "Add and normalize a manual rule"
+    "Edit, enable, disable, and remove"
+    "Last external app while Settings is frontmost"
+    "Two external applications"
+    "Rapid focus change around copy"
+    "Unavailable external identity"
+    "Three localized Privacy interfaces"
+)
+
+required_tag_collection_rows=(
+    "Tag entry points"
+    "Create, reuse, attach, and detach"
+    "Tag validation and limit"
+    "Rename and confirmed delete"
+    "Tag structured search"
+    "Create and open Smart Collection"
+    "Collection validation and failure"
+    "Edit, reorder, relaunch, and delete"
+    "Organization cleanup boundaries"
+    "Organization localization and accessibility"
+)
+
+required_fts_rows=(
+    "Old-record indexed recall"
+    "Structured-filter intersections"
+    "Compatibility query classes"
+    "Rapid query replacement"
+    "OCR and derived updates"
+    "Delete and cleanup"
+    "Clear All Data"
+    "V6 to V7 upgrade"
+    "Detected missing/stale/extra state"
+    "Successful rebuild"
+    "Failed or cancelled rebuild"
+    "Unsupported FTS capability"
+    "Common-result memory and scrolling"
+)
+
+required_upgrade_rows=(
+    "V1.0.5 baseline captured"
+    "Manual update check"
+    "Automatic update prompt"
+    "Download, install, and restart"
+    "History and favorites preserved"
+    "Settings and shortcut preserved"
+    "Network unavailable"
+    "HTTP 404"
+    "Malformed appcast"
+    "Invalid EdDSA signature"
+    "Invalid code signature"
+    "User cancellation"
+)
+
 required_decision_rows=(
     "Ready for distribution?"
     "Blocking issues"
@@ -261,6 +340,16 @@ required_build_fields=(
     "Package SHA-256"
     "Package manifest"
     "Package verification"
+    "Candidate DMG"
+    "Candidate ZIP"
+    "Isolated candidate appcast"
+    "Upgrade evidence"
+    "Supported macOS evidence"
+    "Differential coverage evidence"
+    "Complete XCTest evidence"
+    "Debug arm64 build evidence"
+    "Universal Release build evidence"
+    "Search V2 scale evidence"
     "Fixture directory"
     "Notes"
 )
@@ -287,6 +376,22 @@ done
 
 for row_name in "${required_privacy_rows[@]}"; do
     require_named_row "Privacy And Safety Checks" "$row_name"
+done
+
+for row_name in "${required_application_rule_rows[@]}"; do
+    require_named_row "V1.1 Application Rules" "$row_name"
+done
+
+for row_name in "${required_tag_collection_rows[@]}"; do
+    require_named_row "V1.1 Tags And Smart Collections" "$row_name"
+done
+
+for row_name in "${required_fts_rows[@]}"; do
+    require_named_row "V1.1 FTS5 Search V2" "$row_name"
+done
+
+for row_name in "${required_upgrade_rows[@]}"; do
+    require_named_row "V1.0.5 → V1.1.0 Upgrade Evidence" "$row_name"
 done
 
 for row_name in "${required_decision_rows[@]}"; do
@@ -528,6 +633,10 @@ echo "| Required workflow rows | \`${#required_workflow_rows[@]}\` |"
 echo "| Required environment rows | \`${#required_environment_rows[@]}\` |"
 echo "| Required common app rows | \`${#required_common_app_rows[@]}\` |"
 echo "| Required privacy rows | \`${#required_privacy_rows[@]}\` |"
+echo "| Required Application Rules rows | \`${#required_application_rule_rows[@]}\` |"
+echo "| Required Tags / Collections rows | \`${#required_tag_collection_rows[@]}\` |"
+echo "| Required Search V2 rows | \`${#required_fts_rows[@]}\` |"
+echo "| Required V1.0.5 → V1.1.0 rows | \`${#required_upgrade_rows[@]}\` |"
 echo "| Required decision rows | \`${#required_decision_rows[@]}\` |"
 echo "| Placeholder lines | \`$(printf "%s\n" "$placeholder_lines" | sed '/^$/d' | wc -l | tr -d ' ')\` |"
 echo "| Package manifest verification | \`$manifest_status\` |"
