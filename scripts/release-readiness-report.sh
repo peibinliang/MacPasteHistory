@@ -937,8 +937,26 @@ elif kind == "coverage":
         fail("changed-lines report is not strict UTF-8 JSON")
     if not isinstance(changed_report, dict) or changed_report.get("schemaVersion") != 1 \
             or changed_report.get("candidateCommit") != expected_commit \
+            or not re.fullmatch(r"[0-9a-f]{40}", str(changed_report.get("baseCommit", ""))) \
+            or changed_report.get("repository") != os.path.realpath(repository) \
+            or changed_report.get("diffCommand") != f"git diff --no-ext-diff --unified=0 {changed_report.get('baseCommit')}...{expected_commit} -- '*.swift'" \
             or not isinstance(changed_report.get("files"), list) or not changed_report["files"]:
         fail("changed-lines report is not bound to the exact candidate commit")
+
+    base_commit = changed_report["baseCommit"]
+    try:
+        changed_paths = subprocess.check_output(
+            ["git", "-C", repository, "diff", "--name-only", "--no-ext-diff", f"{base_commit}...{expected_commit}", "--", "*.swift"],
+            text=True,
+        ).splitlines()
+    except subprocess.CalledProcessError:
+        fail("changed-lines base or candidate commit cannot be resolved")
+    changed_paths = {
+        path for path in changed_paths
+        if path.endswith(".swift")
+        and not any(marker in path for marker in ("/Tests/", "/TestSupport/", "/UITests/"))
+        and not path.startswith("Tests/")
+    }
 
     # The retained changed-lines report carries only the changed line set.  Its
     # numerator/denominator are deliberately ignored: recompute both from its
@@ -951,6 +969,10 @@ elif kind == "coverage":
         covered = changed_file["coveredLines"]
         if not isinstance(path, str) or not path or not isinstance(executable, list) or not isinstance(covered, list):
             fail("changed-lines file has invalid line arrays")
+        if path not in changed_paths or not path.endswith(".swift") \
+                or any(marker in path for marker in ("/Tests/", "/TestSupport/", "/UITests/")) \
+                or not os.path.isfile(os.path.join(repository, path)):
+            fail("changed-lines report contains a non-production Swift path outside the git diff")
         if any(not isinstance(line, int) or isinstance(line, bool) or line <= 0 for line in executable + covered):
             fail("changed-lines report contains invalid line numbers")
         if len(set(executable)) != len(executable) or len(set(covered)) != len(covered) \
@@ -959,6 +981,8 @@ elif kind == "coverage":
         changed_files[path] = (set(executable), set(covered))
     if len(changed_files) != len(changed_report["files"]):
         fail("changed-lines report contains duplicate file paths")
+    if set(changed_files) != changed_paths:
+        fail("changed-lines report does not cover exactly the production Swift paths from git diff")
 
     try:
         xccov_report = json.loads(actual_xccov.decode("utf-8"))

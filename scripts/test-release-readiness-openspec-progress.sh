@@ -301,6 +301,8 @@ for contract in \
     'PD-019 is a non-waivable' \
     'open\(payload\["changedLinesReport"\]' \
     'changed executable lines' \
+    'git.*diff.*candidate' \
+    'production Swift' \
     'open\(payload\["results"\]' \
     'hostname' \
     'sw_vers' \
