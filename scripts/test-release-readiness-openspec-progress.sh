@@ -221,6 +221,10 @@ by_name = {row.get("name"): row for row in checks}
 missing = sorted(expected_checks - by_name.keys())
 if missing:
     raise SystemExit(f"missing named checks (later gates may have been suppressed): {missing}")
+# A clean worktree is an independent structural gate, not a missing-fixture
+# gate.  It may legitimately pass while artifact/evidence inputs are absent.
+if by_name["Git worktree"].get("status") != "PASS":
+    raise SystemExit(f"clean worktree did not pass: {by_name['Git worktree']}")
 for name in expected_checks:
     if name == "Public appcast drift":
         if by_name[name].get("status") != "PASS":
