@@ -1243,8 +1243,13 @@ elif [[ "$candidate_zip_verified" -ne 1 ]]; then
 else
     expected_public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true)"
     candidate_enclosure_url="$(/usr/bin/xmllint --xpath 'string(/*[local-name()="rss"]/*[local-name()="channel"]/*[local-name()="item"]/*[local-name()="enclosure"]/@url)' "$candidate_appcast" 2>/dev/null || true)"
-    if [[ "$candidate_enclosure_url" != https://* ]]; then
-        add_failed_gate "Candidate local appcast" "Appcast enclosure URL is missing or not HTTPS." "Candidate local appcast is invalid."
+    candidate_zip_basename="$(basename "$candidate_zip")"
+    expected_candidate_url="https://github.com/peibinliang/MacPasteHistory/releases/download/V1.1.0/$candidate_zip_basename"
+    candidate_zip_actual_digest="$(/usr/bin/shasum -a 256 "$candidate_zip" | awk '{print $1}')"
+    if [[ "$candidate_enclosure_url" != "$expected_candidate_url" ]]; then
+        add_failed_gate "Candidate local appcast" "Appcast URL does not match the exact V1.1.0 candidate ZIP URL." "Candidate appcast URL/version/build does not identify the candidate ZIP."
+    elif [[ "$candidate_zip_actual_digest" != "$candidate_zip_digest" ]]; then
+        add_failed_gate "Candidate local appcast" "Candidate ZIP digest does not match the manifest Archive SHA-256." "Candidate appcast ZIP digest is not bound to the manifest."
     elif run_capture "Candidate local appcast" \
         "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
         --appcast "$candidate_appcast" \
@@ -1252,7 +1257,7 @@ else
         --expected-public-key "$expected_public_key" \
         --expected-version 1.1.0 \
         --expected-build 8 \
-        --expected-url "$candidate_enclosure_url"; then
+        --expected-url "$expected_candidate_url"; then
         :
     else
         add_blocker "Candidate local appcast failed isolated Sparkle verification."
