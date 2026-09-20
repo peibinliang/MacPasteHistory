@@ -307,7 +307,11 @@ for contract in \
     'hostname' \
     'sw_vers' \
     'destination' \
-    'candidate_zip_digest.*candidate_enclosure_url'; do
+    'candidate_zip_digest.*candidate_enclosure_url' \
+    'evidenceRunID' \
+    'stageDevice' \
+    'replacementFixtureSha256' \
+    'cleanup.*race'; do
     if ! grep -Eq "$contract" "$REPORT"; then
         add_failure "readiness is missing independent Round-2 contract: $contract"
     fi

@@ -643,9 +643,14 @@ verify_upgrade_evidence() {
 verify_cleanup_ownership_evidence() {
     local evidence_dir="$1"
     local attestation="$evidence_dir/cleanup-ownership-attestation.json"
+    local metadata="$evidence_dir/upgrade-evidence.plist"
+    local producer="$evidence_dir/.upgrade-evidence-produced"
     require_physical_absolute_input "$attestation" file || return 1
+    require_physical_absolute_input "$metadata" file || return 1
+    require_physical_absolute_input "$producer" file || return 1
     /usr/bin/python3 - "$attestation" "$candidate_commit" <<'PY'
 import json
+import re
 import sys
 
 path, expected_commit = sys.argv[1:]
@@ -656,7 +661,9 @@ except (OSError, UnicodeDecodeError, json.JSONDecodeError):
     raise SystemExit(1)
 required = {
     "schemaVersion", "candidateCommit", "status", "owner", "stagePath",
-    "createdInode", "removedOnlyOwnedPath", "replacementRejected"
+    "stageDevice", "createdInode", "removedOnlyOwnedPath", "replacementRejected",
+    "evidenceRunID", "producerMarkerSha256", "attachment", "attachmentTreeSha256",
+    "replacementFixtureSha256", "testIdentifier"
 }
 if set(payload) != required \
         or payload["schemaVersion"] != 1 \
@@ -664,10 +671,38 @@ if set(payload) != required \
         or payload["status"] != "PASS" \
         or not isinstance(payload["owner"], str) or not payload["owner"] \
         or not isinstance(payload["stagePath"], str) or not payload["stagePath"].startswith("/private/tmp/") \
+        or not isinstance(payload["stageDevice"], int) or isinstance(payload["stageDevice"], bool) or payload["stageDevice"] <= 0 \
         or not isinstance(payload["createdInode"], int) or isinstance(payload["createdInode"], bool) \
         or payload["createdInode"] <= 0 \
         or payload["removedOnlyOwnedPath"] is not True \
-        or payload["replacementRejected"] is not True:
+        or payload["replacementRejected"] is not True \
+        or not isinstance(payload["evidenceRunID"], str) or not payload["evidenceRunID"] \
+        or not isinstance(payload["producerMarkerSha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", payload["producerMarkerSha256"]) \
+        or not isinstance(payload["attachment"], str) or payload["attachment"] != "focused-upgrade-tests.xcresult" \
+        or not isinstance(payload["attachmentTreeSha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", payload["attachmentTreeSha256"]) \
+        or not isinstance(payload["replacementFixtureSha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", payload["replacementFixtureSha256"]) \
+        or not isinstance(payload["testIdentifier"], str) or "cleanup" not in payload["testIdentifier"].casefold() or "race" not in payload["testIdentifier"].casefold():
+    raise SystemExit(1)
+PY
+    local expected_run_id producer_digest attachment_path
+    expected_run_id="$(/usr/bin/plutil -extract evidenceRunID raw -o - -- "$metadata" 2>/dev/null || true)"
+    [[ -n "$expected_run_id" ]] || return 1
+    producer_digest="$(/usr/bin/shasum -a 256 "$producer" | awk '{print $1}')"
+    attachment_path="$evidence_dir/focused-upgrade-tests.xcresult"
+    [[ -d "$attachment_path" && ! -L "$attachment_path" ]] || return 1
+    /usr/bin/python3 - "$attestation" "$expected_run_id" "$producer_digest" "$attachment_path" "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" <<'PY'
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+attestation, expected_run, expected_producer, attachment, digest_tool = sys.argv[1:]
+payload = json.load(open(attestation, encoding="utf-8"))
+if payload["evidenceRunID"] != expected_run or payload["producerMarkerSha256"] != expected_producer:
+    raise SystemExit(1)
+actual_tree = subprocess.check_output([digest_tool, attachment], text=True).strip()
+if payload["attachmentTreeSha256"] != actual_tree:
     raise SystemExit(1)
 PY
 }
