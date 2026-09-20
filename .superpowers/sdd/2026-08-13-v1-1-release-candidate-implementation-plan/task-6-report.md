@@ -105,6 +105,34 @@ These changes are contract hardening only. No synthetic evidence was promoted;
 the real readiness report remains blocked until independently produced artifacts,
 Xcode-attested evidence, manual QA, and the pending decisions are supplied.
 
+## Independent Quality Review — Not Approved
+
+The latest independent review found seven Important findings. The readiness
+specification and negative self-test matrix remain useful, but Quality is not
+approved and Task 6 must remain blocked:
+
+- PD-020: cleanup ownership is still representable by caller-authored JSON;
+  no producer-generated cleanup-race XCTest attachment is parsed and the
+  attested inode/device and replacement fixture are not proven by the run.
+- PD-021: the scale producer does not itself generate the retained result,
+  raw output, run ID, and fixture bundle; the verifier can still consume a
+  self-authored provenance package.
+- PD-022: macOS host identity and `sw_vers` values remain self-declared and
+  are not bound to the retained xcresult or a host/CI attestation.
+- PD-023: manual candidate artifact paths are only checked for physical
+  existence, not exact manifest path, digest, commit, and version continuity.
+- PD-024: strict-final does not require every V1.1 and upgrade failure-path
+  row to be `✅ Pass` or individually product-waived.
+- PD-025: appcast signature verification currently checks shape and length,
+  not cryptographic authenticity or real Sparkle client acceptance/rejection.
+- PD-026: public appcast drift compares against the candidate commit itself,
+  which can be tautological instead of comparing to an immutable main/base
+  baseline.
+
+These findings are recorded as pending decisions PD-020 through PD-026 in
+`docs/planning/PENDING_DECISIONS.md`. No waiver is inferred; the real release
+readiness result remains `BLOCKED`.
+
 ## Public/External State
 
 - No merge, tag, push, artifact upload, GitHub Release, or public appcast
