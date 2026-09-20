@@ -35,12 +35,25 @@ baseline_record="$TEST_ROOT/baseline.md"
 missing_privacy_record="$TEST_ROOT/missing-privacy-row.md"
 baseline_output="$TEST_ROOT/baseline.out"
 missing_privacy_output="$TEST_ROOT/missing-privacy-row.out"
+invalid_enum_record="$TEST_ROOT/invalid-result-enum.md"
+invalid_enum_output="$TEST_ROOT/invalid-result-enum.out"
 
 cp "$TEMPLATE" "$baseline_record"
 grep -vF '| Application Rules privacy gate |' "$TEMPLATE" >"$missing_privacy_record"
 
 run_validator "$baseline_record" "$baseline_output"
 run_validator "$missing_privacy_record" "$missing_privacy_output"
+
+/usr/bin/python3 - "$TEMPLATE" "$invalid_enum_record" <<'PY'
+import sys
+source, target = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+text = text.replace("⬜ Not run", "not run", 1)
+open(target, "w", encoding="utf-8").write(text)
+PY
+run_validator "$invalid_enum_record" "$invalid_enum_output"
+grep -Fq "invalid result enum" "$invalid_enum_output" \
+    || add_failure "validator accepted a result enum case variant"
 
 required_v11_rows=(
     'Release App Workflow|Pinned Slots empty state'

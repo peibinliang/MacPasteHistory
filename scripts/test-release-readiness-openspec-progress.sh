@@ -321,7 +321,7 @@ text = open(source, encoding="utf-8").read()
 replacements = {
     "| Date |": "| Date | |",
     "| Tester |": "| Tester | |",
-    "| Environment |": "| Environment | |",
+    "| Current macOS | TBD |": "| Current macOS | |",
     "| Candidate DMG |": "| Candidate DMG | |",
     "| Candidate ZIP |": "| Candidate ZIP | |",
     "| Isolated candidate appcast |": "| Isolated candidate appcast | |",
@@ -337,7 +337,7 @@ set -e
 for expected in \
     'Date is missing' \
     'Tester is missing' \
-    'Environment is missing' \
+    'Environment Coverage row' \
     'Candidate DMG is missing' \
     'Candidate ZIP is missing' \
     'candidate appcast'; do

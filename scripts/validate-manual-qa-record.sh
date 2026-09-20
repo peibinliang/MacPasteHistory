@@ -66,6 +66,75 @@ require_build_field() {
     fi
 }
 
+require_nonempty_build_value() {
+    local field_name="$1"
+    local value
+    value="$(build_field_value "$field_name")"
+    if [[ -z "$value" || "$value" =~ ^(TBD|TODO|PLACEHOLDER|Filled|Not[[:space:]]run|not[[:space:]]provided)$ ]]; then
+        add_blocker "$field_name is missing or still a placeholder."
+    fi
+}
+
+validate_result_rows() {
+    local section_name="$1"
+    if ! /usr/bin/python3 - "$record_path" "$section_name" <<'PY'
+import sys
+
+path, section = sys.argv[1:]
+allowed = {"⬜ Not run", "✅ Pass", "❌ Fail", "⚠️ Blocked", "N/A"}
+lines = open(path, encoding="utf-8").read().splitlines()
+inside = False
+header = None
+for line_number, line in enumerate(lines, 1):
+    if line == f"## {section}":
+        inside = True
+        continue
+    if inside and line.startswith("## "):
+        break
+    if not inside or not line.startswith("|"):
+        continue
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    if header is None and section == "Common App Copy Matrix" and "Text Copy" in cells:
+        header = cells
+        continue
+    if header is None and "Result" in cells:
+        header = cells
+        continue
+    if header is None or not cells or set(cells) <= {"", "-"}:
+        continue
+    if cells == header or all(set(cell) <= {"-", ":", " "} for cell in cells):
+        continue
+    if section == "Common App Copy Matrix":
+        statuses = [header.index(name) for name in ("Text Copy", "Image Copy", "Restore Back")]
+        for index in statuses:
+            if len(cells) <= index or cells[index] not in allowed:
+                print(f"{section} row {line_number} has invalid Result enum")
+                raise SystemExit(1)
+        notes_index = header.index("Notes")
+        if len(cells) <= notes_index or cells[notes_index] in {"", "TBD", "TODO", "PLACEHOLDER", "Not run", "Filled"}:
+            print(f"{section} row {line_number} has missing evidence reference")
+            raise SystemExit(1)
+        continue
+    result_index = header.index("Result")
+    if section == "Environment Coverage" and (len(cells) <= 1 or cells[1] in {"", "TBD", "TODO", "PLACEHOLDER"}):
+        print(f"{section} row {line_number} has missing environment identity")
+        raise SystemExit(1)
+    if len(cells) <= result_index or cells[result_index] not in allowed:
+        print(f"{section} row {line_number} has invalid Result enum: {cells[result_index] if len(cells) > result_index else 'empty'}")
+        raise SystemExit(1)
+    evidence_index = result_index + 1
+    if len(cells) <= evidence_index or cells[evidence_index] in {"", "TBD", "TODO", "PLACEHOLDER", "Not run", "Filled"}:
+        print(f"{section} row {line_number} has missing evidence reference")
+        raise SystemExit(1)
+if header is None:
+    print(f"{section} result header is missing")
+    raise SystemExit(1)
+PY
+    then
+        add_blocker "${section_name} has an invalid result enum or missing evidence reference."
+    fi
+}
+
 build_field_value() {
     local field_name="$1"
     awk -F'|' -v field="$field_name" '
@@ -360,6 +429,25 @@ done
 
 for field_name in "${required_build_fields[@]}"; do
     require_build_field "$field_name"
+done
+
+for field_name in \
+    "Date" "Tester" "Git commit" "App path" "Signing identity" \
+    "Package SHA-256" "Package manifest" "Package verification" \
+    "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast" \
+    "Upgrade evidence" "Supported macOS evidence" \
+    "Differential coverage evidence" "Complete XCTest evidence" \
+    "Debug arm64 build evidence" "Universal Release build evidence" \
+    "Search V2 scale evidence" "Fixture directory"; do
+    require_nonempty_build_value "$field_name"
+done
+
+for result_section in \
+    "Environment Coverage" "Release App Workflow" "Common App Copy Matrix" \
+    "Privacy And Safety Checks" "V1.1 Application Rules" \
+    "V1.1 Tags And Smart Collections" "V1.1 FTS5 Search V2" \
+    "V1.0.5 → V1.1.0 Upgrade Evidence"; do
+    validate_result_rows "$result_section"
 done
 
 for scenario_name in "${required_workflow_rows[@]}"; do
