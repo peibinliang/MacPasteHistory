@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPORT="$REPO_ROOT/scripts/release-readiness-report.sh"
+TEMPLATE="$REPO_ROOT/docs/release/manual-qa-record.md"
 TEST_ROOT="$(mktemp -d /private/tmp/macpastehistory-v11-readiness.XXXXXX)"
 
 case "$TEST_ROOT" in
