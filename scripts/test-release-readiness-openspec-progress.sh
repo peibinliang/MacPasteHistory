@@ -294,6 +294,57 @@ then
     add_failure "invalid DMG checksum did not receive an independent named failure"
 fi
 
+# Round-2 contract fixtures: every readiness input is independently bound to
+# executable evidence. These assertions intentionally fail until the gate
+# implementation consumes retained source evidence rather than summaries.
+for contract in \
+    'PD-019.*add_failed_gate' \
+    'open\(payload\["changedLinesReport"\]' \
+    'changed executable lines' \
+    'json.load\(open\(payload\["results"\]' \
+    'hostname' \
+    'sw_vers' \
+    'destination' \
+    'candidate_zip_digest.*candidate_enclosure_url'; do
+    if ! grep -Eq "$contract" "$REPORT"; then
+        add_failure "readiness is missing independent Round-2 contract: $contract"
+    fi
+done
+
+# A physical manual record with empty identity/evidence fields must be
+# rejected explicitly, rather than treated only as an unfilled scenario.
+manual_blank="$TEST_ROOT/manual-blank-attestation.md"
+/usr/bin/python3 - "$TEMPLATE" "$manual_blank" <<'PY'
+import sys
+source, target = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+replacements = {
+    "| Date |": "| Date | |",
+    "| Tester |": "| Tester | |",
+    "| Environment |": "| Environment | |",
+    "| Candidate DMG |": "| Candidate DMG | |",
+    "| Candidate ZIP |": "| Candidate ZIP | |",
+    "| Isolated candidate appcast |": "| Isolated candidate appcast | |",
+}
+for old, new in replacements.items():
+    text = text.replace(old, new, 1)
+open(target, "w", encoding="utf-8").write(text)
+PY
+manual_blank_output="$TEST_ROOT/manual-blank-attestation.out"
+set +e
+"$REPO_ROOT/scripts/validate-manual-qa-record.sh" --allow-adhoc "$manual_blank" >"$manual_blank_output" 2>&1
+set -e
+for expected in \
+    'Date is missing' \
+    'Tester is missing' \
+    'Environment is missing' \
+    'Candidate DMG is missing' \
+    'Candidate ZIP is missing' \
+    'candidate appcast'; do
+    grep -Fqi "$expected" "$manual_blank_output" \
+        || add_failure "manual record did not reject missing attestation field: $expected"
+done
+
 echo "# V1.1 Release Readiness Self-Test"
 echo
 echo "| Field | Value |"
