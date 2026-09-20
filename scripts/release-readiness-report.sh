@@ -896,14 +896,29 @@ if payload.get("candidateCommit") != expected_commit or payload.get("status") !=
 if kind == "supported-macos":
     exact_keys(payload, common | {"runs"}, kind)
     runs = payload["runs"]
-    if not isinstance(runs, list) or {run.get("macOS") for run in runs if isinstance(run, dict)} != {"14", "15"}:
-        fail("supported-macOS evidence must contain exactly macOS 14 and 15")
+    if not isinstance(runs, list) or len(runs) != 2 or [run.get("macOS") for run in runs if isinstance(run, dict)] != ["14", "15"]:
+        fail("supported-macOS evidence must contain one uniquely ordered run for macOS 14 and 15")
     for run in runs:
-        exact_keys(run, {"macOS", "status", "command", "exitCode", "xcresult", "xcresultTreeSha256"}, "macOS run")
+        exact_keys(run, {"macOS", "status", "command", "exitCode", "xcresult", "xcresultTreeSha256", "hostname", "swVers", "scheme", "destination", "xcresultTarget"}, "macOS run")
+        if not isinstance(run["hostname"], str) or not run["hostname"].strip():
+            fail("supported-macOS run has no host identity")
+        if not isinstance(run["swVers"], str) or not run["swVers"].startswith(run["macOS"] + "."):
+            fail("supported-macOS run sw_vers identity does not match its macOS label")
+        if run["scheme"] != "MacPasteHistory" or run["destination"] != "platform=macOS,arch=arm64":
+            fail("supported-macOS project scheme or destination is not exact")
+        if run["xcresultTarget"] != run["xcresult"]:
+            fail("supported-macOS xcresult target does not match the retained bundle")
         if run["status"] != "PASS" or run["exitCode"] != 0:
             fail("supported-macOS command did not pass")
-        if "xcodebuild" not in run["command"] or " test" not in run["command"]:
+        command = run["command"]
+        if "xcodebuild" not in command or "-scheme MacPasteHistory" not in command or " test" not in command:
             fail("supported-macOS command does not prove XCTest")
+        if "sw_vers -productVersion" not in command or "sw_vers -buildVersion" not in command:
+            fail("supported-macOS command does not capture sw_vers identity")
+        if "-destination platform=macOS,arch=arm64" not in command and "-destination 'platform=macOS,arch=arm64'" not in command:
+            fail("supported-macOS command does not use the exact destination")
+        if "-resultBundlePath" not in command or run["xcresult"] not in command:
+            fail("supported-macOS command does not target the retained xcresult")
         verify_xcresult(run["xcresult"], run["xcresultTreeSha256"])
 elif kind == "coverage":
     exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "xccovReport", "xccovReportSha256", "changedLinesReport", "changedLinesReportSha256", "coveredExecutableLines", "executableLines", "percentage"}, kind)
