@@ -1055,10 +1055,14 @@ elif kind == "coverage":
     if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
         fail("differential coverage is inconsistent or below 80 percent")
 elif kind == "scale":
-    exact_keys(payload, common | {"command", "exitCode", "results", "resultsSha256", "tiers"}, kind)
+    exact_keys(payload, common | {"command", "exitCode", "producer", "evidenceRunID", "results", "resultsSha256", "rawOutput", "rawOutputSha256", "fixture", "fixtureSha256", "tiers"}, kind)
     if payload["exitCode"] != 0 or not payload["command"].startswith("MACPASTE_FTS_TIERS=10k,50k,100k scripts/run-fts-scale-matrix.sh"):
         fail("scale evidence command is not the fixed release matrix")
+    if payload["producer"] != "scripts/run-fts-scale-matrix.sh" or not isinstance(payload["evidenceRunID"], str) or not payload["evidenceRunID"]:
+        fail("scale evidence producer or run identity is missing")
     verify_digest(payload["results"], payload["resultsSha256"])
+    verify_digest(payload["rawOutput"], payload["rawOutputSha256"])
+    verify_digest(payload["fixture"], payload["fixtureSha256"], os.path.isdir(payload["fixture"]))
     try:
         with open(payload["results"], encoding="utf-8") as source:
             results_payload = json.load(source)
@@ -1069,6 +1073,12 @@ elif kind == "scale":
             or results_payload.get("kind") != "scale" \
             or results_payload.get("candidateCommit") != expected_commit \
             or results_payload.get("command") != payload["command"] \
+            or results_payload.get("producer") != payload["producer"] \
+            or results_payload.get("evidenceRunID") != payload["evidenceRunID"] \
+            or results_payload.get("rawOutput") != payload["rawOutput"] \
+            or results_payload.get("rawOutputSha256") != payload["rawOutputSha256"] \
+            or results_payload.get("fixture") != payload["fixture"] \
+            or results_payload.get("fixtureSha256") != payload["fixtureSha256"] \
             or not isinstance(results_payload.get("tiers"), list):
         fail("retained scale results are not bound to the exact candidate command and commit")
     if results_payload["tiers"] != payload["tiers"]:

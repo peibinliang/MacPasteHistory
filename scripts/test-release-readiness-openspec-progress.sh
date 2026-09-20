@@ -311,7 +311,10 @@ for contract in \
     'evidenceRunID' \
     'stageDevice' \
     'replacementFixtureSha256' \
-    'cleanup.*race'; do
+    'cleanup.*race' \
+    'rawOutputSha256' \
+    'fixtureSha256' \
+    'evidenceRunID'; do
     if ! grep -Eq "$contract" "$REPORT"; then
         add_failure "readiness is missing independent Round-2 contract: $contract"
     fi
