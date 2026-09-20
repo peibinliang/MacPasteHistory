@@ -93,6 +93,13 @@ applicable; embedded Python is exercised by the readiness and session tests.
   and a cleanup-race XCTest identifier.
 - `ece31f5` and `6ebe577` reject empty/placeholder manual identity, date,
   environment, result, evidence, and candidate DMG/ZIP/local-appcast paths.
+- `c79bdef` binds the isolated appcast enclosure to the exact V1.1.0 candidate
+  ZIP URL and manifest archive digest before Sparkle checks.
+
+The post-hardening self-tests completed with zero failures:
+
+- `scripts/test-release-readiness-openspec-progress.sh`
+- `scripts/test-manual-qa-record-validator.sh`
 
 These changes are contract hardening only. No synthetic evidence was promoted;
 the real readiness report remains blocked until independently produced artifacts,
