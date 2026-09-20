@@ -528,6 +528,11 @@ collect_product_decision_gates() {
             add_failed_gate "Product decision $decision_id" "Status is unresolved: 待决策." "$decision_id remains unresolved."
         elif [[ "$decision_id" != "PD-019" ]] && verify_decision_scope "$decision_id" "$expected_scope"; then
             add_check_row "Product decision $decision_id" "PASS" "Exact scoped waiver recorded: $expected_scope."
+        elif [[ "$decision_id" == "PD-019" ]]; then
+            add_failed_gate \
+                "Product decision PD-019" \
+                "PD-019 is a non-waivable security and attestation gate; status is ${status:-empty}." \
+                "PD-019 remains non-waivable until its cleanup-ownership and attested XCTest evidence defects are fixed."
         elif [[ "$status" == 已豁免* ]]; then
             add_failed_gate "Product decision $decision_id" "Waiver scope is absent, wrong, or forbidden: $status." "$decision_id does not have its exact permitted scoped waiver."
         elif [[ "$status" == "已决策" || "$status" == "已解决" ]]; then

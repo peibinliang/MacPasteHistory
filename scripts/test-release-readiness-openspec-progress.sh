@@ -298,7 +298,7 @@ fi
 # executable evidence. These assertions intentionally fail until the gate
 # implementation consumes retained source evidence rather than summaries.
 for contract in \
-    'PD-019.*add_failed_gate' \
+    'PD-019 is a non-waivable' \
     'open\(payload\["changedLinesReport"\]' \
     'changed executable lines' \
     'json.load\(open\(payload\["results"\]' \
