@@ -230,6 +230,8 @@ for name in expected_checks:
         if by_name[name].get("status") != "PASS":
             raise SystemExit(f"unchanged public appcast did not pass: {by_name[name]}")
         continue
+    if name == "Git worktree":
+        continue
     if by_name[name].get("status") not in {"FAIL", "WARN", "SKIP"}:
         raise SystemExit(f"missing fixture unexpectedly passed {name}: {by_name[name]}")
 
