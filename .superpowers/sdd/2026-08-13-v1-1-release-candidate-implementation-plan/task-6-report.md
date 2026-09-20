@@ -76,6 +76,28 @@ applicable; embedded Python is exercised by the readiness and session tests.
 - Candidate index values cross the shell boundary through JSON plus NUL-framed
   transport and are never reparsed as shell commands.
 
+## Round 2 Hardening (Current)
+
+- `fae49f9` makes PD-019 non-waivable by default; only an explicit `已解决`
+  status with independent upgrade, cleanup-ownership, and complete XCTest
+  evidence can pass.
+- `9a31225` and `bde4e34` recompute differential coverage from retained
+  changed-line arrays and raw `xccov` output, and bind the changed paths to
+  the production Swift files returned by `git diff base...candidate`.
+- `7ebc7df` and `2451410` bind Search V2 tiers to a retained results JSON,
+  producer command, run ID, raw output, fixture, and their digests.
+- `ea83f4a` requires unique macOS 14/15 runs with host/sw_vers identity,
+  exact project/scheme/destination, and the retained xcresult target.
+- `626bb4d` binds cleanup ownership to the upgrade run ID, producer marker,
+  retained attachment tree, stage device/inode, replacement fixture digest,
+  and a cleanup-race XCTest identifier.
+- `ece31f5` and `6ebe577` reject empty/placeholder manual identity, date,
+  environment, result, evidence, and candidate DMG/ZIP/local-appcast paths.
+
+These changes are contract hardening only. No synthetic evidence was promoted;
+the real readiness report remains blocked until independently produced artifacts,
+Xcode-attested evidence, manual QA, and the pending decisions are supplied.
+
 ## Public/External State
 
 - No merge, tag, push, artifact upload, GitHub Release, or public appcast
