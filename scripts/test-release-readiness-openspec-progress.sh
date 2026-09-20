@@ -301,7 +301,7 @@ for contract in \
     'PD-019 is a non-waivable' \
     'open\(payload\["changedLinesReport"\]' \
     'changed executable lines' \
-    'json.load\(open\(payload\["results"\]' \
+    'open\(payload\["results"\]' \
     'hostname' \
     'sw_vers' \
     'destination' \

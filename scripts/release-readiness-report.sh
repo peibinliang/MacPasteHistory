@@ -307,6 +307,9 @@ openspec_progress_total=0
 openspec_progress_complete=0
 openspec_progress_remaining=0
 openspec_remaining_tasks=()
+upgrade_evidence_verified=0
+cleanup_ownership_attested=0
+complete_xctest_verified=0
 
 add_check_row() {
     local check_name="$1"
@@ -528,11 +531,19 @@ collect_product_decision_gates() {
             add_failed_gate "Product decision $decision_id" "Status is unresolved: 待决策." "$decision_id remains unresolved."
         elif [[ "$decision_id" != "PD-019" ]] && verify_decision_scope "$decision_id" "$expected_scope"; then
             add_check_row "Product decision $decision_id" "PASS" "Exact scoped waiver recorded: $expected_scope."
+        elif [[ "$decision_id" == "PD-019" && "$status" == "已解决" \
+            && "$upgrade_evidence_verified" -eq 1 \
+            && "$cleanup_ownership_attested" -eq 1 \
+            && "$complete_xctest_verified" -eq 1 ]]; then
+            add_check_row \
+                "Product decision PD-019" \
+                "PASS" \
+                "已解决 is accepted only with independent upgrade, cleanup-ownership, and attested XCTest evidence."
         elif [[ "$decision_id" == "PD-019" ]]; then
             add_failed_gate \
                 "Product decision PD-019" \
-                "PD-019 is a non-waivable security and attestation gate; status is ${status:-empty}." \
-                "PD-019 remains non-waivable until its cleanup-ownership and attested XCTest evidence defects are fixed."
+                "PD-019 is a non-waivable security and attestation gate; status/evidence are incomplete (${status:-empty})." \
+                "PD-019 remains unresolved until independent upgrade, cleanup-ownership, and attested XCTest evidence are all present."
         elif [[ "$status" == 已豁免* ]]; then
             add_failed_gate "Product decision $decision_id" "Waiver scope is absent, wrong, or forbidden: $status." "$decision_id does not have its exact permitted scoped waiver."
         elif [[ "$status" == "已决策" || "$status" == "已解决" ]]; then
@@ -627,6 +638,38 @@ verify_upgrade_evidence() {
 
     echo "All required V1.0.5 → V1.1.0 upgrade scenarios contain direct pass evidence."
     echo "Status: PASS"
+}
+
+verify_cleanup_ownership_evidence() {
+    local evidence_dir="$1"
+    local attestation="$evidence_dir/cleanup-ownership-attestation.json"
+    require_physical_absolute_input "$attestation" file || return 1
+    /usr/bin/python3 - "$attestation" "$candidate_commit" <<'PY'
+import json
+import sys
+
+path, expected_commit = sys.argv[1:]
+try:
+    with open(path, encoding="utf-8") as source:
+        payload = json.load(source)
+except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    raise SystemExit(1)
+required = {
+    "schemaVersion", "candidateCommit", "status", "owner", "stagePath",
+    "createdInode", "removedOnlyOwnedPath", "replacementRejected"
+}
+if set(payload) != required \
+        or payload["schemaVersion"] != 1 \
+        or payload["candidateCommit"] != expected_commit \
+        or payload["status"] != "PASS" \
+        or not isinstance(payload["owner"], str) or not payload["owner"] \
+        or not isinstance(payload["stagePath"], str) or not payload["stagePath"].startswith("/private/tmp/") \
+        or not isinstance(payload["createdInode"], int) or isinstance(payload["createdInode"], bool) \
+        or payload["createdInode"] <= 0 \
+        or payload["removedOnlyOwnedPath"] is not True \
+        or payload["replacementRejected"] is not True:
+    raise SystemExit(1)
+PY
 }
 
 collect_openspec_progress() {
@@ -942,7 +985,21 @@ elif kind == "scale":
     if payload["exitCode"] != 0 or not payload["command"].startswith("MACPASTE_FTS_TIERS=10k,50k,100k scripts/run-fts-scale-matrix.sh"):
         fail("scale evidence command is not the fixed release matrix")
     verify_digest(payload["results"], payload["resultsSha256"])
-    tiers = payload["tiers"]
+    try:
+        with open(payload["results"], encoding="utf-8") as source:
+            results_payload = json.load(source)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        fail("retained scale results are not strict UTF-8 JSON")
+    if not isinstance(results_payload, dict) \
+            or results_payload.get("schemaVersion") != 1 \
+            or results_payload.get("kind") != "scale" \
+            or results_payload.get("candidateCommit") != expected_commit \
+            or results_payload.get("command") != payload["command"] \
+            or not isinstance(results_payload.get("tiers"), list):
+        fail("retained scale results are not bound to the exact candidate command and commit")
+    if results_payload["tiers"] != payload["tiers"]:
+        fail("scale evidence tiers do not match the retained results content")
+    tiers = results_payload["tiers"]
     if not isinstance(tiers, list) or [tier.get("rows") for tier in tiers if isinstance(tier, dict)] != [10000, 50000, 100000]:
         fail("scale evidence does not contain exact 10k/50k/100k tiers")
     for tier in tiers:
@@ -1140,9 +1197,18 @@ elif [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] \
         "$REPO_ROOT/scripts/verify-v1-1-upgrade-evidence.sh" \
         --expected-commit "$candidate_commit" \
         "$upgrade_evidence"; then
-    :
+    upgrade_evidence_verified=1
 else
     add_blocker "V1.0.5 → V1.1.0 upgrade evidence is missing, invalid, or not bound to the candidate commit."
+fi
+
+if [[ "$upgrade_evidence_verified" -eq 1 ]] \
+    && run_capture "Upgrade cleanup ownership" verify_cleanup_ownership_evidence "$upgrade_evidence"; then
+    cleanup_ownership_attested=1
+else
+    add_failed_gate "Upgrade cleanup ownership" \
+        "Independent cleanup-ownership attestation is missing or invalid." \
+        "Upgrade evidence cleanup ownership is not independently attested."
 fi
 
 if verify_supported_macos_evidence "$supported_macos_evidence"; then
@@ -1163,6 +1229,7 @@ else
     add_failed_gate "Search V2 scale evidence" "Required 10k/50k/100k PASS/DELETE evidence is missing." "Search V2 scale evidence is missing."
 fi
 if verify_full_xctest_evidence "$full_xctest_evidence"; then
+    complete_xctest_verified=1
     add_check_row "Complete XCTest evidence" "PASS" "A retained non-empty zero-failure complete XCTest result is bound to the candidate."
 else
     add_failed_gate "Complete XCTest evidence" "Retained complete XCTest evidence is missing or invalid." "Complete XCTest evidence is missing or invalid."
