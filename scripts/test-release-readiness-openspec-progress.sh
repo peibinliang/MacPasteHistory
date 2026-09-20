@@ -309,7 +309,8 @@ for contract in \
     'hostname' \
     'sw_vers' \
     'destination' \
-    'candidate_zip_digest.*candidate_enclosure_url' \
+    'candidate_zip_actual_digest' \
+    'expected_candidate_url' \
     'evidenceRunID' \
     'stageDevice' \
     'replacementFixtureSha256' \
