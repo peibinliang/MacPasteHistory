@@ -872,9 +872,69 @@ elif kind == "coverage":
     actual_xccov = subprocess.check_output(["/usr/bin/xcrun", "xccov", "view", "--report", "--json", payload["xcresult"]])
     if actual_xccov != open(payload["xccovReport"], "rb").read():
         fail("retained xccov report is not an exact export of the xcresult")
-    covered, total, percentage = payload["coveredExecutableLines"], payload["executableLines"], payload["percentage"]
-    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (covered, total)) or total <= 0 or not 0 <= covered <= total:
-        fail("coverage numerator or denominator is invalid")
+    try:
+        with open(payload["changedLinesReport"], encoding="utf-8") as source:
+            changed_report = json.load(source)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        fail("changed-lines report is not strict UTF-8 JSON")
+    if not isinstance(changed_report, dict) or changed_report.get("schemaVersion") != 1 \
+            or changed_report.get("candidateCommit") != expected_commit \
+            or not isinstance(changed_report.get("files"), list) or not changed_report["files"]:
+        fail("changed-lines report is not bound to the exact candidate commit")
+
+    # The retained changed-lines report carries only the changed line set.  Its
+    # numerator/denominator are deliberately ignored: recompute both from its
+    # line arrays and then cross-check those arrays against the raw xccov export.
+    changed_files = {}
+    for changed_file in changed_report["files"]:
+        exact_keys(changed_file, {"path", "executableLines", "coveredLines"}, "changed-lines file")
+        path = changed_file["path"]
+        executable = changed_file["executableLines"]
+        covered = changed_file["coveredLines"]
+        if not isinstance(path, str) or not path or not isinstance(executable, list) or not isinstance(covered, list):
+            fail("changed-lines file has invalid line arrays")
+        if any(not isinstance(line, int) or isinstance(line, bool) or line <= 0 for line in executable + covered):
+            fail("changed-lines report contains invalid line numbers")
+        if len(set(executable)) != len(executable) or len(set(covered)) != len(covered) \
+                or not set(covered).issubset(set(executable)):
+            fail("changed-lines report has duplicate or uncovered lines outside the executable set")
+        changed_files[path] = (set(executable), set(covered))
+    if len(changed_files) != len(changed_report["files"]):
+        fail("changed-lines report contains duplicate file paths")
+
+    try:
+        xccov_report = json.loads(actual_xccov.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        fail("xccov report is not strict UTF-8 JSON")
+    xccov_files = {}
+    def collect_xccov_files(value):
+        if isinstance(value, dict):
+            path = value.get("path")
+            executable = value.get("executableLines")
+            covered = value.get("coveredLines")
+            if isinstance(path, str) and isinstance(executable, list) and isinstance(covered, list):
+                xccov_files[path] = (set(executable), set(covered))
+            for child in value.values():
+                collect_xccov_files(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect_xccov_files(child)
+    collect_xccov_files(xccov_report)
+    total = 0
+    covered = 0
+    for path, (changed_executable, changed_covered) in changed_files.items():
+        matches = [value for xccov_path, value in xccov_files.items()
+                   if xccov_path == path or xccov_path.endswith("/" + path)]
+        if len(matches) != 1:
+            fail("changed executable file is absent or ambiguous in the retained xccov report")
+        actual_executable, actual_covered = matches[0]
+        if not changed_executable.issubset(actual_executable) or not changed_covered.issubset(actual_covered):
+            fail("changed-lines report is inconsistent with the retained xccov report")
+        total += len(changed_executable)
+        covered += len(changed_covered)
+    reported_covered, reported_total, percentage = payload["coveredExecutableLines"], payload["executableLines"], payload["percentage"]
+    if reported_covered != covered or reported_total != total or total <= 0:
+        fail("coverage numerator or denominator does not match recomputed changed executable lines")
     if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
         fail("differential coverage is inconsistent or below 80 percent")
 elif kind == "scale":
