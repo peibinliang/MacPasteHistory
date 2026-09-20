@@ -37,6 +37,8 @@ baseline_output="$TEST_ROOT/baseline.out"
 missing_privacy_output="$TEST_ROOT/missing-privacy-row.out"
 invalid_enum_record="$TEST_ROOT/invalid-result-enum.md"
 invalid_enum_output="$TEST_ROOT/invalid-result-enum.out"
+invalid_candidate_record="$TEST_ROOT/invalid-candidate-reference.md"
+invalid_candidate_output="$TEST_ROOT/invalid-candidate-reference.out"
 
 cp "$TEMPLATE" "$baseline_record"
 grep -vF '| Application Rules privacy gate |' "$TEMPLATE" >"$missing_privacy_record"
@@ -54,6 +56,22 @@ PY
 run_validator "$invalid_enum_record" "$invalid_enum_output"
 grep -Fq "invalid result enum" "$invalid_enum_output" \
     || add_failure "validator accepted a result enum case variant"
+
+/usr/bin/python3 - "$TEMPLATE" "$invalid_candidate_record" <<'PY'
+import sys
+source, target = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+for field in ("Candidate DMG", "Candidate ZIP", "Isolated candidate appcast"):
+    text = text.replace(f"| {field} | TBD |", f"| {field} | /private/tmp/does-not-exist-{field.replace(' ', '-')} |", 1)
+open(target, "w", encoding="utf-8").write(text)
+PY
+run_validator "$invalid_candidate_record" "$invalid_candidate_output"
+grep -Fq "Candidate DMG does not reference a physical file" "$invalid_candidate_output" \
+    || add_failure "validator did not bind Candidate DMG to a physical file"
+grep -Fq "Candidate ZIP does not reference a physical file" "$invalid_candidate_output" \
+    || add_failure "validator did not bind Candidate ZIP to a physical file"
+grep -Fq "Isolated candidate appcast does not reference a physical file" "$invalid_candidate_output" \
+    || add_failure "validator did not bind isolated candidate appcast to a physical file"
 
 required_v11_rows=(
     'Release App Workflow|Pinned Slots empty state'

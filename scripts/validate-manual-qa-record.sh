@@ -710,6 +710,31 @@ else
     fi
 fi
 
+validate_candidate_reference() {
+    local field_name="$1"
+    local expected_kind="$2"
+    local raw_value resolved
+    raw_value="$(build_field_value "$field_name")"
+    resolved="$(resolve_record_path "$raw_value")"
+    if [[ "$expected_kind" == "file" && ( ! -f "$resolved" || -L "$resolved" ) ]]; then
+        add_blocker "$field_name does not reference a physical file: $raw_value"
+    elif [[ "$expected_kind" == "directory" && ( ! -d "$resolved" || -L "$resolved" ) ]]; then
+        add_blocker "$field_name does not reference a physical directory: $raw_value"
+    elif [[ "$field_name" == "Isolated candidate appcast" \
+        && "$(normalized_path "$resolved")" == "$(normalized_path "$REPO_ROOT/docs/appcast.xml")" ]]; then
+        add_blocker "Isolated candidate appcast must not reference the public docs/appcast.xml."
+    fi
+}
+
+for candidate_field in \
+    "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast" \
+    "Supported macOS evidence" "Differential coverage evidence" \
+    "Complete XCTest evidence" "Debug arm64 build evidence" \
+    "Universal Release build evidence" "Search V2 scale evidence"; do
+    validate_candidate_reference "$candidate_field" file
+done
+validate_candidate_reference "Upgrade evidence" directory
+
 echo "# Manual QA Record Validation"
 echo
 echo "| Field | Value |"
