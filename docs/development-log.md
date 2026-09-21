@@ -1,5 +1,14 @@
 # Development Log
 
+## 2026-09-21
+
+### Clipboard history panel freeze and memory-growth mitigation
+
+- Investigation found no classic retain cycle, but identified synchronous SQLite history loading on the main actor and row-level appearance callbacks that could trigger repeated pagination while the panel was being presented.
+- Commit `4a19f03` limits pagination appearance callbacks to the final history row. Commit `152b3a7` moves production first-page history reads and clipboard-change refreshes to a detached read-only SQLite connection, cancels superseded loads, and applies only the latest generation's result on the main actor.
+- Added regression coverage for the pagination trigger and asynchronous history loading. Static Swift parsing and Xcode file-reference validation pass; full XCTest execution remains environment-blocked by unavailable Sparkle package resolution/cache permissions.
+- Remaining performance follow-up: profile long-text/OCR-heavy datasets with Instruments and verify bounded resident memory during repeated open/close and sustained scrolling.
+
 ## 2026-08-12
 
 ### AI token usage summary refresh fix
