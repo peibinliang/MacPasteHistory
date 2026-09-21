@@ -87,6 +87,25 @@ final class ClipboardHistoryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.items.map(\.textContent), ["third", "second", "first"])
     }
 
+    func testLoadHistoryAsync_loadsHistoryWithoutUsingTheMainDatabaseConnection() async throws {
+        _ = try repository.saveText("first", sourceApp: nil, sourceBundleID: nil)
+        _ = try repository.saveText("second", sourceApp: nil, sourceBundleID: nil)
+
+        viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: ClipboardWriter(pasteboard: pasteboard, restorationState: ClipboardRestorationState()),
+            pageSize: 2,
+            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(databaseURL: databaseURL)
+        )
+        viewModel.loadHistoryAsync()
+        for _ in 0..<200 {
+            if viewModel.items.count == 2 { break }
+            await Task.yield()
+        }
+
+        XCTAssertEqual(viewModel.items.map(\.textContent), ["second", "first"])
+    }
+
     func testLoadMore_withSearchCoordinatorBeforeAnySearchStillUsesRepositoryPagination() throws {
         _ = try repository.saveText("first", sourceApp: nil, sourceBundleID: nil)
         _ = try repository.saveText("second", sourceApp: nil, sourceBundleID: nil)

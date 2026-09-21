@@ -133,7 +133,7 @@ struct MainPanelView: View {
     }
 
     private func preparePanel() {
-        viewModel.loadHistory()
+        viewModel.loadHistoryAsync()
         viewModel.loadSmartCollections()
         Task { await pinnedViewModel.load() }
         selectedKeyboardItem = viewModel.items.first?.id

@@ -31,7 +31,10 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     private let listCoordinator: any HistoryListCoordinating
     private let searchLifecycle: any SearchTaskLifecycleManaging
     private let selectionState: any HistorySelectionManaging
+    private let historySnapshotLoader: (any HistoryListSnapshotLoading)?
     private var historyDidChangeCancellable: AnyCancellable?
+    private var historyLoadTask: Task<Void, Never>?
+    private var historyLoadGeneration = 0
     private var currentTagRevision: UInt64 = 0
     @Published private(set) var activeSmartCollection: SmartCollection?
 
@@ -45,7 +48,8 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         smartCollectionRepository: SmartCollectionRepository? = nil,
         listCoordinator: (any HistoryListCoordinating)? = nil,
         searchLifecycle: (any SearchTaskLifecycleManaging)? = nil,
-        selectionState: (any HistorySelectionManaging)? = nil
+        selectionState: (any HistorySelectionManaging)? = nil,
+        historySnapshotLoader: (any HistoryListSnapshotLoading)? = nil
     ) {
         self.repository = repository
         self.writer = writer
@@ -57,30 +61,71 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         self.listCoordinator = listCoordinator ?? HistoryListCoordinator(provider: repository, pageSize: pageSize)
         self.searchLifecycle = searchLifecycle ?? SearchTaskLifecycle()
         self.selectionState = selectionState ?? HistorySelectionState()
+        self.historySnapshotLoader = historySnapshotLoader
         historyDidChangeCancellable = NotificationCenter.default.publisher(for: .clipboardHistoryDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.loadHistory()
+                self?.loadHistoryAsync()
             }
     }
 
+    deinit {
+        historyLoadTask?.cancel()
+    }
+
     func loadHistory() {
+        historyLoadTask?.cancel()
+        historyLoadTask = nil
+        historyLoadGeneration += 1
+        applyHistoryLoadingState()
+        do {
+            applyHistorySnapshot(try listCoordinator.load(query: currentQuery(offset: 0)))
+        } catch {
+            errorMessage = L10n.string("Failed to load clipboard history.")
+        }
+    }
+
+    func loadHistoryAsync() {
+        guard let historySnapshotLoader else {
+            loadHistory()
+            return
+        }
+        historyLoadTask?.cancel()
+        historyLoadGeneration += 1
+        let generation = historyLoadGeneration
+        let query = currentQuery(offset: 0)
+        applyHistoryLoadingState()
+        historyLoadTask = Task { [weak self] in
+            do {
+                let snapshot = try await historySnapshotLoader.load(query: query)
+                guard Task.isCancelled == false else { return }
+                guard let self, self.historyLoadGeneration == generation else { return }
+                self.applyHistorySnapshot(snapshot)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.historyLoadGeneration == generation else { return }
+                self.errorMessage = L10n.string("Failed to load clipboard history.")
+            }
+        }
+    }
+
+    private func applyHistoryLoadingState() {
         searchLifecycle.invalidate()
         activeSmartCollection = nil
         smartCollectionErrorMessage = nil
         isSearchLoading = false
-        do {
-            let snapshot = try listCoordinator.load(query: currentQuery(offset: 0))
-            items = snapshot.items
-            currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
-            sourceOptions = snapshot.sourceOptions
-            if let selectedSourceOption, sourceOptions.contains(selectedSourceOption) == false {
-                self.selectedSourceOption = nil
-            }
-            errorMessage = nil
-        } catch {
-            errorMessage = L10n.string("Failed to load clipboard history.")
+    }
+
+    private func applyHistorySnapshot(_ snapshot: HistoryListSnapshot) {
+        listCoordinator.adoptLoadedSnapshot(itemCount: snapshot.items.count)
+        items = snapshot.items
+        currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
+        sourceOptions = snapshot.sourceOptions
+        if let selectedSourceOption, sourceOptions.contains(selectedSourceOption) == false {
+            self.selectedSourceOption = nil
         }
+        errorMessage = nil
     }
 
     func loadSmartCollections() {

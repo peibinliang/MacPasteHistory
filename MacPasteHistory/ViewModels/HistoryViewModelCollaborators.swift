@@ -7,9 +7,28 @@ protocol HistoryListFetching: AnyObject {
 
 extension ClipboardHistoryRepository: HistoryListFetching {}
 
-struct HistoryListSnapshot {
+struct HistoryListSnapshot: Sendable {
     let items: [ClipboardHistoryItem]
     let sourceOptions: [HistorySourceOption]
+}
+
+protocol HistoryListSnapshotLoading: Sendable {
+    func load(query: HistoryQuery) async throws -> HistoryListSnapshot
+}
+
+struct DatabaseHistoryListSnapshotLoader: HistoryListSnapshotLoading {
+    let databaseURL: URL
+
+    func load(query: HistoryQuery) async throws -> HistoryListSnapshot {
+        try await Task.detached(priority: .userInitiated) {
+            let database = try DatabaseConnection(databaseURL: databaseURL, mode: .readOnly)
+            let repository = ClipboardHistoryRepository(database: database)
+            return HistoryListSnapshot(
+                items: try repository.fetchHistory(query: query),
+                sourceOptions: try repository.fetchSourceOptions()
+            )
+        }.value
+    }
 }
 
 @MainActor
@@ -19,6 +38,7 @@ protocol HistoryListCoordinating: AnyObject {
     var canLoadMore: Bool { get }
 
     func load(query: HistoryQuery) throws -> HistoryListSnapshot
+    func adoptLoadedSnapshot(itemCount: Int)
     func loadMore(query: HistoryQuery) throws -> [ClipboardHistoryItem]
     func showRankedResults(_ results: [ClipboardHistoryItem]) -> [ClipboardHistoryItem]
     func revealMoreRankedResults(currentItemID: Int64?, displayedLastItemID: Int64?) -> [ClipboardHistoryItem]?
@@ -49,6 +69,14 @@ final class HistoryListCoordinator: HistoryListCoordinating {
         currentOffset = items.count
         canLoadMore = items.count == pageSize
         return HistoryListSnapshot(items: items, sourceOptions: sourceOptions)
+    }
+
+    func adoptLoadedSnapshot(itemCount: Int) {
+        isShowingRankedResults = false
+        rankedCandidates = []
+        visibleCandidateCount = 0
+        currentOffset = itemCount
+        canLoadMore = itemCount == pageSize
     }
 
     func loadMore(query: HistoryQuery) throws -> [ClipboardHistoryItem] {

@@ -7,6 +7,10 @@ final class ClipboardHistoryRepository {
     private let hashService: TextHashService
     private let dateFormatter: SQLiteDateCodec
 
+    var databaseURL: URL {
+        database.databaseURL
+    }
+
     var currentTagRevision: UInt64 {
         TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
     }

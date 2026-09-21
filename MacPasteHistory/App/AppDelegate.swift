@@ -380,7 +380,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tagRepository: historyTagRepository,
             imageStorageService: imageStorageService,
             searchCoordinator: searchCoordinator,
-            smartCollectionRepository: smartCollectionRepository
+            smartCollectionRepository: smartCollectionRepository,
+            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(databaseURL: clipboardHistoryRepository.databaseURL)
         )
         let controller = mainWindowController ?? createHistoryPanelController(
             viewModel: viewModel,
