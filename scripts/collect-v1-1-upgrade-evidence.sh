@@ -228,6 +228,7 @@ if [[ "$test_mode" == "1" ]]; then : >"$stage/.upgrade-evidence-test-fixture"; f
 verify_candidate_source
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
     "$stage" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" "$stage/.upgrade-evidence-produced"
+/bin/cp "$stage/.upgrade-evidence-produced" "$work/published-marker.expected"
 verify_candidate_source
 [[ ! -e "$output_dir" ]] || { echo "Evidence output appeared during collection." >&2; exit 1; }
 if [[ -n "${MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK:-}" ]]; then
@@ -258,7 +259,10 @@ fi
 }
 /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" --verify \
     "$output_dir" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" \
-    "$output_dir/.upgrade-evidence-produced"
+    "$work/published-marker.expected"
+/usr/bin/cmp -s "$work/published-marker.expected" "$output_dir/.upgrade-evidence-produced" || {
+    echo "Published evidence marker changed after staging." >&2; exit 1;
+}
 verify_candidate_source
 published_owned=0
 echo "PASS: collected machine-bound V1.1 upgrade evidence"
