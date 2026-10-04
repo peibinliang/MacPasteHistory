@@ -4,6 +4,7 @@
 import hashlib
 import importlib.util
 import pathlib
+import re
 import tempfile
 import unittest
 
@@ -68,6 +69,43 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
         self.run["swVersOutput"] = str(linked)
         with self.assertRaises(MODULE.HostEvidenceError):
             MODULE.verify_host_identity(self.run, self.summary)
+
+    def test_readiness_heredoc_imports_host_verifier_loader(self):
+        readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
+        evidence_block = readiness.split("verify_evidence_contract() {", 1)[1].split("\nPY", 1)[0]
+        self.assertRegex(evidence_block, re.compile(r"^import importlib\.util$", re.MULTILINE))
+
+    def test_complete_suite_accepts_known_full_run(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+        })
+        MODULE.verify_complete_suite(self.summary, "xcodebuild -scheme MacPasteHistory test")
+
+    def test_complete_suite_rejects_narrowed_command(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+        })
+        for flag in ("-only-testing:MacPasteHistoryTests/OneTest", "-skip-testing:MacPasteHistoryTests/OtherTest"):
+            with self.subTest(flag=flag), self.assertRaises(MODULE.HostEvidenceError):
+                MODULE.verify_complete_suite(self.summary, f"xcodebuild -scheme MacPasteHistory {flag} test")
+
+    def test_complete_suite_rejects_one_test_result(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 1, "passedTests": 1,
+            "failedTests": 0, "skippedTests": 0, "expectedFailures": 0,
+        })
+        with self.assertRaises(MODULE.HostEvidenceError):
+            MODULE.verify_complete_suite(self.summary, "xcodebuild -scheme MacPasteHistory test")
+
+    def test_complete_suite_rejects_unexpected_skips(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 738,
+            "failedTests": 0, "skippedTests": 2, "expectedFailures": 0,
+        })
+        with self.assertRaises(MODULE.HostEvidenceError):
+            MODULE.verify_complete_suite(self.summary, "xcodebuild -scheme MacPasteHistory test")
 
 
 if __name__ == "__main__":
