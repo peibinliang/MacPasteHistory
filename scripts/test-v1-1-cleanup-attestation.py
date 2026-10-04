@@ -98,6 +98,12 @@ class CleanupAttestationTests(unittest.TestCase):
         self.write_attachment()
         self.assertNotEqual(self.produce().returncode, 0)
 
+    def test_app_container_temporary_path_is_accepted(self):
+        self.fields["stagePath"] = "/Users/tester/Library/Containers/com.peibin.MacPasteHistory/Data/tmp/macpaste-cleanup-race/.macpastehistory-v11-evidence.stage"
+        self.write_attachment()
+        self.assertEqual(self.produce().returncode, 0)
+        self.assertEqual(self.verify().returncode, 0)
+
     def test_xcresult_symlink_is_rejected(self):
         alias = self.root / "alias.xcresult"
         alias.symlink_to(self.xcresult, target_is_directory=True)

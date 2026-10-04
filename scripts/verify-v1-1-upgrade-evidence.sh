@@ -59,8 +59,9 @@ health="$evidence_dir/database-health.plist"
 rollback="$evidence_dir/rollback-retry-summary.plist"
 reopen="$evidence_dir/reopen-summary.plist"
 producer_marker="$evidence_dir/.upgrade-evidence-produced"
+cleanup_attestation="$evidence_dir/cleanup-ownership-attestation.json"
 
-for required in "$metadata" "$baseline_file" "$supported" "$unavailable" "$health" "$rollback" "$reopen" "$producer_marker"; do
+for required in "$metadata" "$baseline_file" "$supported" "$unavailable" "$health" "$rollback" "$reopen" "$producer_marker" "$cleanup_attestation"; do
     [[ -f "$required" && ! -L "$required" ]] || {
         echo "Missing physical upgrade evidence file: $required" >&2
         exit 1
@@ -152,6 +153,13 @@ fi
 
 run_id="$(plist_raw "$supported" evidenceRunID || true)"
 [[ -n "$run_id" ]] || { echo "Evidence run ID is missing." >&2; exit 1; }
+if [[ "$test_mode" == "1" ]]; then
+    cleanup_attachment="$xcresult/cleanup-race.plist"
+else
+    cleanup_attachment="$work/machine/cleanup-race.plist"
+fi
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-cleanup-attestation.py" verify \
+    "$cleanup_attachment" "$xcresult" "$cleanup_attestation" "$expected_commit" "$run_id"
 for summary in "$supported" "$unavailable" "$rollback" "$reopen"; do
     require_value "$summary" candidateCommit "$expected_commit" "Attachment candidate commit mismatch"
     require_value "$summary" evidenceRunID "$run_id" "Attachment run ID mismatch"

@@ -13,7 +13,7 @@ commit, run_id = sys.argv[offset + 1], sys.argv[offset + 2]
 source_tree = sys.argv[offset + 3]
 output = pathlib.Path(sys.argv[offset + 4])
 expected = {
-    "baseline.sha256", "database-health.plist", "focused-upgrade-tests.xcresult",
+    "baseline.sha256", "cleanup-ownership-attestation.json", "database-health.plist", "focused-upgrade-tests.xcresult",
     "reopen-summary.plist", "rollback-retry-summary.plist",
     "supported-capability-summary.plist", "unavailable-capability-summary.plist",
     "upgrade-evidence.plist",

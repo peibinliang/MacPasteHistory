@@ -123,7 +123,8 @@ else
         -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7 \
         -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7 \
         -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline \
-        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch test || {
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch \
+        -only-testing:MacPasteHistoryTests/V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage test || {
             if [[ -d "$xcresult" && ! -L "$xcresult" ]]; then
                 result_owned=1
                 result_identity="$(/usr/bin/stat -f '%d:%i' "$xcresult")"
@@ -196,6 +197,16 @@ if /usr/bin/grep -REin 'TBD|TODO|PLACEHOLDER|clipboard[_ -]?payload|clipboard[_ 
 fi
 
 /usr/bin/ditto "$xcresult" "$stage/focused-upgrade-tests.xcresult"
+cleanup_attachment="$test_evidence_dir/cleanup-race.plist"
+[[ -f "$cleanup_attachment" && ! -L "$cleanup_attachment" ]] || {
+    echo "Missing cleanup ownership XCTest attachment." >&2; exit 1;
+}
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-cleanup-attestation.py" produce \
+    "$cleanup_attachment" "$stage/focused-upgrade-tests.xcresult" \
+    "$stage/cleanup-ownership-attestation.json"
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-cleanup-attestation.py" verify \
+    "$cleanup_attachment" "$stage/focused-upgrade-tests.xcresult" \
+    "$stage/cleanup-ownership-attestation.json" "$candidate_commit" "$run_id"
 printf '%s  v1.0.5-v4-baseline\n' "$baseline" >"$stage/baseline.sha256"
 /usr/bin/plutil -create xml1 "$stage/upgrade-evidence.plist"
 meta="$stage/upgrade-evidence.plist"
