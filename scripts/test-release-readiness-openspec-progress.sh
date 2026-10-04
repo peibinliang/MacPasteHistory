@@ -377,8 +377,8 @@ echo
 echo "| Field | Value |"
 echo "|---|---|"
 echo "| Explicit evidence inputs | \`11\` |"
-echo "| Required named gates | \`28\` |"
-echo "| Required product decisions | \`PD-014…PD-019\` |"
+echo "| Required named gates | \`29\` |"
+echo "| Required product decisions | \`PD-014…PD-020\` |"
 echo "| Failures | \`${#failures[@]}\` |"
 echo
 

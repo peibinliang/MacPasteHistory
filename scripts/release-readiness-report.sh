@@ -510,7 +510,7 @@ verify_decision_scope() {
         PD-016) expected_scope="application-rule-removal-semantics" ;;
         PD-017) expected_scope="historical-tdd-chronology" ;;
         PD-018) expected_scope="supported-macos-14-15" ;;
-        PD-019) return 1 ;; # Cleanup ownership and attested XCTest evidence are security/evidence gates, not waivable here.
+        PD-019|PD-020) return 1 ;; # Cleanup ownership and attested XCTest evidence are security/evidence gates, not waivable here.
         *) return 1 ;;
     esac
     [[ "$requested_scope" == "$expected_scope" ]] || return 1
@@ -520,7 +520,7 @@ verify_decision_scope() {
 
 collect_product_decision_gates() {
     local decision_id status expected_scope
-    for decision_id in PD-014 PD-015 PD-016 PD-017 PD-018 PD-019; do
+    for decision_id in PD-014 PD-015 PD-016 PD-017 PD-018 PD-019 PD-020; do
         status="$(decision_status "$decision_id")"
         case "$decision_id" in
             PD-014) expected_scope="search-v2-memory-semantics" ;;
@@ -529,12 +529,13 @@ collect_product_decision_gates() {
             PD-017) expected_scope="historical-tdd-chronology" ;;
             PD-018) expected_scope="supported-macos-14-15" ;;
             PD-019) expected_scope="non-waivable-security-and-attestation" ;;
+            PD-020) expected_scope="non-waivable-cleanup-ownership" ;;
         esac
         if [[ -z "$status" ]]; then
             add_failed_gate "Product decision $decision_id" "Decision row is missing." "$decision_id is missing from the pending-decision register."
         elif [[ "$status" == "待决策" ]]; then
             add_failed_gate "Product decision $decision_id" "Status is unresolved: 待决策." "$decision_id remains unresolved."
-        elif [[ "$decision_id" != "PD-019" ]] && verify_decision_scope "$decision_id" "$expected_scope"; then
+        elif [[ "$decision_id" != "PD-019" && "$decision_id" != "PD-020" ]] && verify_decision_scope "$decision_id" "$expected_scope"; then
             add_check_row "Product decision $decision_id" "PASS" "Exact scoped waiver recorded: $expected_scope."
         elif [[ "$decision_id" == "PD-019" && "$status" == "已解决" \
             && "$upgrade_evidence_verified" -eq 1 \
@@ -549,6 +550,15 @@ collect_product_decision_gates() {
                 "Product decision PD-019" \
                 "PD-019 is a non-waivable security and attestation gate; status/evidence are incomplete (${status:-empty})." \
                 "PD-019 remains unresolved until independent upgrade, cleanup-ownership, and attested XCTest evidence are all present."
+        elif [[ "$decision_id" == "PD-020" && "$status" == "已解决" \
+            && "$upgrade_evidence_verified" -eq 1 \
+            && "$cleanup_ownership_attested" -eq 1 ]]; then
+            add_check_row "Product decision PD-020" "PASS" \
+                "已解决 is accepted only with independently re-exported cleanup ownership evidence."
+        elif [[ "$decision_id" == "PD-020" ]]; then
+            add_failed_gate "Product decision PD-020" \
+                "PD-020 is a non-waivable cleanup ownership gate; status/evidence are incomplete (${status:-empty})." \
+                "PD-020 remains unresolved until cleanup ownership review and candidate-bound evidence are complete."
         elif [[ "$status" == 已豁免* ]]; then
             add_failed_gate "Product decision $decision_id" "Waiver scope is absent, wrong, or forbidden: $status." "$decision_id does not have its exact permitted scoped waiver."
         elif [[ "$status" == "已决策" || "$status" == "已解决" ]]; then
