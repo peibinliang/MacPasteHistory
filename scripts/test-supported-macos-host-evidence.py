@@ -121,7 +121,51 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
             test_count=740,
             failure_count=0,
             skipped_count=1,
+            skipped_test_ids={
+                "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()"
+            },
         )
+
+    def test_release_full_suite_accepts_two_documented_conditional_skips(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 741, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 2, "expectedFailures": 0,
+        })
+        command = (
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 test"
+        )
+        MODULE.verify_release_full_suite(
+            self.summary, command, 741, 0, 2,
+            skipped_test_ids={
+                "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()",
+                "SupportedMacOSEvidenceTests/testSupportedMacOSEvidence_isBoundToHostAndCandidate()",
+            },
+        )
+
+    def test_release_full_suite_rejects_unrecognized_or_unproven_skips(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 741, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 2, "expectedFailures": 0,
+        })
+        command = (
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 test"
+        )
+        for skipped_ids in (None, set(), {"OtherTests/testSkipped()"}):
+            with self.subTest(skipped_ids=skipped_ids), self.assertRaises(MODULE.HostEvidenceError):
+                MODULE.verify_release_full_suite(
+                    self.summary, command, 741, 0, 2, skipped_test_ids=skipped_ids,
+                )
+
+    def test_skipped_test_ids_reads_only_skipped_leaf_cases(self):
+        tree = {"testNodes": [{"children": [
+            {"name": "Suite", "nodeType": "Test Suite", "result": "Skipped", "children": [
+                {"nodeType": "Test Case", "result": "Skipped", "nodeIdentifier": "Suite/testA()"}
+            ]},
+            {"nodeType": "Test Case", "result": "Passed", "nodeIdentifier": "Suite/testB()"},
+        ]}]}
+        self.assertEqual(MODULE.skipped_test_ids_from_tree(tree), {"Suite/testA()"})
 
     def test_release_full_suite_rejects_narrowed_or_tiny_run(self):
         self.summary.update({
@@ -161,7 +205,12 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
             "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
             "-destination platform=macOS,arch=arm64 test"
         )
-        MODULE.verify_release_full_suite(self.summary, command, 740, 0, 1)
+        MODULE.verify_release_full_suite(
+            self.summary, command, 740, 0, 1,
+            skipped_test_ids={
+                "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()"
+            },
+        )
 
     def test_release_full_suite_rejects_wrong_destination_and_declared_counts(self):
         self.summary.update({
@@ -185,6 +234,7 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
         evidence_block = readiness.split("verify_evidence_contract() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("import importlib.util", evidence_block)
         self.assertIn("verify_release_full_suite(", evidence_block)
+        self.assertIn('"test-results", "tests"', evidence_block)
 
 
 if __name__ == "__main__":
