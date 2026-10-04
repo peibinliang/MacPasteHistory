@@ -91,7 +91,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath $PWD/build/supported-macos-evidence/tests.xcresult MACPASTE_EVIDENCE_SOURCE_COMMIT=$GITHUB_SHA test" > build/supported-macos-evidence/command.txt
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath $PWD/build/supported-macos-evidence/tests.xcresult MACPASTE_EVIDENCE_SOURCE_COMMIT=$GITHUB_SHA MACPASTE_EVIDENCE_RUN_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }} test" > build/supported-macos-evidence/command.txt
           bash build/supported-macos-evidence/command.txt \
             2>&1 | tee build/supported-macos-evidence/tests.log
 
@@ -100,18 +100,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath $PWD/build/supported-macos-evidence/debug.xcresult build" > build/supported-macos-evidence/debug-command.txt
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath $PWD/build/supported-macos-evidence/debug.xcresult MACPASTE_EVIDENCE_SOURCE_COMMIT=$GITHUB_SHA MACPASTE_EVIDENCE_RUN_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }} build" > build/supported-macos-evidence/debug-command.txt
           bash build/supported-macos-evidence/debug-command.txt \
             2>&1 | tee build/supported-macos-evidence/debug.log
+          mkdir -p build/supported-macos-evidence/debug-product
+          ditto 'build/DerivedData-Debug/Build/Products/Debug/粘易.app' \
+            build/supported-macos-evidence/debug-product/MacPasteHistory.app
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/supported-macos-evidence/debug-product/MacPasteHistory.app \
+            "$PWD/build/supported-macos-evidence/debug-app.zip"
 
       - name: Build Release
         if: ${{ always() }}
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath $PWD/build/supported-macos-evidence/release.xcresult build" > build/supported-macos-evidence/release-command.txt
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath $PWD/build/supported-macos-evidence/release.xcresult MACPASTE_EVIDENCE_SOURCE_COMMIT=$GITHUB_SHA MACPASTE_EVIDENCE_RUN_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }} build" > build/supported-macos-evidence/release-command.txt
           bash build/supported-macos-evidence/release-command.txt \
             2>&1 | tee build/supported-macos-evidence/release.log
+          mkdir -p build/supported-macos-evidence/release-product
+          ditto 'build/DerivedData-Release/Build/Products/Release/粘易.app' \
+            build/supported-macos-evidence/release-product/MacPasteHistory.app
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/supported-macos-evidence/release-product/MacPasteHistory.app \
+            "$PWD/build/supported-macos-evidence/release-app.zip"
 
       - name: Produce supported-macOS run evidence
         if: ${{ always() }}
@@ -137,6 +149,8 @@ jobs:
             build/supported-macos-evidence/command.txt
             build/supported-macos-evidence/debug-command.txt
             build/supported-macos-evidence/release-command.txt
+            build/supported-macos-evidence/debug-app.zip
+            build/supported-macos-evidence/release-app.zip
             build/supported-macos-evidence/run-evidence.json
             build/supported-macos-evidence/host-attachment.json
             build/supported-macos-evidence/*.log

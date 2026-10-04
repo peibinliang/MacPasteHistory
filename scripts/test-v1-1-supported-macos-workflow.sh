@@ -66,11 +66,15 @@ require_pattern "workflow must retain raw sw_vers SHA-256" \
 require_pattern "workflow must bind candidate commit inside XCTest" \
     'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_CANDIDATE_COMMIT'
 require_pattern "workflow must bind the checked-out source to the test-host binary" \
-    'MACPASTE_EVIDENCE_SOURCE_COMMIT=\$GITHUB_SHA test"'
+    'MACPASTE_EVIDENCE_SOURCE_COMMIT=\$GITHUB_SHA'
+require_pattern "workflow must bind the run ID to every built product" \
+    'MACPASTE_EVIDENCE_RUN_ID=\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}-'
 grep -Fq 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' "$WORKFLOW" \
     || fail "workflow must compare checked-out HEAD with the candidate commit"
 grep -Fq 'MPCandidateSourceCommit' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" \
     || fail "test host Info.plist must embed the measured source commit"
+grep -Fq 'MPEvidenceRunID' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" \
+    || fail "test host Info.plist must embed the evidence run ID"
 grep -Fq 'sourceCommit, candidateCommit' "$REPO_ROOT/MacPasteHistoryTests/SupportedMacOSEvidenceTests.swift" \
     || fail "XCTest attachment must check the embedded source commit"
 require_pattern "workflow must bind unique run ID inside XCTest" \
@@ -98,6 +102,10 @@ require_pattern "workflow must execute its retained Debug build command" \
     'bash[[:space:]]+build/supported-macos-evidence/debug-command\.txt'
 require_pattern "workflow must execute its retained Release build command" \
     'bash[[:space:]]+build/supported-macos-evidence/release-command\.txt'
+require_pattern "workflow must retain a Debug app ZIP" \
+    'ditto[[:space:]]+-c[[:space:]]+-k[[:space:]]+--sequesterRsrc[[:space:]]+--keepParent'
+require_pattern "workflow must retain a Release app ZIP" \
+    'supported-macos-evidence/release-app\.zip'
 
 for change in \
     add-v1-1-pinned-slots \
@@ -151,6 +159,10 @@ require_pattern "uploaded evidence must include Debug command" \
     'build/supported-macos-evidence/debug-command\.txt'
 require_pattern "uploaded evidence must include Release command" \
     'build/supported-macos-evidence/release-command\.txt'
+require_pattern "uploaded evidence must include Debug app ZIP" \
+    'build/supported-macos-evidence/debug-app\.zip'
+require_pattern "uploaded evidence must include Release app ZIP" \
+    'build/supported-macos-evidence/release-app\.zip'
 
 reject_pattern "workflow must not access repository secrets" '\$\{\{[[:space:]]*secrets\.'
 reject_pattern "workflow must not sign or notarize artifacts" \

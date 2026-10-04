@@ -7,12 +7,14 @@ import importlib.util
 import json
 import os
 import pathlib
+import plistlib
 import re
 import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 TEST_IDENTIFIER = (
@@ -20,7 +22,7 @@ TEST_IDENTIFIER = (
     "testSupportedMacOSEvidence_isBoundToHostAndCandidate()"
 )
 ATTACHMENT_KEYS = {
-    "schemaVersion", "candidateCommit", "evidenceRunID", "runner", "hostname",
+    "schemaVersion", "candidateCommit", "sourceCommit", "evidenceRunID", "runner", "hostname",
     "architecture", "swVersOutput", "swVersOutputSha256",
 }
 
@@ -51,6 +53,7 @@ def validate_host_attachment(attachment, manifest_row, summary, raw_path, commit
     require(attachment["schemaVersion"] == 1, "host attachment schema version mismatch")
     require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "candidate commit is malformed")
     require(attachment["candidateCommit"] == commit, "host attachment candidate commit mismatch")
+    require(attachment["sourceCommit"] == commit, "host attachment source commit mismatch")
     require(isinstance(run_id, str) and run_id and attachment["evidenceRunID"] == run_id,
             "host attachment run ID mismatch")
     require(runner in ("macos-14", "macos-15") and attachment["runner"] == runner,
@@ -185,7 +188,7 @@ def host_verifier():
     return module
 
 
-def validate_command(command, xcresult, summary, commit):
+def validate_command(command, xcresult, summary, commit, run_id):
     require(isinstance(command, str) and command.endswith("\n") and command.count("\n") == 1,
             "XCTest command file must contain exactly one command line")
     try:
@@ -199,6 +202,11 @@ def validate_command(command, xcresult, summary, commit):
             and len([token for token in tokens
                      if token.startswith("MACPASTE_EVIDENCE_SOURCE_COMMIT=")]) == 1,
             "XCTest command source commit is missing or conflicting")
+    run_token = f"MACPASTE_EVIDENCE_RUN_ID={run_id}"
+    require(tokens.count(run_token) == 1
+            and len([token for token in tokens
+                     if token.startswith("MACPASTE_EVIDENCE_RUN_ID=")]) == 1,
+            "XCTest command run ID is missing or conflicting")
     for option, expected in (("-scheme", "MacPasteHistory"),
                              ("-destination", "platform=macOS,arch=arm64"),
                              ("-resultBundlePath", str(xcresult))):
@@ -213,7 +221,120 @@ def validate_command(command, xcresult, summary, commit):
         raise EvidenceError(str(error)) from error
 
 
-def inspect_build(directory, configuration, test_summary):
+def inspect_app_archive(archive_path, commit, run_id):
+    """Safely materialize one retained product and attest its bundle contents."""
+    archive_path = physical_file(archive_path)
+    try:
+        archive = zipfile.ZipFile(archive_path)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise EvidenceError("retained app archive is invalid") from error
+    with archive, tempfile.TemporaryDirectory(prefix="supported-macos-app-") as temporary:
+        root = pathlib.Path(temporary).resolve()
+        app = root / "MacPasteHistory.app"
+        members = []
+        seen = set()
+        total_size = 0
+        for item in archive.infolist():
+            archive_name = item.filename
+            if not (item.flag_bits & 0x800):
+                try:
+                    archive_name = archive_name.encode("cp437").decode("utf-8")
+                except UnicodeError:
+                    pass
+            name = archive_name.rstrip("/")
+            parts = name.split("/")
+            require(name and not name.endswith("/") and not name.startswith("/")
+                    and "\\" not in name
+                    and all(part not in ("", ".", "..") for part in parts)
+                    and parts[0] in ("MacPasteHistory.app", "__MACOSX")
+                    and "\x00" not in name,
+                    "app archive contains unsafe member path")
+            folded = name.casefold()
+            require(folded not in seen, "app archive contains duplicate or case-colliding members")
+            seen.add(folded)
+            total_size += item.file_size
+            require(len(seen) <= 100000 and total_size <= 2 * 1024 * 1024 * 1024,
+                    "app archive exceeds extraction limits")
+            if parts[0] == "MacPasteHistory.app":
+                members.append((item, parts, name))
+        require(any(parts == ["MacPasteHistory.app"] and item.is_dir()
+                    for item, parts, _ in members)
+                and any(parts == ["MacPasteHistory.app", "Contents", "Info.plist"]
+                        for _, parts, _ in members),
+                "app archive lacks the expected bundle root or Info.plist")
+        symlinks = []
+        for item, parts, name in members:
+            mode = item.external_attr >> 16
+            entry_type = stat.S_IFMT(mode)
+            require(entry_type in (0, stat.S_IFDIR, stat.S_IFREG, stat.S_IFLNK),
+                    "app archive contains unsupported entry type")
+            path = root.joinpath(*parts)
+            if entry_type == stat.S_IFLNK:
+                require(not item.is_dir(), "app archive symlink is a directory entry")
+                symlinks.append((item, path, name))
+                continue
+            if item.is_dir():
+                require(entry_type in (0, stat.S_IFDIR), "app archive directory type mismatch")
+                path.mkdir(parents=True, exist_ok=True)
+                path.chmod(stat.S_IMODE(mode) or 0o755)
+            else:
+                require(entry_type in (0, stat.S_IFREG), "app archive file type mismatch")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                require(not path.exists(), "app archive file collides with a directory")
+                with archive.open(item) as source, path.open("xb") as destination:
+                    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                        destination.write(chunk)
+                path.chmod(stat.S_IMODE(mode) or 0o644)
+        for item, path, name in symlinks:
+            require(not any(other_name.startswith(name + "/")
+                            for _, _, other_name in members),
+                    "app archive writes through a symlink")
+            require(not path.exists() and not path.is_symlink(),
+                    "app archive symlink collides with another entry")
+            require(item.file_size <= 4096, "app archive symlink target is too large")
+            target_bytes = archive.read(item)
+            try:
+                target = target_bytes.decode("utf-8")
+            except UnicodeError as error:
+                raise EvidenceError("app archive symlink target is malformed") from error
+            require(target and not pathlib.PurePosixPath(target).is_absolute()
+                    and "\x00" not in target,
+                    "app archive symlink target is unsafe")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(target)
+        for _, path, _ in symlinks:
+            try:
+                resolved = path.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise EvidenceError("app archive symlink is broken or cyclic") from error
+            require(resolved.is_relative_to(app), "app archive symlink escapes app root")
+        info_path = physical_file(app / "Contents" / "Info.plist")
+        try:
+            with info_path.open("rb") as source:
+                info = plistlib.load(source)
+        except (OSError, ValueError, TypeError) as error:
+            raise EvidenceError("app Info.plist is malformed") from error
+        require(type(info) is dict
+                and info.get("MPCandidateSourceCommit") == commit
+                and info.get("MPEvidenceRunID") == run_id
+                and info.get("CFBundleIdentifier") == "com.peibin.MacPasteHistory"
+                and info.get("CFBundleShortVersionString") == "1.1.0"
+                and info.get("CFBundleVersion") == "8"
+                and info.get("CFBundlePackageType") == "APPL"
+                and info.get("CFBundleExecutable") == "粘易",
+                "retained app bundle identity, version, or source provenance mismatch")
+        physical_file(app / "Contents" / "MacOS" / "粘易")
+        return {"appArchive": archive_path.name,
+                "appArchiveSha256": digest_file(archive_path),
+                "appTreeSha256": tree_digest(app),
+                "bundleIdentifier": info["CFBundleIdentifier"],
+                "bundleVersion": info["CFBundleShortVersionString"],
+                "bundleBuild": info["CFBundleVersion"],
+                "appSourceCommit": info["MPCandidateSourceCommit"],
+                "appEvidenceRunID": info["MPEvidenceRunID"]}
+
+
+def inspect_build(directory, configuration, test_summary, commit, run_id):
     stem = configuration.lower()
     xcresult = physical_directory(directory / f"{stem}.xcresult")
     command_path = physical_file(directory / f"{stem}-command.txt")
@@ -226,6 +347,11 @@ def inspect_build(directory, configuration, test_summary):
         raise EvidenceError(f"{configuration} build command is malformed") from error
     require(tokens and pathlib.Path(tokens[0]).name == "xcodebuild" and tokens[-1] == "build",
             f"{configuration} command must invoke xcodebuild build")
+    for variable, value in (("MACPASTE_EVIDENCE_SOURCE_COMMIT", commit),
+                            ("MACPASTE_EVIDENCE_RUN_ID", run_id)):
+        require(tokens.count(f"{variable}={value}") == 1
+                and len([token for token in tokens if token.startswith(variable + "=")]) == 1,
+                f"{configuration} build command has invalid {variable}")
     for option, expected in (("-project", "MacPasteHistory.xcodeproj"),
                              ("-scheme", "MacPasteHistory"),
                              ("-destination", "platform=macOS,arch=arm64"),
@@ -253,12 +379,13 @@ def inspect_build(directory, configuration, test_summary):
             and build_device.get("architecture") == "arm64"
             and build_device.get("platform") == "macOS",
             f"{configuration} build destination differs from XCTest host")
+    app = inspect_app_archive(directory / f"{stem}-app.zip", commit, run_id)
     return {"configuration": configuration, "commandFile": command_path.name,
             "commandSha256": digest_file(command_path), "xcresult": xcresult.name,
             "xcresultTreeSha256": tree_digest(xcresult),
             "scheme": "MacPasteHistory", "destination": "platform=macOS,arch=arm64",
             "exitCode": 0, "actionTitle": result["actionTitle"], "status": result["status"],
-            "destinationDeviceID": build_device["deviceId"]}
+            "destinationDeviceID": build_device["deviceId"], **app}
 
 
 def validate_test_tree(tests):
@@ -293,9 +420,9 @@ def inspect_result(directory, commit, run_id, runner, command_path):
     command = command_path.read_text(encoding="utf-8")
     summary = run_xcresult(["get", "test-results", "summary", "--path", str(xcresult)])
     tests = run_xcresult(["get", "test-results", "tests", "--path", str(xcresult)])
-    validate_command(command, xcresult, summary, commit)
+    validate_command(command, xcresult, summary, commit, run_id)
     validate_test_tree(tests)
-    builds = {configuration: inspect_build(directory, configuration, summary)
+    builds = {configuration: inspect_build(directory, configuration, summary, commit, run_id)
               for configuration in ("Debug", "Release")}
     with tempfile.TemporaryDirectory(prefix="supported-macos-export-") as temporary:
         exported = pathlib.Path(temporary).resolve() / "exported"
@@ -396,6 +523,7 @@ def verify_run(directory):
         build = dict(record["builds"][configuration])
         build["commandFile"] = str(directory / build["commandFile"])
         build["xcresult"] = str(directory / build["xcresult"])
+        build["appArchive"] = str(directory / build["appArchive"])
         merged["builds"][configuration] = build
     merged["command"] = command.strip()
     merged["runEvidence"] = str(record_path)
@@ -459,7 +587,8 @@ def main(argv=None):
             merge(args.macos_14, args.macos_15, args.output)
         else:
             verify(args.evidence_json, args.commit)
-    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, TypeError) as error:
+    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, TypeError,
+            zipfile.BadZipFile, zipfile.LargeZipFile) as error:
         parser.exit(1, f"supported-macOS evidence failed: {error}\n")
 
 

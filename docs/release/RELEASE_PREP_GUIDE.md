@@ -695,7 +695,7 @@ scripts/verify-supported-macos-targets.sh
 
 该脚本只证明支持版本声明一致；不能替代 macOS 14.x、15.x 和当前系统上的真实安装、启动和核心功能 QA。
 
-仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并分别上传 `sw-vers.txt`、其 SHA-256、环境摘要、三项命令文本、`run-evidence.json`、从 xcresult 导出的 `host-attachment.json`、日志和三个 xcresult。工作流核对 checkout HEAD 与候选提交，并在测试宿主 Info.plist 嵌入该提交；`SupportedMacOSEvidenceTests` 要求嵌入值与环境候选一致，再把候选提交、唯一运行 ID、runner、主机原文及摘要保留在 XCTest 附件。未设置矩阵环境时该测试跳过。单机 producer 要求干净且与候选提交一致的 checkout，复验完整套件（至少 700 项、零失败/预期失败、至多一个 opt-in scale 跳过，不允许 `-only-testing:` / `-skip-testing:`）、原始 `sw_vers` 与 xcresult 设备版本/build/arm64、测试节点、附件内容及设备 ID；还复验 Debug/Release build 的成功状态、同一设备身份、准确配置、命令与结果树摘要。正式矩阵尚未推送或执行，本地编译、macOS 26 探针和工作流结构检查均不能替代真实 14/15 运行。
+仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并分别上传 `sw-vers.txt`、其 SHA-256、环境摘要、三项命令文本、`run-evidence.json`、从 xcresult 导出的 `host-attachment.json`、两种 App ZIP、日志和三个 xcresult。工作流核对 checkout HEAD 与候选提交，并在测试宿主及构建 App 的 Info.plist 嵌入该提交和唯一运行 ID；`SupportedMacOSEvidenceTests` 要求嵌入值与请求一致，再把 `sourceCommit`、候选提交、运行 ID、runner、主机原文及摘要保留在 XCTest 附件。未设置矩阵环境时该测试跳过。单机 producer 要求干净且与候选提交一致的 checkout，复验完整套件（至少 700 项、零失败/预期失败、至多一个 opt-in scale 跳过，不允许 `-only-testing:` / `-skip-testing:`）、原始 `sw_vers` 与 xcresult 设备版本/build/arm64、测试节点、附件内容及设备 ID；还复验 Debug/Release build 的成功状态、同一设备身份、准确配置、命令、结果树摘要，以及安全解包后的 App 身份、版本、提交/运行 ID 标记、ZIP 和 App 树摘要。正式矩阵尚未推送或执行，本地编译、macOS 26 探针和工作流结构检查均不能替代真实 14/15 运行。
 
 两次真实运行产物应分别解包到不经软链接的物理目录，再在同一候选提交下合并并复验：
 
@@ -708,7 +708,7 @@ scripts/verify-supported-macos-targets.sh
   /absolute/path/to/supported-macos-evidence.json CANDIDATE_COMMIT
 ```
 
-最终把同一 JSON 的绝对物理路径传给 `release-readiness-report.sh --supported-macos-evidence`。readiness 会重新导出 xcresult 附件并核对原文、摘要、运行 ID、提交、设备和结果树；手写摘要或重标其他系统的 xcresult 不构成通过。该证据仍不能替代以下真实安装和 GUI 验证；取得并复验 macOS 14/15 两次运行前，PD-022 及 PD-018 保持开放。
+最终把同一 JSON 的绝对物理路径传给 `release-readiness-report.sh --supported-macos-evidence`。readiness 会重新导出 xcresult 附件并核对原文、摘要、运行 ID、提交、设备、App ZIP 和结果树；手写摘要或重标其他系统的 xcresult 不构成通过。下载两份正式 artifact 时还须记录 GitHub Actions run URL、attempt、下载包 SHA-256、解包物理目录及合并 JSON 路径，供独立复核。当前校验保证提供的本地材料内部一致，但不替代 GitHub 来源的加密证明；该证据仍不能替代以下真实安装和 GUI 验证。取得并复验 macOS 14/15 两次运行前，PD-022 及 PD-018 保持开放。
 
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|

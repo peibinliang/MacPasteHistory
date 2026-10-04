@@ -5,9 +5,12 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import plistlib
+import stat
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 
@@ -37,6 +40,7 @@ class SupportedMacOSEvidenceTests(unittest.TestCase):
         self.attachment = {
             "schemaVersion": 1,
             "candidateCommit": self.commit,
+            "sourceCommit": self.commit,
             "evidenceRunID": self.run_id,
             "runner": "macos-14",
             "hostname": "synthetic-host-14",
@@ -69,6 +73,14 @@ class SupportedMacOSEvidenceTests(unittest.TestCase):
 
     def test_wrong_candidate_commit_fails(self):
         self.attachment["candidateCommit"] = "b" * 40
+        with self.assertRaises(MODULE.EvidenceError):
+            self.validate()
+
+    def test_wrong_or_missing_source_commit_fails(self):
+        self.attachment["sourceCommit"] = "b" * 40
+        with self.assertRaises(MODULE.EvidenceError):
+            self.validate()
+        del self.attachment["sourceCommit"]
         with self.assertRaises(MODULE.EvidenceError):
             self.validate()
 
@@ -138,6 +150,7 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
             (run_dir / "tests.xcresult").mkdir()
             (run_dir / "tests.xcresult" / "Info.plist").write_bytes(b"xcresult fixture")
             command = (f"xcodebuild MACPASTE_EVIDENCE_SOURCE_COMMIT={self.commit} "
+                       f"MACPASTE_EVIDENCE_RUN_ID=run-id-{major} "
                        "-project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
                        "-destination 'platform=macOS,arch=arm64' "
                        f"-resultBundlePath {run_dir / 'tests.xcresult'} test\n")
@@ -151,8 +164,24 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
                     "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
                     "-destination 'platform=macOS,arch=arm64' "
                     f"-configuration {configuration} "
-                    f"-resultBundlePath {run_dir / (stem + '.xcresult')} build\n")
+                    f"-resultBundlePath {run_dir / (stem + '.xcresult')} "
+                    f"MACPASTE_EVIDENCE_SOURCE_COMMIT={self.commit} "
+                    f"MACPASTE_EVIDENCE_RUN_ID=run-id-{major} build\n")
+                self.write_app_archive(run_dir / f"{stem}-app.zip", self.commit,
+                                       f"run-id-{major}")
             self.run_dirs[major] = run_dir
+
+    def write_app_archive(self, path, commit, run_id, bundle_id="com.peibin.MacPasteHistory",
+                          version="1.1.0", build="8", include_info=True):
+        info = {"MPCandidateSourceCommit": commit, "MPEvidenceRunID": run_id,
+                "CFBundleIdentifier": bundle_id,
+                "CFBundleShortVersionString": version, "CFBundleVersion": build,
+                "CFBundlePackageType": "APPL", "CFBundleExecutable": "粘易"}
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("MacPasteHistory.app/", b"")
+            if include_info:
+                archive.writestr("MacPasteHistory.app/Contents/Info.plist", plistlib.dumps(info))
+            archive.writestr("MacPasteHistory.app/Contents/MacOS/粘易", b"binary fixture")
 
     def fake_xcresult(self, arguments, output_path=None):
         result_path = pathlib.Path(arguments[arguments.index("--path") + 1])
@@ -179,6 +208,7 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
         if arguments[:2] == ["export", "attachments"]:
             output_path.mkdir()
             attachment = {"schemaVersion": 1, "candidateCommit": self.commit,
+                          "sourceCommit": self.commit,
                           "evidenceRunID": run_id, "runner": f"macos-{major}",
                           "hostname": f"synthetic-host-{major}", "architecture": "arm64",
                           "swVersOutput": raw.decode(),
@@ -306,6 +336,88 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
             with self.assertRaises(MODULE.EvidenceError):
                 self.inspect("14")
 
+    def test_produce_rejects_missing_or_stale_app_archive(self):
+        run_dir = self.run_dirs["14"]
+        for stem in ("debug", "release"):
+            archive = run_dir / f"{stem}-app.zip"
+            with self.subTest(stem=stem, state="missing"):
+                archive.rename(run_dir / f"{stem}-app-hidden.zip")
+                try:
+                    with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+                        with self.assertRaises(MODULE.EvidenceError):
+                            self.inspect("14")
+                finally:
+                    (run_dir / f"{stem}-app-hidden.zip").rename(archive)
+            with self.subTest(stem=stem, state="stale"):
+                self.write_app_archive(archive, "b" * 40, "run-id-14")
+                with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+                    with self.assertRaises(MODULE.EvidenceError):
+                        self.inspect("14")
+                self.write_app_archive(archive, self.commit, "run-id-14")
+
+    def test_produce_rejects_wrong_app_bundle_identity(self):
+        run_dir = self.run_dirs["14"]
+        self.write_app_archive(run_dir / "release-app.zip", self.commit, "run-id-14",
+                               bundle_id="other.bundle")
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_produce_rejects_missing_plist_or_wrong_version_and_build(self):
+        run_dir = self.run_dirs["14"]
+        archive = run_dir / "release-app.zip"
+        for options in ({"include_info": False}, {"version": "1.0.5"}, {"build": "7"}):
+            with self.subTest(options=options):
+                self.write_app_archive(archive, self.commit, "run-id-14", **options)
+                with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+                    with self.assertRaises(MODULE.EvidenceError):
+                        self.inspect("14")
+
+    def test_produce_rejects_app_from_different_evidence_run(self):
+        run_dir = self.run_dirs["14"]
+        self.write_app_archive(run_dir / "debug-app.zip", self.commit, "another-run")
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_archive_rejects_traversal_and_case_collisions(self):
+        archive_path = self.run_dirs["14"] / "debug-app.zip"
+        for extra_name in ("MacPasteHistory.app/../outside.txt",
+                           "MacPasteHistory.app/CONTENTS/Info.plist"):
+            with self.subTest(extra_name=extra_name):
+                self.write_app_archive(archive_path, self.commit, "run-id-14")
+                with zipfile.ZipFile(archive_path, "a") as archive:
+                    archive.writestr(extra_name, b"malicious")
+                with self.assertRaises(MODULE.EvidenceError):
+                    MODULE.inspect_app_archive(archive_path, self.commit, "run-id-14")
+
+    def test_produce_rejects_build_command_stale_source_commit(self):
+        run_dir = self.run_dirs["14"]
+        command_file = run_dir / "debug-command.txt"
+        command_file.write_text(command_file.read_text().replace(self.commit, "b" * 40))
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_produce_rejects_build_command_from_different_run(self):
+        run_dir = self.run_dirs["14"]
+        command_file = run_dir / "release-command.txt"
+        command_file.write_text(command_file.read_text().replace("run-id-14", "another-run"))
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_archive_rejects_escaping_symlink(self):
+        archive_path = self.run_dirs["14"] / "debug-app.zip"
+        self.write_app_archive(archive_path, self.commit, "run-id-14")
+        link = zipfile.ZipInfo("MacPasteHistory.app/Contents/escape")
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        with zipfile.ZipFile(archive_path, "a") as archive:
+            archive.writestr(link, "../../../outside")
+        with self.assertRaises(MODULE.EvidenceError):
+            MODULE.inspect_app_archive(archive_path, self.commit, "run-id-14")
+
     def test_verify_rejects_changed_retained_build_bundle_or_command(self):
         with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
             for major in ("14", "15"):
@@ -321,6 +433,17 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
             command_file = self.run_dirs["15"] / "release-command.txt"
             command_file.write_text(command_file.read_text().replace(
                 "-configuration Release", "-configuration Debug"))
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.verify(merged_path, self.commit)
+
+    def test_verify_rejects_tampered_retained_app_archive(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            for major in ("14", "15"):
+                self.produce(major)
+            merged_path = self.root / "supported-macos.json"
+            MODULE.merge(self.run_dirs["14"], self.run_dirs["15"], merged_path)
+            self.write_app_archive(self.run_dirs["15"] / "release-app.zip", "b" * 40,
+                                   "run-id-15")
             with self.assertRaises(MODULE.EvidenceError):
                 MODULE.verify(merged_path, self.commit)
 

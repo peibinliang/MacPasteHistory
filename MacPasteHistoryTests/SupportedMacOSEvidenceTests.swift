@@ -15,6 +15,8 @@ final class SupportedMacOSEvidenceTests: XCTestCase {
         XCTAssertEqual(candidateCommit.count, 40)
         let sourceCommit = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "MPCandidateSourceCommit") as? String)
         XCTAssertEqual(sourceCommit, candidateCommit, "Test host must embed its checked-out source commit.")
+        let embeddedRunID = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "MPEvidenceRunID") as? String)
+        XCTAssertEqual(embeddedRunID, evidenceRunID, "Test host must embed its evidence run ID.")
 
         let retainedRaw = try Data(contentsOf: URL(fileURLWithPath: rawPath))
         let liveRaw = try commandData("/usr/bin/sw_vers")
@@ -36,6 +38,7 @@ final class SupportedMacOSEvidenceTests: XCTestCase {
         let record: [String: Any] = [
             "schemaVersion": 1,
             "candidateCommit": candidateCommit,
+            "sourceCommit": sourceCommit,
             "evidenceRunID": evidenceRunID,
             "runner": runner,
             "hostname": ProcessInfo.processInfo.hostName,

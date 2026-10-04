@@ -6,8 +6,8 @@
 
 - 为 PD-022 增加测试先行的附件校验合同：测试进程保留的主机原文、摘要、候选提交、唯一运行 ID、runner、架构和设备标识必须与 xcresult 导出的附件 manifest 及原始 `sw_vers` 文件一致；macOS 14/15 两次运行合并时必须覆盖两个版本且 run ID 不重复。七个合成正负例通过。
 - `SupportedMacOSEvidenceTests` 现已保留 JSON 附件，工作流注入候选提交、唯一运行 ID、runner 与原始 `sw_vers` 文件路径；同机聚焦探针在 macOS 26.5.2 上通过且证实 `xcresulttool` 可导出附件。此探针不是 macOS 14/15 的完整套件证据。
-- 独立 review 指出仅用环境变量绑定候选提交、只验证 XCTest 不验证 Debug/Release build 均可能误报。测试宿主 Info.plist 现在嵌入工作流 checkout 的提交号，XCTest 在产生附件前要求其与候选提交一致；本机正确提交的聚焦探针通过 1/1，故意注入不同提交时按预期失败 1/1（`xcodebuild` 退出 65）。工作流实际执行保留的命令文件，并在三项运行后才生成 per-run JSON。
-- `supported-macos-evidence.py` 现提供 `produce-run`、`merge` 与 `verify`：每个 runner 的 producer 校验干净提交、完整 XCTest、主机原文和 xcresult 测试节点及附件，以及同一设备上的 Debug/Release build 命令、结果与树摘要；合并器只接受同提交、不同运行 ID 的 14/15 两次运行；readiness 重新导出附件并复验三套结果。25 项合成正负例、工作流结构测试通过。尚未推送或执行正式 macOS 14/15 矩阵，PD-022 与兼容性门禁不能据此关闭。
+- 独立 review 指出仅用环境变量绑定候选提交、只验证 XCTest 不验证 Debug/Release build 均可能误报。测试宿主 Info.plist 现在嵌入工作流 checkout 的提交号和运行 ID，XCTest 在产生附件前要求两者与请求一致，并把 `sourceCommit` 留在附件供二次复验；本机正确提交的聚焦探针通过 1/1，故意注入不同提交时按预期失败 1/1（`xcodebuild` 退出 65）。工作流实际执行保留的命令文件，并在三项运行后才生成 per-run JSON。
+- `supported-macos-evidence.py` 现提供 `produce-run`、`merge` 与 `verify`：每个 runner 的 producer 校验干净提交、完整 XCTest、主机原文和 xcresult 测试节点及附件，以及同一设备上的 Debug/Release build 命令、结果、含提交/运行 ID 标记的 App ZIP 和树摘要；合并器只接受同提交、不同运行 ID 的 14/15 两次运行；readiness 重新导出附件、解包复验 App 并复验三套结果。35 项合成正负例、工作流结构测试通过；真实本机 Debug ZIP 经 `ditto` 归档并通过产品身份解析。当前本机完整 XCTest 741 项中 739 通过、2 项按环境门禁跳过（FTS scale、supported-macOS 主机附件），零失败。这些仍不是 14/15 兼容性证据；工作流尚未推送或执行，PD-022 与兼容性门禁不能关闭。
 
 ### V1.1 macOS 14/15 evidence producer alignment, partial
 
