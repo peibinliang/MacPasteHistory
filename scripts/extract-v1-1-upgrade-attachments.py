@@ -9,6 +9,7 @@ EXPECTED = {
     "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()": "unavailable",
     "V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()": "rollback",
     "V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()": "reopen",
+    "V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()": "cleanup-race",
 }
 
 if len(sys.argv) != 3:
@@ -24,13 +25,13 @@ if manifest_path.is_symlink() or not manifest_path.is_file():
 with manifest_path.open(encoding="utf-8") as stream:
     manifest = json.load(stream)
 if not isinstance(manifest, list) or len(manifest) != len(EXPECTED):
-    raise SystemExit("attachment manifest must contain exactly four rows")
+    raise SystemExit("attachment manifest must contain exactly five rows")
 identifiers = [row.get("testIdentifier") for row in manifest if isinstance(row, dict)]
 if len(identifiers) != len(EXPECTED) or len(set(identifiers)) != len(EXPECTED):
     raise SystemExit("attachment manifest contains duplicate or malformed identifiers")
 rows = {row.get("testIdentifier"): row for row in manifest}
 if set(rows) != set(EXPECTED):
-    raise SystemExit("attachment manifest must contain exactly the four focused test identifiers")
+    raise SystemExit("attachment manifest must contain exactly the five focused test identifiers")
 output.mkdir()
 for identifier, name in EXPECTED.items():
     attachments = rows[identifier].get("attachments", [])
@@ -40,7 +41,9 @@ for identifier, name in EXPECTED.items():
     if attachment.get("isAssociatedWithFailure") is not False:
         raise SystemExit(f"machine attachment is associated with failure: {identifier}")
     suggested = attachment.get("suggestedHumanReadableName", "")
-    if not suggested.startswith(name + "_") or not suggested.endswith(".plist"):
+    valid_name = (suggested == "cleanup-race.plist" if name == "cleanup-race" else
+                  suggested.startswith(name + "_") and suggested.endswith(".plist"))
+    if not valid_name:
         raise SystemExit(f"unexpected machine attachment name: {suggested}")
     exported = attachment.get("exportedFileName", "")
     relative = pathlib.PurePosixPath(exported)

@@ -7,6 +7,7 @@ EXPECTED = {
     "V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()",
     "V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()",
     "V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()",
+    "V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()",
 }
 
 if len(sys.argv) != 3:
@@ -20,7 +21,7 @@ with open(sys.argv[2], encoding="utf-8") as source:
 if summary.get("failedTests") != 0 or summary.get("skippedTests") != 0:
     raise SystemExit("focused xcresult contains failed or skipped tests")
 if summary.get("totalTestCount") != len(EXPECTED):
-    raise SystemExit("focused xcresult must contain exactly four tests")
+    raise SystemExit("focused xcresult must contain exactly five tests")
 
 found = {}
 
@@ -49,4 +50,4 @@ if set(found) != EXPECTED:
     extra = sorted(set(found) - EXPECTED)
     raise SystemExit(f"focused xcresult identifier mismatch; missing={missing}, extra={extra}")
 if any(result != "Passed" for result in found.values()):
-    raise SystemExit("all four focused tests must pass")
+    raise SystemExit("all five focused tests must pass")
