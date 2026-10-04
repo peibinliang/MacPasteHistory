@@ -219,6 +219,28 @@ PY
     [[ -d "$TEST_ROOT/held-stage-after-check" ]] || failures+=("post-check owned stage was not retained")
 
     rm -rf "$OUTPUT"
+    after_publish_hook="$TEST_ROOT/replace-after-publication"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+        'mv "$MACPASTE_HISTORY_PUBLISHED_OUTPUT" "$MACPASTE_HISTORY_HELD_PUBLISHED"' \
+        'mkdir "$MACPASTE_HISTORY_PUBLISHED_OUTPUT"' \
+        'printf competitor >"$MACPASTE_HISTORY_PUBLISHED_OUTPUT/owned-by-competitor"' \
+        'printf invoked >"$MACPASTE_HISTORY_HOOK_MARKER"' >"$after_publish_hook"
+    chmod +x "$after_publish_hook"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$XCRUN" \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_PUBLISH_HOOK="$after_publish_hook" \
+        MACPASTE_HISTORY_PUBLISHED_OUTPUT="$OUTPUT" \
+        MACPASTE_HISTORY_HELD_PUBLISHED="$TEST_ROOT/held-published" \
+        MACPASTE_HISTORY_HOOK_MARKER="$TEST_ROOT/after-publish-hook-invoked" \
+        "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+            --output-dir "$OUTPUT" --candidate-commit "$COMMIT" >/dev/null 2>&1; then
+        failures+=("replacement after publication was accepted")
+    fi
+    [[ -f "$TEST_ROOT/after-publish-hook-invoked" ]] || failures+=("post-publication replacement hook was not exercised")
+    [[ -f "$OUTPUT/owned-by-competitor" ]] || failures+=("post-publication replacement was removed")
+    [[ -d "$TEST_ROOT/held-published" ]] || failures+=("original published evidence was not retained by fixture")
+
+    rm -rf "$OUTPUT"
     collision_hook="$TEST_ROOT/create-collision"
     printf '%s\n' '#!/usr/bin/env bash' 'mkdir "$MACPASTE_HISTORY_COLLISION_OUTPUT"' \
         'printf competitor >"$MACPASTE_HISTORY_COLLISION_OUTPUT/owned-by-competitor"' >"$collision_hook"
