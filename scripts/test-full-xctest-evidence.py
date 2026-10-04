@@ -26,7 +26,7 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             }}],
         }
         self.attachment = {
-            "schemaVersion": 1, "candidateCommit": self.commit,
+            "schemaVersion": 2, "candidateCommit": self.commit,
             "sourceCommit": self.commit, "sourceTreeClean": True,
             "evidenceRunID": self.run_id,
         }
@@ -63,6 +63,7 @@ class FullXCTestEvidenceTests(unittest.TestCase):
         for changed in (
             {key: value for key, value in self.attachment.items() if key != "sourceTreeClean"},
             {**self.attachment, "sourceTreeClean": False},
+            {**self.attachment, "schemaVersion": 1},
         ):
             with self.subTest(attachment=changed), self.assertRaises(MODULE.EvidenceError):
                 MODULE.validate_source_attachment(
