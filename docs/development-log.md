@@ -2,6 +2,11 @@
 
 ## 2026-10-05
 
+### V1.1 supported-macOS producer contract, in progress
+
+- 为 PD-022 增加测试先行的附件校验合同：测试进程保留的主机原文、摘要、候选提交、唯一运行 ID、runner、架构和设备标识必须与 xcresult 导出的附件 manifest 及原始 `sw_vers` 文件一致；macOS 14/15 两次运行合并时必须覆盖两个版本且 run ID 不重复。七个合成正负例通过。
+- 这一步只实现附件与合并的纯校验逻辑；尚未接入 XCTest 附件生产、工作流产物生成及 readiness 的复验入口，不能据此关闭 PD-022 或任何正式兼容性门禁。
+
 ### V1.1 macOS 14/15 evidence producer alignment, partial
 
 - RED/GREEN 工作流合同发现手动 macOS 14/15 矩阵使用通用 `platform=macOS`，而 readiness 要求 `platform=macOS,arch=arm64`；因此旧工作流即使成功，也无法直接满足当前证据契约。
