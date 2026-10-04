@@ -12,6 +12,9 @@ SW_VERS_PATTERN = re.compile(
     r"BuildVersion:[ \t]*([A-Za-z0-9]+)\n\Z"
 )
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
+MINIMUM_COMPLETE_TEST_COUNT = 700
+MAXIMUM_EXPECTED_SKIPS = 1  # The opt-in FTS scale case skips during ordinary full-suite runs.
+NARROWED_TEST_FLAG = re.compile(r"(?:^|\s)-(?:only|skip)-testing(?::|=|\s|$)")
 
 
 class HostEvidenceError(ValueError):
@@ -67,3 +70,25 @@ def verify_host_identity(run, summary):
             or device.get("osBuildNumber") != build_version
         ):
             raise HostEvidenceError("xcresult destination does not match raw sw_vers host identity")
+
+
+def verify_complete_suite(summary, command):
+    """Reject a targeted or too-small XCTest result presented as the full suite."""
+    if not isinstance(command, str) or NARROWED_TEST_FLAG.search(command):
+        raise HostEvidenceError("supported-macOS XCTest command narrows the test suite")
+    if not isinstance(summary, dict) or summary.get("result") != "Passed":
+        raise HostEvidenceError("supported-macOS XCTest result did not pass")
+    counts = [summary.get(key) for key in (
+        "totalTestCount", "passedTests", "failedTests", "skippedTests", "expectedFailures"
+    )]
+    if any(type(value) is not int or value < 0 for value in counts):
+        raise HostEvidenceError("supported-macOS XCTest counts are invalid")
+    total, passed, failed, skipped, expected_failures = counts
+    if (
+        total < MINIMUM_COMPLETE_TEST_COUNT
+        or failed != 0
+        or expected_failures != 0
+        or skipped > MAXIMUM_EXPECTED_SKIPS
+        or passed + failed + skipped != total
+    ):
+        raise HostEvidenceError("supported-macOS XCTest result is incomplete or has unexpected skips")

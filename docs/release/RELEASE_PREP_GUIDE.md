@@ -695,7 +695,7 @@ scripts/verify-supported-macos-targets.sh
 
 该脚本只证明支持版本声明一致；不能替代 macOS 14.x、15.x 和当前系统上的真实安装、启动和核心功能 QA。
 
-仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并保留 `sw-vers.txt`、相邻 SHA-256、环境摘要、日志和 xcresult。readiness 要求 JSON 指向物理的原始 `sw-vers.txt`，声明其 SHA-256，并核对原文版本/build 与 xcresult 测试设备的版本/build/arm64 架构；只把其他系统的 xcresult 重标为 macOS 14/15 会失败。工作流产物目前还没有与 xcresult 内同次运行标识绑定的可信 attestation 或正式 JSON producer；单独上传或手写主机版本 JSON 不能关闭 PD-022，也不能替代以下真实安装和 GUI 验证。
+仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并保留 `sw-vers.txt`、相邻 SHA-256、环境摘要、日志和 xcresult。readiness 要求 JSON 指向物理的原始 `sw-vers.txt`，声明其 SHA-256，并核对原文版本/build 与 xcresult 测试设备的版本/build/arm64 架构；只把其他系统的 xcresult 重标为 macOS 14/15 会失败。当前 V1.1 完整套件门槛还要求至少 700 项测试、零失败/预期失败、至多一个 opt-in scale 跳过，并拒绝 `-only-testing:` / `-skip-testing:`。工作流产物目前还没有与 xcresult 内同次运行标识绑定的可信 attestation 或正式 JSON producer；单独上传或手写主机版本 JSON 不能关闭 PD-022，也不能替代以下真实安装和 GUI 验证。
 
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|

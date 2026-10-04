@@ -697,7 +697,6 @@ PY
     [[ -d "$attachment_path" && ! -L "$attachment_path" ]] || return 1
     /usr/bin/python3 - "$attestation" "$expected_run_id" "$producer_digest" "$attachment_path" "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" <<'PY'
 import hashlib
-import importlib.util
 import json
 import os
 import subprocess
@@ -841,6 +840,7 @@ verify_evidence_contract() {
     [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     /usr/bin/python3 - "$kind" "$evidence_path" "$candidate_commit" "$REPO_ROOT" <<'PY'
 import hashlib
+import importlib.util
 import json
 import os
 import plistlib
@@ -970,6 +970,7 @@ if kind == "supported-macos":
         spec.loader.exec_module(verifier)
         try:
             verifier.verify_host_identity(run, summary)
+            verifier.verify_complete_suite(summary, command)
         except verifier.HostEvidenceError as error:
             fail(str(error))
 elif kind == "coverage":
