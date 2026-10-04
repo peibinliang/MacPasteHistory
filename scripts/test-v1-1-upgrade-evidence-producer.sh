@@ -31,8 +31,8 @@ write_attachment() {
     /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
     /usr/bin/plutil -insert sourceContractSHA256 -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
-    /usr/bin/plutil -insert actualBaselineSHA256Before -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$ATTACHMENTS/$file"
-    /usr/bin/plutil -insert actualBaselineSHA256After -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert actualBaselineSHA256Before -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
+    /usr/bin/plutil -insert actualBaselineSHA256After -string "$BASELINE_SHA" "$ATTACHMENTS/$file"
 }
 
 write_attachment supported.plist \
@@ -195,6 +195,19 @@ PY
         "$ATTACHMENTS/supported.plist"
     rm -rf "$OUTPUT"
     if run_producer >/dev/null 2>&1; then failures+=("actual fixture digest drift accepted"); fi
+
+    /usr/bin/plutil -replace actualBaselineSHA256After -string "$BASELINE_SHA" \
+        "$ATTACHMENTS/supported.plist"
+    for file in supported unavailable rollback reopen; do
+        /usr/bin/plutil -replace actualBaselineSHA256Before \
+            -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+            "$ATTACHMENTS/$file.plist"
+        /usr/bin/plutil -replace actualBaselineSHA256After \
+            -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+            "$ATTACHMENTS/$file.plist"
+    done
+    rm -rf "$OUTPUT"
+    if run_producer >/dev/null 2>&1; then failures+=("actual fixture digest differs from declared baseline accepted"); fi
 fi
 
 if [[ "${#failures[@]}" -gt 0 ]]; then
