@@ -26,7 +26,7 @@
 
 - [x] 4.1 Add source-attributed V1.0.5 baseline helpers with synthetic text/image History, favorites, usage counters, settings, shortcuts, AI preferences, local credential behavior, and legacy enabled/disabled blocked apps.
 - [x] 4.2 Add failing upgrade tests for V5/V6/V7 convergence, Application Rules migration, capability fallback and retry, restart preservation, and stage rollback with immutable baseline copies.
-- [ ] 4.3 Implement isolated upgrade evidence that records candidate version/build/commit, baseline checksums, focused `xcresult`, schema versions, integrity checks, capability summaries, and payload-free rollback/retry outcomes.
+- [x] 4.3 Implement isolated upgrade evidence that records candidate version/build/commit, baseline checksums, focused `xcresult`, schema versions, integrity checks, capability summaries, and payload-free rollback/retry outcomes.
 - [ ] 4.4 Verify failure, interrupted verification, failed download, and invalid-signature paths retain the baseline and failed isolated copy without claiming GUI or Sparkle proof from database tests.
 - [x] 4.5 Run the focused V1.1 upgrade suite with V5, V6, V7, and cross-change integration regressions.
 
