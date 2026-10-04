@@ -139,6 +139,30 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
         with self.assertRaises(MODULE.HostEvidenceError):
             MODULE.verify_release_full_suite(self.summary, f"{base} test", 1, 0, 0)
 
+    def test_release_full_suite_rejects_selected_test_plan(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 700, "passedTests": 700,
+            "failedTests": 0, "skippedTests": 0, "expectedFailures": 0,
+        })
+        command = (
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 -testPlan Partial700 test"
+        )
+        with self.assertRaises(MODULE.HostEvidenceError):
+            MODULE.verify_release_full_suite(self.summary, command, 700, 0, 0)
+
+    def test_release_full_suite_accepts_documented_developer_dir_assignment(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+        })
+        command = (
+            "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer "
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 test"
+        )
+        MODULE.verify_release_full_suite(self.summary, command, 740, 0, 1)
+
     def test_release_full_suite_rejects_wrong_destination_and_declared_counts(self):
         self.summary.update({
             "result": "Passed", "totalTestCount": 740, "passedTests": 739,
