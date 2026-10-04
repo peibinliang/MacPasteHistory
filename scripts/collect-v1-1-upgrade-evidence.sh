@@ -248,6 +248,17 @@ fi
 stage_owned=0
 published_owned=1
 published_identity="$(/usr/bin/stat -f '%d:%i' "$output_dir")"
+if [[ -n "${MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_PUBLISH_HOOK:-}" ]]; then
+    [[ "$test_mode" == 1 && -x "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_PUBLISH_HOOK" ]] || exit 1
+    "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_PUBLISH_HOOK"
+fi
+[[ -d "$output_dir" && ! -L "$output_dir" \
+    && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]] || {
+    echo "Published evidence ownership changed before final verification." >&2; exit 1;
+}
+/usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" --verify \
+    "$output_dir" "$candidate_commit" "$run_id" "${source_tree:-test-fixture}" \
+    "$output_dir/.upgrade-evidence-produced"
 verify_candidate_source
 published_owned=0
 echo "PASS: collected machine-bound V1.1 upgrade evidence"
