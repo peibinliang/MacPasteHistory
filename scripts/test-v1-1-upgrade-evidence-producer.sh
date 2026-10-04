@@ -142,6 +142,34 @@ PY
         failures+=("producer does not atomically publish an owned sibling staging directory")
     fi
     rm -rf "$OUTPUT"
+    stage_swap_hook="$TEST_ROOT/replace-stage-before-cleanup"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+        'stage_path="$(find "$MACPASTE_HISTORY_STAGE_PARENT" -maxdepth 1 -type d -name ".macpastehistory-v11-evidence.*" -print -quit)"' \
+        '[[ -n "$stage_path" ]]' \
+        'mv "$stage_path" "$MACPASTE_HISTORY_HELD_STAGE"' \
+        'mkdir "$stage_path"' \
+        'printf competitor >"$stage_path/owned-by-competitor"' \
+        'exit 27' >"$stage_swap_hook"
+    chmod +x "$stage_swap_hook"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$XCRUN" \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK="$stage_swap_hook" \
+        MACPASTE_HISTORY_STAGE_PARENT="$TEST_ROOT" \
+        MACPASTE_HISTORY_HELD_STAGE="$TEST_ROOT/held-stage" \
+        "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+            --output-dir "$OUTPUT" --candidate-commit "$COMMIT" >/dev/null 2>&1; then
+        failures+=("replaced stage fixture unexpectedly published")
+    fi
+    replacement="$(find "$TEST_ROOT" -maxdepth 1 -type d -name '.macpastehistory-v11-evidence.*' -print -quit)"
+    if [[ -z "$replacement" || ! -f "$replacement/owned-by-competitor" ]]; then
+        failures+=("producer cleanup deleted the replacement stage path")
+    else
+        rm "$replacement/owned-by-competitor"
+        rmdir "$replacement"
+    fi
+    [[ -d "$TEST_ROOT/held-stage" ]] || failures+=("test did not retain the originally owned stage")
+
+    rm -rf "$OUTPUT"
     collision_hook="$TEST_ROOT/create-collision"
     printf '%s\n' '#!/usr/bin/env bash' 'mkdir "$MACPASTE_HISTORY_COLLISION_OUTPUT"' \
         'printf competitor >"$MACPASTE_HISTORY_COLLISION_OUTPUT/owned-by-competitor"' >"$collision_hook"
