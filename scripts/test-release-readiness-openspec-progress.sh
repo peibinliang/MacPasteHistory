@@ -39,7 +39,7 @@ for implementation_contract in \
     'verify_build_evidence' \
     'verify_full_xctest_evidence' \
     'verify_decision_scope' \
-    'git show.*docs/appcast.xml' \
+    'verify-v1-1-public-appcast-baseline.sh' \
     'publish_output_atomically'; do
     if ! grep -Eq "$implementation_contract" "$REPORT" \
         "$REPO_ROOT/scripts/start-manual-release-qa-session.sh" \
@@ -47,6 +47,10 @@ for implementation_contract in \
         add_failure "missing hardened readiness contract: $implementation_contract"
     fi
 done
+
+if ! "$REPO_ROOT/scripts/test-v1-1-public-appcast-baseline.sh" >"$TEST_ROOT/public-appcast-baseline.out" 2>&1; then
+    add_failure "fixed public appcast baseline regression failed"
+fi
 
 for stale in 'V1.0.4 baseline captured' 'V1.0.4 → V1.0.5'; do
     if grep -Fq "$stale" "$REPORT"; then

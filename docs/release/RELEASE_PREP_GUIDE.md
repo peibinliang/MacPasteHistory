@@ -604,6 +604,12 @@ migration, capability fallback/retry, restart, and controlled failure paths.
 All manual rows remain `Not run` until directly observed; internal RC evidence
 does not authorize public appcast changes, publication, or a final release.
 
+The V1.1 readiness public-feed drift gate uses the published V1.0.5 `main`
+commit `6675a9b5d345d8c119de03099f318784383ea4b0` as its fixed baseline.
+It requires the candidate commit to descend from that commit and compares both
+the candidate and working-tree `docs/appcast.xml` against the baseline blob.
+An RC commit that already changes the public feed therefore fails the gate.
+
 ---
 
 ## 阶段 2: 兼容性测试

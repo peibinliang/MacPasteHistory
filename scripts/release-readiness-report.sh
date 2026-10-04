@@ -1264,20 +1264,20 @@ else
     fi
 fi
 
-public_appcast_baseline="$REPO_ROOT/docs/appcast.xml"
-public_appcast_baseline_commit="HEAD"
+public_appcast_baseline_commit="6675a9b5d345d8c119de03099f318784383ea4b0"
+public_appcast_candidate_commit="$(git rev-parse HEAD)"
 if [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]]; then
-    public_appcast_baseline_commit="$candidate_commit"
+    public_appcast_candidate_commit="$candidate_commit"
 fi
-public_appcast_snapshot="$(mktemp)"
-# The immutable comparison is equivalent to: git show <candidate>:docs/appcast.xml.
-if ! git show "$public_appcast_baseline_commit:docs/appcast.xml" >"$public_appcast_snapshot" 2>/dev/null \
-    || ! cmp -s "$public_appcast_snapshot" "$public_appcast_baseline"; then
-    add_failed_gate "Public appcast drift" "docs/appcast.xml differs from the immutable candidate baseline." "Public appcast drift is forbidden during RC preparation."
+if ! run_capture "Public appcast drift" \
+    "$REPO_ROOT/scripts/verify-v1-1-public-appcast-baseline.sh" \
+    --repo-root "$REPO_ROOT" \
+    --baseline-commit "$public_appcast_baseline_commit" \
+    --candidate-commit "$public_appcast_candidate_commit"; then
+    add_failed_gate "Public appcast drift" "Candidate commit or working-tree docs/appcast.xml differs from the fixed V1.0.5 release baseline." "Public appcast drift is forbidden during RC preparation."
 else
-    add_check_row "Public appcast drift" "PASS" "docs/appcast.xml matches the immutable candidate baseline."
+    add_check_row "Public appcast drift" "PASS" "Candidate commit and working-tree docs/appcast.xml match the fixed V1.0.5 release baseline."
 fi
-rm -f "$public_appcast_snapshot"
 
 if ! require_physical_absolute_input "$upgrade_evidence" directory; then
     add_failed_gate "V1.0.5 → V1.1.0 upgrade evidence" "Explicit attested upgrade evidence is missing." "V1.0.5 → V1.1.0 upgrade evidence is missing."

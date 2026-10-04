@@ -1,5 +1,13 @@
 # Development Log
 
+## 2026-10-04
+
+### V1.1 public appcast baseline gate
+
+- The readiness drift check previously compared the working public feed with the candidate commit's copy. A candidate commit that had already changed `docs/appcast.xml` could therefore pass its own comparison.
+- Fixed the comparison to the published V1.0.5 `main` commit `6675a9b5d345d8c119de03099f318784383ea4b0`. The verifier checks that the candidate descends from that commit and that both the candidate blob and working-tree file match its public appcast.
+- Added a disposable Git fixture that accepts an unchanged candidate and rejects candidate-commit drift, working-tree drift, a missing baseline, and a non-ancestor baseline. This changes release evidence only; it does not modify the public feed, application runtime, database, or permissions.
+
 ## 2026-09-21
 
 ### Clipboard history panel freeze and memory-growth mitigation
