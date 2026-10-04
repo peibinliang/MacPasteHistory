@@ -224,6 +224,7 @@ expected_checks = {
     "Product decision PD-017",
     "Product decision PD-018",
     "Product decision PD-019",
+    "Product decision PD-020",
     "Definition of Done",
     "Git worktree",
 }
@@ -250,7 +251,7 @@ blockers = payload.get("blockers", [])
 for gate in (
     "candidate manifest", "candidate DMG", "candidate ZIP", "upgrade evidence",
     "macOS 14", "macOS 15", "coverage", "scale", "PD-014", "PD-015",
-    "PD-016", "PD-017", "PD-018", "PD-019", "Definition of Done",
+    "PD-016", "PD-017", "PD-018", "PD-019", "PD-020", "Definition of Done",
 ):
     if not any(gate.casefold() in blocker.casefold() for blocker in blockers):
         raise SystemExit(f"missing independent blocker for {gate}: {blockers}")
