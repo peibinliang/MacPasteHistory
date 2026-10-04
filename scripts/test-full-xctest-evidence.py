@@ -147,6 +147,7 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             "schemaVersion": 1, "kind": "full-xctest-collector-start",
             "candidateCommit": self.commit, "evidenceRunID": self.run_id,
             "command": "xcodebuild test", "sourceRoot": str(ROOT),
+            "collectorNonce": "a" * 32,
         }
         with mock.patch.object(MODULE, "require_clean_source_checkout"):
             MODULE.validate_collector_start(receipt, self.commit, self.run_id,
@@ -155,6 +156,8 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             {**receipt, "candidateCommit": "b" * 40},
             {**receipt, "evidenceRunID": "other"},
             {**receipt, "command": "xcodebuild -only-testing:One test"},
+            {key: value for key, value in receipt.items() if key != "collectorNonce"},
+            {**receipt, "collectorNonce": "predictable"},
         ):
             with self.subTest(mutation=mutation), self.assertRaises(MODULE.EvidenceError):
                 MODULE.validate_collector_start(mutation, self.commit, self.run_id,
@@ -165,6 +168,15 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             with mock.patch.object(MODULE, "require_clean_source_checkout"):
                 with self.assertRaisesRegex(MODULE.EvidenceError, "collector start"):
                     MODULE.produce_record(pathlib.Path(temporary).resolve(), self.commit, self.run_id)
+
+    def test_collector_start_has_unpredictable_per_run_nonce(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            with mock.patch.object(MODULE, "require_clean_source_checkout"):
+                first_digest = MODULE.write_collector_start(pathlib.Path(first).resolve(),
+                                                            self.commit, self.run_id)
+                second_digest = MODULE.write_collector_start(pathlib.Path(second).resolve(),
+                                                             self.commit, self.run_id)
+            self.assertNotEqual(first_digest, second_digest)
 
     def test_direct_producer_rejects_dirty_or_wrong_checkout_before_result_read(self):
         with mock.patch.object(MODULE, "require_clean_source_checkout", create=True) as guard:
