@@ -257,7 +257,8 @@ def validated_tiers(evidence_dir, commit, run_id, fixture_digest, reported=None)
         exact_keys(record, TIER_KEYS, "scale tier")
         if reported is not None:
             exact_keys(reported[index], TIER_KEYS, "retained scale tier")
-            require(reported[index] == record, f"retained {tier} tier differs from xcresult")
+            differing = sorted(key for key in TIER_KEYS if reported[index][key] != record[key])
+            require(not differing, f"retained {tier} tier differs from xcresult: {', '.join(differing)}")
         tiers.append(record)
     return tiers
 
