@@ -141,6 +141,9 @@ PY
     if ! rg -q 'rename-directory-exclusive.py.*stage.*output_dir' "$PRODUCER"; then
         failures+=("producer does not atomically publish an owned sibling staging directory")
     fi
+    if ! rg -Fq 'cleanup-owned-directory.py" "$stage" "$stage_identity"' "$PRODUCER"; then
+        failures+=("producer does not use descriptor-relative identity-bound staging cleanup")
+    fi
     rm -rf "$OUTPUT"
     stage_swap_hook="$TEST_ROOT/replace-stage-before-cleanup"
     printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
