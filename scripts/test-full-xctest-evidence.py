@@ -3,6 +3,7 @@
 
 import importlib.util
 import pathlib
+import tempfile
 import unittest
 from unittest import mock
 
@@ -27,7 +28,7 @@ class FullXCTestEvidenceTests(unittest.TestCase):
         }
         self.attachment = {
             "schemaVersion": 2, "candidateCommit": self.commit,
-            "sourceCommit": self.commit, "sourceTreeClean": True,
+            "sourceCommit": self.commit, "collectorStartSha256": "f" * 64,
             "evidenceRunID": self.run_id,
         }
         self.manifest_row = {
@@ -59,10 +60,10 @@ class FullXCTestEvidenceTests(unittest.TestCase):
                     changed, self.manifest_row, self.summary, self.commit, self.run_id,
                 )
 
-    def test_attested_checkout_must_be_clean_at_xctest_runtime(self):
+    def test_attested_collector_start_digest_is_required(self):
         for changed in (
-            {key: value for key, value in self.attachment.items() if key != "sourceTreeClean"},
-            {**self.attachment, "sourceTreeClean": False},
+            {key: value for key, value in self.attachment.items() if key != "collectorStartSha256"},
+            {**self.attachment, "collectorStartSha256": "not-a-digest"},
             {**self.attachment, "schemaVersion": 1},
         ):
             with self.subTest(attachment=changed), self.assertRaises(MODULE.EvidenceError):
@@ -97,7 +98,8 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             "MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID",
             "MPCandidateSourceCommit", "MPEvidenceRunID",
             "XCTAttachment", ".keepAlways", "Full XCTest source evidence",
-            "#filePath", "--porcelain", "sourceTreeClean",
+            "MACPASTE_FULL_XCTEST_COLLECTOR_START_SHA256", "MPEvidenceCollectorStartSHA256",
+            "collectorStartSha256",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, source)
@@ -135,6 +137,30 @@ class FullXCTestEvidenceTests(unittest.TestCase):
         ):
             with self.subTest(required=required):
                 self.assertIn(required, collector)
+
+    def test_collector_start_receipt_must_match_candidate_run_and_command(self):
+        receipt = {
+            "schemaVersion": 1, "kind": "full-xctest-collector-start",
+            "candidateCommit": self.commit, "evidenceRunID": self.run_id,
+            "command": "xcodebuild test", "sourceRoot": str(ROOT),
+        }
+        with mock.patch.object(MODULE, "require_clean_source_checkout"):
+            MODULE.validate_collector_start(receipt, self.commit, self.run_id,
+                                            "xcodebuild test")
+        for mutation in (
+            {**receipt, "candidateCommit": "b" * 40},
+            {**receipt, "evidenceRunID": "other"},
+            {**receipt, "command": "xcodebuild -only-testing:One test"},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(MODULE.EvidenceError):
+                MODULE.validate_collector_start(mutation, self.commit, self.run_id,
+                                                "xcodebuild test")
+
+    def test_standalone_produce_without_collector_start_is_rejected_first(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.object(MODULE, "require_clean_source_checkout"):
+                with self.assertRaisesRegex(MODULE.EvidenceError, "collector start"):
+                    MODULE.produce_record(pathlib.Path(temporary).resolve(), self.commit, self.run_id)
 
     def test_direct_producer_rejects_dirty_or_wrong_checkout_before_result_read(self):
         with mock.patch.object(MODULE, "require_clean_source_checkout", create=True) as guard:
