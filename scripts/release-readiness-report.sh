@@ -1043,10 +1043,21 @@ elif kind == "full-xctest":
     verifier_spec = importlib.util.spec_from_file_location("supported_macos_host_evidence", verifier_path)
     verifier = importlib.util.module_from_spec(verifier_spec)
     verifier_spec.loader.exec_module(verifier)
+    tests_result = subprocess.run(
+        ["/usr/bin/xcrun", "xcresulttool", "get", "test-results", "tests", "--path", payload["xcresult"]],
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    if tests_result.returncode != 0:
+        fail("xcresulttool rejected the retained test tree")
+    try:
+        test_tree = json.loads(tests_result.stdout)
+    except json.JSONDecodeError:
+        fail("xcresulttool test tree is not JSON")
     try:
         verifier.verify_release_full_suite(
             summary, payload["command"], payload["testCount"],
             payload["failureCount"], payload["skippedCount"],
+            skipped_test_ids=verifier.skipped_test_ids_from_tree(test_tree),
         )
     except verifier.HostEvidenceError as error:
         fail(str(error))

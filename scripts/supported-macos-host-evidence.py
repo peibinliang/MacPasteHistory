@@ -15,6 +15,10 @@ SW_VERS_PATTERN = re.compile(
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
 MINIMUM_COMPLETE_TEST_COUNT = 700
 MAXIMUM_EXPECTED_SKIPS = 1  # The opt-in FTS scale case skips during ordinary full-suite runs.
+DOCUMENTED_RELEASE_SKIPS = frozenset({
+    "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()",
+    "SupportedMacOSEvidenceTests/testSupportedMacOSEvidence_isBoundToHostAndCandidate()",
+})
 NARROWED_TEST_FLAG = re.compile(r"(?:^|\s)-(?:only|skip)-testing(?::|=|\s|$)")
 
 
@@ -73,7 +77,7 @@ def verify_host_identity(run, summary):
             raise HostEvidenceError("xcresult destination does not match raw sw_vers host identity")
 
 
-def verify_complete_suite(summary, command):
+def verify_complete_suite(summary, command, maximum_expected_skips=MAXIMUM_EXPECTED_SKIPS):
     """Reject a targeted or too-small XCTest result presented as the full suite."""
     if not isinstance(command, str) or NARROWED_TEST_FLAG.search(command):
         raise HostEvidenceError("supported-macOS XCTest command narrows the test suite")
@@ -89,15 +93,41 @@ def verify_complete_suite(summary, command):
         total < MINIMUM_COMPLETE_TEST_COUNT
         or failed != 0
         or expected_failures != 0
-        or skipped > MAXIMUM_EXPECTED_SKIPS
+        or skipped > maximum_expected_skips
         or passed + failed + skipped != total
     ):
         raise HostEvidenceError("supported-macOS XCTest result is incomplete or has unexpected skips")
 
 
-def verify_release_full_suite(summary, command, test_count, failure_count, skipped_count):
+def skipped_test_ids_from_tree(test_tree):
+    """Read skipped XCTest case identities, excluding skipped suite aggregates."""
+    if not isinstance(test_tree, dict) or not isinstance(test_tree.get("testNodes"), list):
+        raise HostEvidenceError("complete XCTest test tree is malformed")
+    identifiers = []
+    pending = list(test_tree["testNodes"])
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            raise HostEvidenceError("complete XCTest test tree has a malformed node")
+        if node.get("nodeType") == "Test Case" and node.get("result") == "Skipped":
+            identifier = node.get("nodeIdentifier")
+            if not isinstance(identifier, str) or not identifier:
+                raise HostEvidenceError("skipped XCTest case lacks an identity")
+            identifiers.append(identifier)
+        children = node.get("children", [])
+        if not isinstance(children, list):
+            raise HostEvidenceError("complete XCTest test tree has malformed children")
+        pending.extend(children)
+    if len(identifiers) != len(set(identifiers)):
+        raise HostEvidenceError("complete XCTest test tree repeats a skipped case")
+    return set(identifiers)
+
+
+def verify_release_full_suite(
+    summary, command, test_count, failure_count, skipped_count, skipped_test_ids=None
+):
     """Bind the release gate to a complete arm64 XCTest run and its declared counts."""
-    verify_complete_suite(summary, command)
+    verify_complete_suite(summary, command, maximum_expected_skips=len(DOCUMENTED_RELEASE_SKIPS))
     try:
         tokens = shlex.split(command)
     except ValueError as error:
@@ -138,3 +168,9 @@ def verify_release_full_suite(summary, command, test_count, failure_count, skipp
         or type(skipped_count) is not int or skipped_count != summary["skippedTests"]
     ):
         raise HostEvidenceError("declared complete XCTest counts differ from the result bundle")
+    if (
+        not isinstance(skipped_test_ids, set)
+        or len(skipped_test_ids) != skipped_count
+        or not skipped_test_ids.issubset(DOCUMENTED_RELEASE_SKIPS)
+    ):
+        raise HostEvidenceError("complete XCTest has unproven or unexpected skipped cases")
