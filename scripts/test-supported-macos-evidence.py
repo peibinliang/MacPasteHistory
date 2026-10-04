@@ -3,9 +3,12 @@
 
 import hashlib
 import importlib.util
+import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 MODULE_PATH = pathlib.Path(__file__).with_name("supported-macos-evidence.py")
@@ -106,6 +109,195 @@ class SupportedMacOSEvidenceTests(unittest.TestCase):
         ):
             with self.subTest(required=required):
                 self.assertIn(required, content)
+
+    def test_readiness_reverifies_producer_evidence(self):
+        readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
+        self.assertIn(
+            '"$REPO_ROOT/scripts/supported-macos-evidence.py" verify "$1" "$candidate_commit"',
+            readiness,
+        )
+
+
+class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="supported-macos-pipeline-")
+        self.addCleanup(self.temporary.cleanup)
+        self.actual_check_checkout = MODULE.check_checkout
+        checkout = mock.patch.object(MODULE, "check_checkout")
+        checkout.start()
+        self.addCleanup(checkout.stop)
+        self.root = pathlib.Path(self.temporary.name).resolve()
+        self.commit = "a" * 40
+        self.run_dirs = {}
+        for major, build in (("14", "23J520"), ("15", "24G210")):
+            run_dir = self.root / f"run-{major}"
+            run_dir.mkdir()
+            raw = (f"ProductName:\tmacOS\nProductVersion:\t{major}.8.7\n"
+                   f"BuildVersion:\t{build}\n").encode()
+            (run_dir / "sw-vers.txt").write_bytes(raw)
+            (run_dir / "tests.xcresult").mkdir()
+            (run_dir / "tests.xcresult" / "Info.plist").write_bytes(b"xcresult fixture")
+            command = ("xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+                       "-destination 'platform=macOS,arch=arm64' "
+                       f"-resultBundlePath {run_dir / 'tests.xcresult'} test\n")
+            (run_dir / "command.txt").write_text(command)
+            self.run_dirs[major] = run_dir
+
+    def fake_xcresult(self, arguments, output_path=None):
+        result_path = pathlib.Path(arguments[arguments.index("--path") + 1])
+        major = result_path.parent.name.split("-")[-1]
+        run_id = f"run-id-{major}"
+        build = "23J520" if major == "14" else "24G210"
+        raw = (result_path.parent / "sw-vers.txt").read_bytes()
+        if arguments[:3] == ["get", "test-results", "summary"]:
+            return {"result": "Passed", "totalTestCount": 740, "passedTests": 739,
+                    "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+                    "devicesAndConfigurations": [{"device": {"architecture": "arm64",
+                        "deviceId": f"device-{major}", "osBuildNumber": build,
+                        "osVersion": f"{major}.8.7", "platform": "macOS"}}]}
+        if arguments[:3] == ["get", "test-results", "tests"]:
+            return {"testNodes": [{"nodeType": "Unit test bundle", "name": "MacPasteHistoryTests",
+                     "children": [{"nodeType": "Test Case", "nodeIdentifier": MODULE.TEST_IDENTIFIER,
+                                   "result": "Passed"}]}]}
+        if arguments[:2] == ["export", "attachments"]:
+            output_path.mkdir()
+            attachment = {"schemaVersion": 1, "candidateCommit": self.commit,
+                          "evidenceRunID": run_id, "runner": f"macos-{major}",
+                          "hostname": f"synthetic-host-{major}", "architecture": "arm64",
+                          "swVersOutput": raw.decode(),
+                          "swVersOutputSha256": hashlib.sha256(raw).hexdigest()}
+            (output_path / "fixture.json").write_text(json.dumps(attachment))
+            manifest = [{"testIdentifier": MODULE.TEST_IDENTIFIER, "attachments": [{
+                "deviceId": f"device-{major}", "isAssociatedWithFailure": False,
+                "suggestedHumanReadableName": "Supported macOS host evidence_0_fixture.json",
+                "exportedFileName": "fixture.json"}]}]
+            (output_path / "manifest.json").write_text(json.dumps(manifest))
+            return None
+        raise AssertionError(arguments)
+
+    def produce(self, major):
+        run_dir = self.run_dirs[major]
+        return MODULE.produce_run(run_dir, self.commit, f"run-id-{major}",
+                                  f"macos-{major}", run_dir / "command.txt")
+
+    def test_produce_merge_and_verify_reexport_original_attachment(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult) as caller:
+            for major in ("14", "15"):
+                self.produce(major)
+            merged_path = self.root / "supported-macos.json"
+            MODULE.merge(self.run_dirs["14"], self.run_dirs["15"], merged_path)
+            merged = MODULE.verify(merged_path, self.commit)
+            self.assertEqual([run["macOS"] for run in merged["runs"]], ["14", "15"])
+            self.assertTrue(all(pathlib.Path(run["hostAttachment"]).is_absolute()
+                                for run in merged["runs"]))
+            self.assertGreaterEqual(caller.call_count, 12)
+
+    def test_cli_produce_merge_and_verify(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            for major in ("14", "15"):
+                directory = self.run_dirs[major]
+                MODULE.main(["produce-run", "--evidence-dir", str(directory),
+                             "--candidate-commit", self.commit, "--run-id", f"run-id-{major}",
+                             "--runner", f"macos-{major}", "--command-file",
+                             str(directory / "command.txt")])
+            output = self.root / "supported-macos.json"
+            MODULE.main(["merge", "--macos-14", str(self.run_dirs["14"]),
+                         "--macos-15", str(self.run_dirs["15"]), "--output", str(output)])
+            MODULE.main(["verify", str(output), self.commit])
+            self.assertTrue(output.is_file())
+
+    def test_verify_rejects_changed_raw_output_after_merge(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            for major in ("14", "15"):
+                self.produce(major)
+            merged_path = self.root / "supported-macos.json"
+            MODULE.merge(self.run_dirs["14"], self.run_dirs["15"], merged_path)
+            (self.run_dirs["14"] / "sw-vers.txt").write_bytes(b"changed")
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.verify(merged_path, self.commit)
+
+    def test_produce_rejects_narrowed_suite_and_bad_attachment(self):
+        run_dir = self.run_dirs["14"]
+        (run_dir / "command.txt").write_text(
+            (run_dir / "command.txt").read_text().replace(" test\n", " -only-testing:OneTest test\n"))
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.produce("14")
+
+    def test_merge_rejects_duplicate_run_id(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            self.produce("14")
+            self.produce("15")
+            second = self.run_dirs["15"] / "run-evidence.json"
+            data = json.loads(second.read_text())
+            data["evidenceRunID"] = "run-id-14"
+            second.write_text(json.dumps(data))
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.merge(self.run_dirs["14"], self.run_dirs["15"],
+                             self.root / "supported-macos.json")
+
+    def test_verify_rejects_replaced_retained_attachment(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            for major in ("14", "15"):
+                self.produce(major)
+            merged_path = self.root / "supported-macos.json"
+            MODULE.merge(self.run_dirs["14"], self.run_dirs["15"], merged_path)
+            (self.run_dirs["15"] / "host-attachment.json").write_text("{}")
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.verify(merged_path, self.commit)
+
+    def test_produce_rejects_failed_host_test(self):
+        def failed_test(arguments, output_path=None):
+            result = self.fake_xcresult(arguments, output_path)
+            if arguments[:3] == ["get", "test-results", "tests"]:
+                result["testNodes"][0]["children"][0]["result"] = "Failed"
+            return result
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=failed_test):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.produce("14")
+
+    def test_produce_rejects_wrong_attachment_run_id(self):
+        def wrong_run(arguments, output_path=None):
+            result = self.fake_xcresult(arguments, output_path)
+            if arguments[:2] == ["export", "attachments"]:
+                attachment_path = output_path / "fixture.json"
+                attachment = json.loads(attachment_path.read_text())
+                attachment["evidenceRunID"] = "another-run"
+                attachment_path.write_text(json.dumps(attachment))
+            return result
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=wrong_run):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.produce("14")
+
+    def test_produce_rejects_symlinked_raw_file(self):
+        run_dir = self.run_dirs["14"]
+        target = run_dir / "raw-copy.txt"
+        target.write_bytes((run_dir / "sw-vers.txt").read_bytes())
+        (run_dir / "sw-vers.txt").unlink()
+        (run_dir / "sw-vers.txt").symlink_to(target)
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.produce("14")
+
+    def test_produce_rejects_nonexclusive_output(self):
+        run_dir = self.run_dirs["14"]
+        (run_dir / "host-attachment.json").write_text("existing")
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(FileExistsError):
+                self.produce("14")
+
+    def test_checkout_rejects_wrong_head_or_tracked_changes(self):
+        with mock.patch.object(MODULE.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, "b" * 40 + "\n", ""),
+        ]):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.actual_check_checkout(self.commit)
+        with mock.patch.object(MODULE.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, self.commit + "\n", ""),
+            subprocess.CompletedProcess([], 0, " M changed.swift\n", ""),
+        ]):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.actual_check_checkout(self.commit)
 
 
 if __name__ == "__main__":
