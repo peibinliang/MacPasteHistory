@@ -20,7 +20,9 @@ TEST_IDENTIFIER = (
 )
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
-ATTACHMENT_KEYS = {"schemaVersion", "candidateCommit", "sourceCommit", "evidenceRunID"}
+ATTACHMENT_KEYS = {
+    "schemaVersion", "candidateCommit", "sourceCommit", "sourceTreeClean", "evidenceRunID",
+}
 EVIDENCE_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "status", "evidenceRunID", "command",
     "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount",
@@ -83,11 +85,13 @@ def host_verifier():
 def validate_source_attachment(attachment, manifest_row, summary, commit, run_id):
     require(type(attachment) is dict and set(attachment) == ATTACHMENT_KEYS,
             "source attachment has missing or unexpected fields")
-    require(attachment["schemaVersion"] == 1, "source attachment schema mismatch")
+    require(attachment["schemaVersion"] == 2, "source attachment schema mismatch")
     require(isinstance(commit, str) and HEX40.fullmatch(commit) is not None,
             "candidate commit is malformed")
     require(attachment["candidateCommit"] == commit and attachment["sourceCommit"] == commit,
             "XCTest source commit differs from the candidate")
+    require(attachment["sourceTreeClean"] is True,
+            "XCTest source checkout was not clean at test time")
     require(isinstance(run_id, str) and run_id and attachment["evidenceRunID"] == run_id,
             "XCTest run ID differs from the evidence record")
 
