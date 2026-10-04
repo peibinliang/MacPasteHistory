@@ -2,6 +2,12 @@
 
 ## 2026-10-05
 
+### V1.1 macOS 14/15 evidence producer alignment, partial
+
+- RED/GREEN 工作流合同发现手动 macOS 14/15 矩阵使用通用 `platform=macOS`，而 readiness 要求 `platform=macOS,arch=arm64`；因此旧工作流即使成功，也无法直接满足当前证据契约。
+- 工作流现在对 XCTest、Debug 和 Release 使用一致的 arm64 destination，并把原始 `sw_vers` 输出及其 SHA-256 作为独立文件上传。静态合同测试通过；工作流尚未获授权推送或执行。
+- 这尚未把原始主机输出与 xcresult 的同次运行标识绑定，也没有生成可供 readiness 验证的正式 macOS 14/15 JSON。PD-022、PD-018 和相关发布门禁继续开放；应用运行时、数据库及权限没有变化。
+
 ### V1.1 manual QA final-outcome guard, in progress
 
 - A RED/GREEN validator regression found that `N/A`, `❌ Fail`, and `⚠️ Blocked` could remain in V1.1 manual feature or upgrade failure rows while strict-final readiness only required six upgrade success rows. Strict-final now requests exact `✅ Pass` for the required Pinned Slots, Application Rules, Tags/Collections, Search V2, and all twelve upgrade rows. This is a fail-closed technical guard, not direct manual QA evidence or a product waiver; PD-024 stays open for scope decisions.

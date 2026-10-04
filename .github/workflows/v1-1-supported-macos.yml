@@ -25,10 +25,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/supported-macos-evidence
+          sw_vers > build/supported-macos-evidence/sw-vers.txt
+          shasum -a 256 build/supported-macos-evidence/sw-vers.txt > build/supported-macos-evidence/sw-vers.sha256
           {
             echo "runner=${{ matrix.os }}"
             echo "commit=${GITHUB_SHA}"
-            sw_vers
+            cat build/supported-macos-evidence/sw-vers.txt
             uname -m
             xcodebuild -version
             xcodebuild -showsdks
@@ -83,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test \
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test \
             2>&1 | tee build/supported-macos-evidence/tests.log
 
       - name: Build Debug
@@ -91,7 +93,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath build/supported-macos-evidence/debug.xcresult build \
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath build/supported-macos-evidence/debug.xcresult build \
             2>&1 | tee build/supported-macos-evidence/debug.log
 
       - name: Build Release
@@ -99,7 +101,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath build/supported-macos-evidence/release.xcresult build \
+          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath build/supported-macos-evidence/release.xcresult build \
             2>&1 | tee build/supported-macos-evidence/release.log
 
       - name: Upload verification evidence
@@ -109,6 +111,8 @@ jobs:
           name: v1-1-supported-macos-${{ matrix.os }}-${{ github.run_id }}
           path: |
             build/supported-macos-evidence/environment.txt
+            build/supported-macos-evidence/sw-vers.txt
+            build/supported-macos-evidence/sw-vers.sha256
             build/supported-macos-evidence/*.log
             build/supported-macos-evidence/*.xcresult
           if-no-files-found: warn

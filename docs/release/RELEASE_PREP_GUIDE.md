@@ -695,6 +695,8 @@ scripts/verify-supported-macos-targets.sh
 
 该脚本只证明支持版本声明一致；不能替代 macOS 14.x、15.x 和当前系统上的真实安装、启动和核心功能 QA。
 
+仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并保留 `sw-vers.txt`、相邻 SHA-256、环境摘要、日志和 xcresult。工作流产物目前还没有与 xcresult 内同次运行标识绑定的可信 attestation；单独上传或手写主机版本 JSON 不能满足 PD-022，也不能替代以下真实安装和 GUI 验证。
+
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|
 | 14.0 Sonoma | 物理机/虚拟机 | 无 |
