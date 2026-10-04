@@ -59,11 +59,19 @@ then
     fail "every checkout step must be pinned to actions/checkout@v4"
 fi
 require_pattern "environment summary must record sw_vers" '(^|[[:space:]/])sw_vers([[:space:]>]|$)'
+require_pattern "workflow must retain raw sw_vers output" \
+    'sw_vers[[:space:]]*>[[:space:]]*build/supported-macos-evidence/sw-vers\.txt'
+require_pattern "workflow must retain raw sw_vers SHA-256" \
+    'shasum[[:space:]]+-a[[:space:]]+256[[:space:]]+build/supported-macos-evidence/sw-vers\.txt'
 require_pattern "environment summary must record xcodebuild version" 'xcodebuild[[:space:]]+(-version|--version)'
 require_pattern "file-reference validation must avoid regeneration" \
     'scripts/validate-xcode-file-references\.sh[[:space:]]+--skip-generate'
 
 require_pattern "workflow must run the complete XCTest suite" 'xcodebuild([^#]*[[:space:]])test([[:space:]\\]|$)'
+require_pattern "XCTest must target the readiness arm64 destination" \
+    "xcodebuild[^#]*-destination 'platform=macOS,arch=arm64'[^#]* test"
+reject_pattern "XCTest must not use the readiness-incompatible generic destination" \
+    "-destination 'platform=macOS'[^#]* test"
 reject_pattern "workflow must not narrow the XCTest suite" '-only-testing:|-skip-testing:'
 require_pattern "workflow must perform a Debug build" \
     'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Debug([^#]*[[:space:]])build([[:space:]\\]|$)'
@@ -110,6 +118,10 @@ require_pattern "uploaded evidence must include xcresult bundles" '\.xcresult'
 require_pattern "uploaded evidence must include logs" '\.log'
 require_pattern "uploaded evidence must include an environment summary" \
     '(environment|environment-summary|environment_summary|environment\.txt)'
+require_pattern "uploaded evidence must include raw sw_vers output" \
+    'build/supported-macos-evidence/sw-vers\.txt'
+require_pattern "uploaded evidence must include raw sw_vers digest" \
+    'build/supported-macos-evidence/sw-vers\.sha256'
 
 reject_pattern "workflow must not access repository secrets" '\$\{\{[[:space:]]*secrets\.'
 reject_pattern "workflow must not sign or notarize artifacts" \
