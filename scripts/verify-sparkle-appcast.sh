@@ -14,6 +14,7 @@ appcast_path=""
 archive_path=""
 expected_public_key=""
 extract_dir=""
+require_cryptographic_signature=0
 
 usage() {
     cat <<'EOF'
@@ -23,11 +24,13 @@ Usage: scripts/verify-sparkle-appcast.sh \
   --expected-public-key PUBLIC_KEY \
   [--expected-version VERSION] \
   [--expected-build BUILD] \
-  [--expected-url URL]
+  [--expected-url URL] \
+  [--require-cryptographic-signature]
 
 Verify a Sparkle appcast, adjacent archive checksum, embedded app identity,
-and committed EdDSA public key. Version options default to V1.0.2 for backward
-compatibility. The public key is never printed.
+and committed EdDSA public key. The optional strict mode verifies the archive
+bytes against the appcast signature using that public key. Version options
+default to V1.0.2 for backward compatibility. The public key is never printed.
 EOF
 }
 
@@ -265,6 +268,9 @@ while [[ $# -gt 0 ]]; do
             expected_archive_name="$(basename "$expected_url")"
             shift
             ;;
+        --require-cryptographic-signature)
+            require_cryptographic_signature=1
+            ;;
         -h|--help)
             usage
             exit 0
@@ -352,6 +358,13 @@ archive_length="$(/usr/bin/stat -f '%z' "$archive_path")"
 if ! is_valid_signature_shape "$enclosure_signature"; then
     fail "sparkle:edSignature must be strict Base64 for a 64-byte Ed25519 signature"
 fi
+if [[ "$require_cryptographic_signature" -eq 1 ]]; then
+    require_command /usr/bin/swift
+    if ! /usr/bin/swift "$REPO_ROOT/scripts/verify-sparkle-ed-signature.swift" \
+        "$archive_path" "$expected_public_key" "$enclosure_signature" >/dev/null; then
+        fail "sparkle:edSignature does not cryptographically verify against archive bytes"
+    fi
+fi
 
 checksum_line_count="$(awk 'NF {count += 1} END {print count + 0}' "$archive_path.sha256")"
 [[ "$checksum_line_count" == "1" ]] || fail "adjacent SHA-256 file must contain exactly one checksum"
@@ -401,7 +414,11 @@ echo "| Archive | \`$archive_path\` |"
 echo "| Archive bytes | \`$archive_length\` |"
 echo "| SHA-256 | \`verified\` |"
 echo "| EdDSA signature field | \`strict 64-byte Base64 shape verified\` |"
-echo "| Cryptographic authenticity | \`deferred to Sparkle generate_appcast and client verification\` |"
+if [[ "$require_cryptographic_signature" -eq 1 ]]; then
+    echo "| Cryptographic authenticity | \`Ed25519 archive signature verified with committed public key\` |"
+else
+    echo "| Cryptographic authenticity | \`not checked; use --require-cryptographic-signature for release gating\` |"
+fi
 echo "| Public key | \`matches source Info.plist\` |"
 echo
 echo "Status: PASS"

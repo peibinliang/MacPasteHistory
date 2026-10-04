@@ -93,6 +93,7 @@ mkdir -p \
     "$archive_app/Contents/MacOS"
 
 cp "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" "$fixture_repo/scripts/verify-sparkle-appcast.sh" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/verify-sparkle-ed-signature.swift" "$fixture_repo/scripts/verify-sparkle-ed-signature.swift"
 cp "$REPO_ROOT/scripts/generate-sparkle-appcast.sh" "$fixture_repo/scripts/generate-sparkle-appcast.sh" 2>/dev/null || true
 cp "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" "$source_plist"
 
@@ -130,6 +131,14 @@ expect_success \
     --appcast "$appcast_path" \
     --archive "$archive_path" \
     --expected-public-key "$EXPECTED_PUBLIC_KEY"
+expect_failure_containing \
+    "shape-only signature must fail cryptographic gate" \
+    "sparkle:edSignature does not cryptographically verify" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$appcast_path" \
+    --archive "$archive_path" \
+    --expected-public-key "$EXPECTED_PUBLIC_KEY" \
+    --require-cryptographic-signature
 
 v103_release_dir="$fixture_repo/release-v1.0.3"
 v103_archive_app="$TEST_ROOT/archive-v1.0.3/粘易.app"

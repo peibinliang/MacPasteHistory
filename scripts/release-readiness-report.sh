@@ -248,6 +248,11 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
+sparkle_signature_gate_args=()
+if [[ "$strict_final" -eq 1 ]]; then
+    sparkle_signature_gate_args+=(--require-cryptographic-signature)
+fi
+
 validate_output_path() {
     local target="$1"
     local option="$2"
@@ -1219,7 +1224,8 @@ else
         --expected-public-key "$expected_public_key" \
         --expected-version 1.1.0 \
         --expected-build 8 \
-        --expected-url "$expected_candidate_url"; then
+        --expected-url "$expected_candidate_url" \
+        "${sparkle_signature_gate_args[@]}"; then
         :
     else
         add_blocker "Candidate local appcast failed isolated Sparkle verification."
@@ -1463,7 +1469,8 @@ else
         "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
         --appcast "$appcast_path" \
         --archive "$formal_update_archive" \
-        --expected-public-key "$expected_public_key"; then
+        --expected-public-key "$expected_public_key" \
+        "${sparkle_signature_gate_args[@]}"; then
         add_blocker "Sparkle appcast failed URL, length, signature, checksum, version, bundle ID, or public-key validation."
     fi
 fi
