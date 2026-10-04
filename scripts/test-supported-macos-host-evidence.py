@@ -109,6 +109,57 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
         with self.assertRaises(MODULE.HostEvidenceError):
             MODULE.verify_complete_suite(self.summary, "xcodebuild -scheme MacPasteHistory test")
 
+    def test_release_full_suite_accepts_exact_destination_and_counts(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+        })
+        MODULE.verify_release_full_suite(
+            self.summary,
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination 'platform=macOS,arch=arm64' test",
+            test_count=740,
+            failure_count=0,
+            skipped_count=1,
+        )
+
+    def test_release_full_suite_rejects_narrowed_or_tiny_run(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 740,
+            "failedTests": 0, "skippedTests": 0, "expectedFailures": 0,
+        })
+        base = "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination platform=macOS,arch=arm64"
+        for suffix in (
+            "-only-testing:MacPasteHistoryTests/OneTest test",
+            "-skip-testing:MacPasteHistoryTests/OtherTest test",
+        ):
+            with self.subTest(suffix=suffix), self.assertRaises(MODULE.HostEvidenceError):
+                MODULE.verify_release_full_suite(self.summary, f"{base} {suffix}", 740, 0, 0)
+        self.summary.update({"totalTestCount": 1, "passedTests": 1})
+        with self.assertRaises(MODULE.HostEvidenceError):
+            MODULE.verify_release_full_suite(self.summary, f"{base} test", 1, 0, 0)
+
+    def test_release_full_suite_rejects_wrong_destination_and_declared_counts(self):
+        self.summary.update({
+            "result": "Passed", "totalTestCount": 740, "passedTests": 739,
+            "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
+        })
+        for destination in ("platform=macOS", "platform=macOS,arch=x86_64"):
+            command = f"xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination {destination} test"
+            with self.subTest(destination=destination), self.assertRaises(MODULE.HostEvidenceError):
+                MODULE.verify_release_full_suite(self.summary, command, 740, 0, 1)
+        correct_command = (
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 test"
+        )
+        for counts in ((739, 0, 1), (740, 1, 1), (740, 0, 0)):
+            with self.subTest(counts=counts), self.assertRaises(MODULE.HostEvidenceError):
+                MODULE.verify_release_full_suite(self.summary, correct_command, *counts)
+
+    def test_readiness_calls_release_full_suite_verifier(self):
+        readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
+        self.assertIn("verify_release_full_suite(", readiness)
+
 
 if __name__ == "__main__":
     unittest.main()
