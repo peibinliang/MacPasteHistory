@@ -60,6 +60,21 @@ class ManualOutcomeGateTests(unittest.TestCase):
         )
         self.assertNotIn("requires ✅ Pass", result.stdout + result.stderr)
 
+    def test_nonfinal_record_keeps_nonpass_outcome_without_final_blocker(self):
+        original = next(
+            line for line in self.all_pass.splitlines()
+            if line.startswith("| Tag entry points |")
+        )
+        changed = original.replace("| ✅ Pass |", "| ⚠️ Blocked |", 1)
+        self.record.write_text(self.all_pass.replace(original, changed, 1), encoding="utf-8")
+        result = subprocess.run(
+            [str(VALIDATOR), "--allow-adhoc", str(self.record)],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        self.assertIn("# Manual QA Record Validation", result.stdout)
+        self.assertNotIn("requires ✅ Pass", result.stdout + result.stderr)
+        self.assertNotIn("V1.1 manual feature or upgrade outcomes are not all direct passes", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
