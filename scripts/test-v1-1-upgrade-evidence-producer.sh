@@ -241,6 +241,27 @@ PY
     [[ -d "$TEST_ROOT/held-published" ]] || failures+=("original published evidence was not retained by fixture")
 
     rm -rf "$OUTPUT"
+    rehash_hook="$TEST_ROOT/rehash-after-publication"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+        'printf forged >"$MACPASTE_HISTORY_PUBLISHED_OUTPUT/baseline.sha256"' \
+        '/usr/bin/python3 "$MACPASTE_HISTORY_MANIFEST_SCRIPT" "$MACPASTE_HISTORY_PUBLISHED_OUTPUT" "$MACPASTE_HISTORY_EXPECTED_COMMIT" "$MACPASTE_HISTORY_EXPECTED_RUN_ID" test-fixture "$MACPASTE_HISTORY_PUBLISHED_OUTPUT/.upgrade-evidence-produced"' \
+        'printf invoked >"$MACPASTE_HISTORY_HOOK_MARKER"' >"$rehash_hook"
+    chmod +x "$rehash_hook"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$XCRUN" \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_PUBLISH_HOOK="$rehash_hook" \
+        MACPASTE_HISTORY_PUBLISHED_OUTPUT="$OUTPUT" \
+        MACPASTE_HISTORY_MANIFEST_SCRIPT="$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        MACPASTE_HISTORY_EXPECTED_COMMIT="$COMMIT" \
+        MACPASTE_HISTORY_EXPECTED_RUN_ID="$RUN_ID" \
+        MACPASTE_HISTORY_HOOK_MARKER="$TEST_ROOT/after-publish-rehash-invoked" \
+        "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+            --output-dir "$OUTPUT" --candidate-commit "$COMMIT" >/dev/null 2>&1; then
+        failures+=("rehashing a mutated published artifact was accepted")
+    fi
+    [[ -f "$TEST_ROOT/after-publish-rehash-invoked" ]] || failures+=("post-publication rehash hook was not exercised")
+
+    rm -rf "$OUTPUT"
     collision_hook="$TEST_ROOT/create-collision"
     printf '%s\n' '#!/usr/bin/env bash' 'mkdir "$MACPASTE_HISTORY_COLLISION_OUTPUT"' \
         'printf competitor >"$MACPASTE_HISTORY_COLLISION_OUTPUT/owned-by-competitor"' >"$collision_hook"
