@@ -14,6 +14,10 @@ TEST_IDENTIFIER = (
     "FTSScalePerformanceTests/"
     "testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()"
 )
+TEST_IDENTIFIER_URL = (
+    "test://com.apple.xcode/MacPasteHistory/MacPasteHistoryTests/"
+    "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates"
+)
 TIERS = frozenset(("10k", "50k", "100k"))
 
 
@@ -62,6 +66,8 @@ def extract(source, tier, output):
     row = manifest[0]
     if row.get("testIdentifier") != TEST_IDENTIFIER:
         raise ValueError("attachment manifest has the wrong test identifier")
+    if "testIdentifierURL" in row and row["testIdentifierURL"] != TEST_IDENTIFIER_URL:
+        raise ValueError("attachment manifest has the wrong test identifier URL")
     attachments = row.get("attachments")
     if not isinstance(attachments, list) or len(attachments) != 1:
         raise ValueError("expected exactly one FTS scale attachment")

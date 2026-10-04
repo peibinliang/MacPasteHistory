@@ -14,6 +14,10 @@ TEST_IDENTIFIER = (
     "FTSScalePerformanceTests/"
     "testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates()"
 )
+TEST_IDENTIFIER_URL = (
+    "test://com.apple.xcode/MacPasteHistory/MacPasteHistoryTests/"
+    "FTSScalePerformanceTests/testRequestedScaleTier_meetsCorrectnessCapabilityJournalAndLatencyGates"
+)
 
 
 class FTSScaleAttachmentExtractionTests(unittest.TestCase):
@@ -29,7 +33,11 @@ class FTSScaleAttachmentExtractionTests(unittest.TestCase):
             "suggestedHumanReadableName": "FTS scale matrix 10k_0_fixture.txt",
             "exportedFileName": "fixture.txt",
         }
-        self.rows = [{"testIdentifier": TEST_IDENTIFIER, "attachments": [self.attachment]}]
+        self.rows = [{
+            "testIdentifier": TEST_IDENTIFIER,
+            "testIdentifierURL": TEST_IDENTIFIER_URL,
+            "attachments": [self.attachment],
+        }]
         (self.exported / "fixture.txt").write_text("tier=10k", encoding="utf-8")
 
     def run_extractor(self, *, manifest=None, tier="10k", exported=None, output=None):
@@ -58,6 +66,10 @@ class FTSScaleAttachmentExtractionTests(unittest.TestCase):
         self.assert_rejected()
         self.rows[0]["testIdentifier"] = TEST_IDENTIFIER
         self.rows.append({"testIdentifier": "OtherTests/testSomething()", "attachments": []})
+        self.assert_rejected()
+
+    def test_wrong_test_identifier_url_is_rejected(self):
+        self.rows[0]["testIdentifierURL"] = TEST_IDENTIFIER_URL + "Other"
         self.assert_rejected()
 
     def test_wrong_tier_name_or_duplicate_attachment_is_rejected(self):
