@@ -38,6 +38,7 @@ result_identity=""
 work=""
 stage=""
 stage_owned=0
+stage_identity=""
 published_owned=0
 published_identity=""
 launch_environment_configured=0
@@ -61,7 +62,10 @@ cleanup() {
         fi
     fi
     if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then rm -rf "$work"; fi
-    if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" ]]; then rm -rf "$stage"; fi
+    if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" \
+        && "$(/usr/bin/stat -f '%d:%i' "$stage" 2>/dev/null || true)" == "$stage_identity" ]]; then
+        rm -rf "$stage"
+    fi
     if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
         && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]]; then
         rm -rf "$output_dir"
@@ -134,6 +138,7 @@ fi
 work="$(mktemp -d /private/tmp/macpastehistory-v11-producer.XXXXXX)"
 stage="$(mktemp -d "$output_parent/.macpastehistory-v11-evidence.XXXXXX")"
 stage_owned=1
+stage_identity="$(/usr/bin/stat -f '%d:%i' "$stage")"
 "$XCRUN" xcresulttool get test-results summary --path "$xcresult" >"$work/summary.json"
 "$XCRUN" xcresulttool get test-results tests --path "$xcresult" >"$work/tests.json"
 /usr/bin/python3 "$VALIDATOR" "$work/summary.json" "$work/tests.json"
@@ -218,7 +223,10 @@ if [[ -n "${MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK:-}" ]]; then
     [[ "$test_mode" == 1 && -x "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK" ]] || exit 1
     "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_BEFORE_PUBLISH_HOOK"
 fi
-stage_identity="$(/usr/bin/stat -f '%d:%i' "$stage")"
+[[ -d "$stage" && ! -L "$stage" \
+    && "$(/usr/bin/stat -f '%d:%i' "$stage")" == "$stage_identity" ]] || {
+    echo "Evidence stage ownership changed before publication." >&2; exit 1;
+}
 /usr/bin/python3 "$REPO_ROOT/scripts/rename-directory-exclusive.py" "$stage" "$output_dir"
 [[ -d "$output_dir" && ! -e "$stage" ]] || { echo "Atomic evidence publication failed." >&2; exit 1; }
 [[ "$(/usr/bin/stat -f '%d:%i' "$output_dir")" == "$stage_identity" ]] || { echo "Published evidence identity changed." >&2; exit 1; }
