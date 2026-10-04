@@ -594,9 +594,13 @@ build="${version_build##*-}"
 version="${version_build%-$build}"
 archive_length="$(/usr/bin/stat -f '%z' "$archive_path")"
 valid_signature_shape="$(
-    /bin/dd if=/dev/zero bs=64 count=1 2>/dev/null \
-        | /usr/bin/base64 \
-        | /usr/bin/tr -d '\r\n'
+    if [[ -n "${SPARKLE_FIXTURE_SIGNATURE:-}" ]]; then
+        printf '%s' "$SPARKLE_FIXTURE_SIGNATURE"
+    else
+        /bin/dd if=/dev/zero bs=64 count=1 2>/dev/null \
+            | /usr/bin/base64 \
+            | /usr/bin/tr -d '\r\n'
+    fi
 )"
 signature_attribute=" sparkle:edSignature=\"$valid_signature_shape\""
 if [[ "${SPARKLE_UNSIGNED_FIXTURE:-0}" == "1" ]]; then
@@ -619,12 +623,52 @@ chmod +x "$sparkle_bin/generate_appcast"
 rm -f "$release_dir/appcast.xml" "$fixture_repo/docs/appcast.xml"
 export SPARKLE_ARGS_RECORD="$sparkle_args_record"
 export FORMAL_GATE_RECORD="$formal_gate_record"
-expect_success \
-    "appcast generator verifies before copying" \
+expect_failure_containing \
+    "appcast generator rejects shape-only signature" \
+    "sparkle:edSignature does not cryptographically verify" \
     "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
     --release-directory "$release_dir" \
     --sparkle-bin-directory "$sparkle_bin"
-unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD
+if [[ -e "$fixture_repo/docs/appcast.xml" ]]; then
+    add_failure "appcast generator copied shape-only XML to docs/appcast.xml."
+fi
+
+umask 077
+fixture_private_key="$TEST_ROOT/fixture-private-key"
+fixture_public_key="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = Curve25519.Signing.PrivateKey()
+try key.rawRepresentation.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+print(key.publicKey.rawRepresentation.base64EncodedString())
+' "$fixture_private_key")"
+/usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $fixture_public_key" "$source_plist"
+/usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $fixture_public_key" "$archive_app/Contents/Info.plist"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$archive_app" "$archive_path"
+(
+    cd "$release_dir"
+    /usr/bin/shasum -a 256 "$(basename "$archive_path")" >"$(basename "$archive_path").sha256"
+)
+export SPARKLE_FIXTURE_SIGNATURE="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$fixture_private_key" "$archive_path")"
+expect_success \
+    "appcast generator verifies real signature before copying" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$release_dir" \
+    --sparkle-bin-directory "$sparkle_bin"
+expect_success \
+    "integrated cryptographic appcast verification" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$release_dir/appcast.xml" \
+    --archive "$archive_path" \
+    --expected-public-key "$fixture_public_key" \
+    --require-cryptographic-signature
+unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD SPARKLE_FIXTURE_SIGNATURE
 
 if [[ ! -f "$fixture_repo/docs/appcast.xml" ]]; then
     add_failure "appcast generator did not copy verified XML to docs/appcast.xml."
