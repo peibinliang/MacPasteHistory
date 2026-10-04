@@ -19,7 +19,7 @@ names = ["supported", "unavailable", "rollback", "reopen", "cleanup-race"]
 rows=[]
 for index, (identifier, name) in enumerate(zip(ids,names)):
     filename = sys.argv[2] if index == 0 else f"safe-{index}.plist"
-    suggested = "cleanup-race.plist" if name == "cleanup-race" else f"{name}_0_fixture.plist"
+    suggested = "cleanup-race_0_29F751DF-B9AB-4CA0-9DF6-FFFCF2B13BFD.plist" if name == "cleanup-race" else f"{name}_0_fixture.plist"
     rows.append({"testIdentifier":identifier,"attachments":[{"isAssociatedWithFailure":False,"suggestedHumanReadableName":suggested,"exportedFileName":filename}]})
 json.dump(rows, open(sys.argv[1],"w"))
 PY
@@ -33,7 +33,7 @@ printf x >"$ROOT/source/safe-0.plist"
 [[ -f "$ROOT/output/cleanup-race.plist" ]] || failures+=("did not export cleanup-race.plist")
 /usr/bin/python3 - "$ROOT/source/manifest.json" <<'PY'
 import json, sys
-p=sys.argv[1]; rows=json.load(open(p)); rows[-1]["attachments"][0]["suggestedHumanReadableName"]="cleanup-race_0_fixture.plist"
+p=sys.argv[1]; rows=json.load(open(p)); rows[-1]["attachments"][0]["suggestedHumanReadableName"]="other_0_29F751DF-B9AB-4CA0-9DF6-FFFCF2B13BFD.plist"
 json.dump(rows, open(p,"w"))
 PY
 rm -rf "$ROOT/output"
