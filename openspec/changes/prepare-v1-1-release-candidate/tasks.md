@@ -12,7 +12,7 @@
 - [x] 2.2 Implement commit-scoped ZIP packaging that rejects ambiguous discovery, symlinks, unsafe nesting, dirty sources, existing output, and identity mismatch.
 - [x] 2.3 Produce ZIP checksum, release notes, and a manifest that links commit, bundle identity, version/build, universal architectures, signature, entitlements, notarization state, app checksum, archive checksum, and packaging commands.
 - [x] 2.4 Extend reusable ZIP and manifest verification with candidate mode while retaining strict Developer ID and notarization requirements for formal mode.
-- [ ] 2.5 Verify exact RC names, archive contents, manifest consistency, checksum integrity, and unchanged `docs/appcast.xml`.
+- [x] 2.5 Verify exact RC names, archive contents, manifest consistency, checksum integrity, and unchanged `docs/appcast.xml`.
 
 ## 3. Reproducible DMG Tooling
 
