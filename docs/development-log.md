@@ -2,6 +2,11 @@
 
 ## 2026-10-05
 
+### V1.1 release target task-state audit
+
+- Read-only independent audit reconciled release-candidate OpenSpec tasks 1.1–1.5 with the existing version-target fixtures, scoped verifier, `1.1.0 (8)` metadata, current guide/QA/release-note examples, and retained V1.0.x history. The positive/negative target, release-configuration, version/build, Sparkle, release-identity, and supported-target checks passed at `b9b5796`; those five previously unchecked tasks are now marked complete. This is task-state reconciliation only, not a new RC build, signing, notarization, or distribution approval.
+- A second read-only audit and passing packaging, DMG, Sparkle-artifact, and public-appcast baseline tests support marking tasks 2.2, 2.4, and 3.1–3.5 complete. Tasks 2.1 and 2.3 remain open: the no-public-appcast-write contract is not a direct packager fixture, and the manifest does not yet explicitly link the app's entitlements. Task 2.5 also stays open until a real candidate ZIP and manifest from the exact commit are retained and verified. These are tooling checks, not a claim that a real `b9b5796` RC artifact has been retained or approved.
+
 ### V1.1 supported-macOS producer contract, in progress
 
 - 为 PD-022 增加测试先行的附件校验合同：测试进程保留的主机原文、摘要、候选提交、唯一运行 ID、runner、架构和设备标识必须与 xcresult 导出的附件 manifest 及原始 `sw_vers` 文件一致；macOS 14/15 两次运行合并时必须覆盖两个版本且 run ID 不重复。七个合成正负例通过。

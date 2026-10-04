@@ -1,26 +1,26 @@
 ## 1. Version And Current-Target Alignment
 
-- [ ] 1.1 Add failing fixtures that reject stale `1.0.5 (7)` current release targets while allowing scoped historical references.
-- [ ] 1.2 Set the canonical bundle metadata and release verifiers to `1.1.0 (8)` without changing the deployment target or bundle identifier.
-- [ ] 1.3 Add a scoped current-target verifier for the version, build, archive naming, upgrade heading, guide, QA record, and Sparkle configuration.
-- [ ] 1.4 Update current release guide, QA, and V1.1 notes examples for commit-scoped RC names and final artifact names while preserving V1.0.x history.
-- [ ] 1.5 Run the positive and negative version-target, release-configuration, version/build, and Sparkle verification suite.
+- [x] 1.1 Add failing fixtures that reject stale `1.0.5 (7)` current release targets while allowing scoped historical references.
+- [x] 1.2 Set the canonical bundle metadata and release verifiers to `1.1.0 (8)` without changing the deployment target or bundle identifier.
+- [x] 1.3 Add a scoped current-target verifier for the version, build, archive naming, upgrade heading, guide, QA record, and Sparkle configuration.
+- [x] 1.4 Update current release guide, QA, and V1.1 notes examples for commit-scoped RC names and final artifact names while preserving V1.0.x history.
+- [x] 1.5 Run the positive and negative version-target, release-configuration, version/build, and Sparkle verification suite.
 
 ## 2. Immutable ZIP, Manifest, And Local Appcast Tooling
 
 - [ ] 2.1 Add failing contract fixtures for one explicit physical `粘易.app`, empty output, clean source, version/build and bundle identity, and no public appcast write.
-- [ ] 2.2 Implement commit-scoped ZIP packaging that rejects ambiguous discovery, symlinks, unsafe nesting, dirty sources, existing output, and identity mismatch.
+- [x] 2.2 Implement commit-scoped ZIP packaging that rejects ambiguous discovery, symlinks, unsafe nesting, dirty sources, existing output, and identity mismatch.
 - [ ] 2.3 Produce ZIP checksum, release notes, and a manifest that links commit, bundle identity, version/build, universal architectures, signature, entitlements, notarization state, app checksum, archive checksum, and packaging commands.
-- [ ] 2.4 Extend reusable ZIP and manifest verification with candidate mode while retaining strict Developer ID and notarization requirements for formal mode.
+- [x] 2.4 Extend reusable ZIP and manifest verification with candidate mode while retaining strict Developer ID and notarization requirements for formal mode.
 - [ ] 2.5 Verify exact RC names, archive contents, manifest consistency, checksum integrity, and unchanged `docs/appcast.xml`.
 
 ## 3. Reproducible DMG Tooling
 
-- [ ] 3.1 Add failing DMG fixtures for mounted layout, one physical app, optional `/Applications` symlink, identity, version/build, universal architecture, checksum, and absent output.
-- [ ] 3.2 Implement an explicit-app DMG builder that stages safely, creates only the permitted layout, writes an adjacent checksum, and removes validated temporary state.
-- [ ] 3.3 Implement read-only DMG verification that rejects extra files, multiple apps, symlink apps, identity mismatches, checksum drift, and non-universal executables.
-- [ ] 3.4 Integrate DMG construction into candidate packaging so DMG and ZIP originate from the same verified app checksum and source commit.
-- [ ] 3.5 Run DMG and Sparkle artifact regression tests and retain the distinct internal ad-hoc versus formal-distribution status.
+- [x] 3.1 Add failing DMG fixtures for mounted layout, one physical app, optional `/Applications` symlink, identity, version/build, universal architecture, checksum, and absent output.
+- [x] 3.2 Implement an explicit-app DMG builder that stages safely, creates only the permitted layout, writes an adjacent checksum, and removes validated temporary state.
+- [x] 3.3 Implement read-only DMG verification that rejects extra files, multiple apps, symlink apps, identity mismatches, checksum drift, and non-universal executables.
+- [x] 3.4 Integrate DMG construction into candidate packaging so DMG and ZIP originate from the same verified app checksum and source commit.
+- [x] 3.5 Run DMG and Sparkle artifact regression tests and retain the distinct internal ad-hoc versus formal-distribution status.
 
 ## 4. Isolated V1.0.5 To V1.1.0 Upgrade Evidence
 
