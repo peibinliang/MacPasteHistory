@@ -25,6 +25,7 @@ ATTACHMENT_KEYS = {
 }
 COLLECTOR_START_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "evidenceRunID", "command", "sourceRoot",
+    "collectorNonce",
 }
 EVIDENCE_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "status", "evidenceRunID", "command",
@@ -216,6 +217,9 @@ def validate_collector_start(receipt, commit, run_id, command):
             "collector start candidate or run mismatch")
     require(receipt["sourceRoot"] == str(ROOT) and receipt["command"] == command,
             "collector start source or command mismatch")
+    require(isinstance(receipt["collectorNonce"], str)
+            and re.fullmatch(r"[0-9a-f]{32}", receipt["collectorNonce"]) is not None,
+            "collector start nonce is invalid")
 
 
 def read_collector_start(directory, commit, run_id):
@@ -240,6 +244,7 @@ def write_collector_start(directory, commit, run_id):
         "schemaVersion": 1, "kind": "full-xctest-collector-start",
         "candidateCommit": commit, "evidenceRunID": run_id,
         "command": "xcodebuild test", "sourceRoot": str(ROOT),
+        "collectorNonce": os.urandom(16).hex(),
     }
     raw = (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     output = directory / "collector-start.json"
