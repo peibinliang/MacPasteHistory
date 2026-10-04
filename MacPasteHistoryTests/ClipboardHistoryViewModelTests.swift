@@ -106,6 +106,23 @@ final class ClipboardHistoryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.items.map(\.textContent), ["second", "first"])
     }
 
+    func testLoadHistoryAsync_whenSuperseded_cancelsThePreviousLoader() async throws {
+        let loader = CancellationObservingHistorySnapshotLoader()
+        viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: ClipboardWriter(pasteboard: pasteboard, restorationState: ClipboardRestorationState()),
+            historySnapshotLoader: loader
+        )
+
+        viewModel.loadHistoryAsync()
+        await loader.waitUntilFirstLoadStarts()
+        viewModel.loadHistoryAsync()
+        await loader.waitUntilFirstLoadIsCancelled()
+
+        let didCancel = await loader.didObserveFirstLoadCancellation()
+        XCTAssertTrue(didCancel)
+    }
+
     func testLoadMore_withSearchCoordinatorBeforeAnySearchStillUsesRepositoryPagination() throws {
         _ = try repository.saveText("first", sourceApp: nil, sourceBundleID: nil)
         _ = try repository.saveText("second", sourceApp: nil, sourceBundleID: nil)
@@ -382,6 +399,41 @@ private struct NoopSearchCoordinator: SearchCoordinating {
     }
 
     func cancelCurrentSearch() async {}
+}
+
+private actor CancellationObservingHistorySnapshotLoader: HistoryListSnapshotLoading {
+    private var loadCount = 0
+    private var firstLoadStarted = false
+    private var firstLoadCancelled = false
+
+    func load(query: HistoryQuery) async throws -> HistoryListSnapshot {
+        loadCount += 1
+        if loadCount == 1 {
+            firstLoadStarted = true
+            while Task.isCancelled == false {
+                await Task.yield()
+            }
+            firstLoadCancelled = true
+            throw CancellationError()
+        }
+        return HistoryListSnapshot(items: [], sourceOptions: [])
+    }
+
+    func waitUntilFirstLoadStarts() async {
+        while firstLoadStarted == false {
+            await Task.yield()
+        }
+    }
+
+    func waitUntilFirstLoadIsCancelled() async {
+        while firstLoadCancelled == false {
+            await Task.yield()
+        }
+    }
+
+    func didObserveFirstLoadCancellation() -> Bool {
+        firstLoadCancelled
+    }
 }
 
 private final class FakePasteboard: PasteboardProviding {

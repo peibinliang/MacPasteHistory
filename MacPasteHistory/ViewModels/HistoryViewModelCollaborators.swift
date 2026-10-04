@@ -20,14 +20,24 @@ struct DatabaseHistoryListSnapshotLoader: HistoryListSnapshotLoading {
     let databaseURL: URL
 
     func load(query: HistoryQuery) async throws -> HistoryListSnapshot {
-        try await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             let database = try DatabaseConnection(databaseURL: databaseURL, mode: .readOnly)
             let repository = ClipboardHistoryRepository(database: database)
+            let items = try repository.fetchHistory(query: query)
+            try Task.checkCancellation()
+            let sourceOptions = try repository.fetchSourceOptions()
+            try Task.checkCancellation()
             return HistoryListSnapshot(
-                items: try repository.fetchHistory(query: query),
-                sourceOptions: try repository.fetchSourceOptions()
+                items: items,
+                sourceOptions: sourceOptions
             )
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 }
 
