@@ -3,6 +3,7 @@
 import hashlib
 import pathlib
 import re
+import shlex
 import stat
 
 
@@ -92,3 +93,40 @@ def verify_complete_suite(summary, command):
         or passed + failed + skipped != total
     ):
         raise HostEvidenceError("supported-macOS XCTest result is incomplete or has unexpected skips")
+
+
+def verify_release_full_suite(summary, command, test_count, failure_count, skipped_count):
+    """Bind the release gate to a complete arm64 XCTest run and its declared counts."""
+    verify_complete_suite(summary, command)
+    try:
+        tokens = shlex.split(command)
+    except ValueError as error:
+        raise HostEvidenceError("complete XCTest command is malformed") from error
+    if any(character in command for character in (";", "|", "&", "<", ">", "`", "\n", "$")):
+        raise HostEvidenceError("complete XCTest command contains shell operators")
+    if not tokens or pathlib.Path(tokens[0]).name != "xcodebuild" or tokens[-1] != "test":
+        raise HostEvidenceError("complete XCTest command is not a single xcodebuild test invocation")
+
+    for flag, expected in (
+        ("-project", "MacPasteHistory.xcodeproj"),
+        ("-scheme", "MacPasteHistory"),
+        ("-destination", "platform=macOS,arch=arm64"),
+    ):
+        positions = [index for index, token in enumerate(tokens) if token == flag]
+        if len(positions) != 1 or positions[0] + 1 >= len(tokens) or tokens[positions[0] + 1] != expected:
+            raise HostEvidenceError(f"complete XCTest command has an invalid {flag} argument")
+
+    destinations = summary.get("devicesAndConfigurations")
+    if not isinstance(destinations, list) or not destinations:
+        raise HostEvidenceError("complete XCTest result has no destination")
+    for destination in destinations:
+        device = destination.get("device") if isinstance(destination, dict) else None
+        if not isinstance(device, dict) or device.get("platform") != "macOS" or device.get("architecture") != "arm64":
+            raise HostEvidenceError("complete XCTest result has a non-arm64 macOS destination")
+
+    if (
+        type(test_count) is not int or test_count != summary["totalTestCount"]
+        or type(failure_count) is not int or failure_count != summary["failedTests"]
+        or type(skipped_count) is not int or skipped_count != summary["skippedTests"]
+    ):
+        raise HostEvidenceError("declared complete XCTest counts differ from the result bundle")

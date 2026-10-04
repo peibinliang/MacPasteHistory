@@ -158,7 +158,9 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
 
     def test_readiness_calls_release_full_suite_verifier(self):
         readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
-        self.assertIn("verify_release_full_suite(", readiness)
+        evidence_block = readiness.split("verify_evidence_contract() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("import importlib.util", evidence_block)
+        self.assertIn("verify_release_full_suite(", evidence_block)
 
 
 if __name__ == "__main__":

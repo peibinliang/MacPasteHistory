@@ -840,6 +840,7 @@ verify_evidence_contract() {
     [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     /usr/bin/python3 - "$kind" "$evidence_path" "$candidate_commit" "$REPO_ROOT" <<'PY'
 import hashlib
+import importlib.util
 import json
 import os
 import plistlib
@@ -1035,12 +1036,20 @@ if kind == "coverage":
         fail("differential coverage is inconsistent or below 80 percent")
 elif kind == "full-xctest":
     exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount", "skippedCount"}, kind)
-    if payload["exitCode"] != 0 or payload["failureCount"] != 0 or not isinstance(payload["testCount"], int) or payload["testCount"] <= 0:
-        fail("complete XCTest evidence is not a non-empty zero-failure run")
-    command = payload["command"]
-    if "xcodebuild" not in command or "-scheme MacPasteHistory" not in command or " test" not in command:
-        fail("complete XCTest command is incomplete")
-    verify_xcresult(payload["xcresult"], payload["xcresultTreeSha256"], payload["testCount"])
+    if payload["exitCode"] != 0:
+        fail("complete XCTest command did not succeed")
+    summary = verify_xcresult(payload["xcresult"], payload["xcresultTreeSha256"], payload["testCount"])
+    verifier_path = os.path.join(repository, "scripts", "supported-macos-host-evidence.py")
+    verifier_spec = importlib.util.spec_from_file_location("supported_macos_host_evidence", verifier_path)
+    verifier = importlib.util.module_from_spec(verifier_spec)
+    verifier_spec.loader.exec_module(verifier)
+    try:
+        verifier.verify_release_full_suite(
+            summary, payload["command"], payload["testCount"],
+            payload["failureCount"], payload["skippedCount"],
+        )
+    except verifier.HostEvidenceError as error:
+        fail(str(error))
 elif kind in {"debug-build", "universal-release-build"}:
     exact_keys(payload, common | {"command", "exitCode", "configuration", "app", "appTreeSha256", "bundleIdentifier", "version", "build", "architectures"}, kind)
     expected_configuration = "Debug" if kind == "debug-build" else "Release"
