@@ -6,8 +6,8 @@ import os
 import pathlib
 import sys
 
-if len(sys.argv) != 3:
-    raise SystemExit("usage: rename-directory-exclusive.py SOURCE DESTINATION")
+if len(sys.argv) not in (3, 4):
+    raise SystemExit("usage: rename-directory-exclusive.py SOURCE DESTINATION [EXPECTED_DEVICE:INODE]")
 source = pathlib.Path(sys.argv[1])
 destination = pathlib.Path(sys.argv[2])
 if not source.is_absolute() or not destination.is_absolute():
@@ -20,6 +20,11 @@ if source.is_symlink() or not source.is_dir() or destination.exists() or destina
     raise SystemExit("source must be a physical directory and destination absent")
 if os.stat(source_parent).st_dev != os.stat(source).st_dev:
     raise SystemExit("source must be on destination filesystem")
+if len(sys.argv) == 4:
+    expected_identity = sys.argv[3]
+    source_identity = os.stat(source, follow_symlinks=False)
+    if expected_identity != f"{source_identity.st_dev}:{source_identity.st_ino}":
+        raise SystemExit("source ownership changed before exclusive publication")
 
 libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 renameatx_np = libc.renameatx_np

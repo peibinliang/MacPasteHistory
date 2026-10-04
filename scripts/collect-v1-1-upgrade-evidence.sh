@@ -227,7 +227,11 @@ fi
     && "$(/usr/bin/stat -f '%d:%i' "$stage")" == "$stage_identity" ]] || {
     echo "Evidence stage ownership changed before publication." >&2; exit 1;
 }
-/usr/bin/python3 "$REPO_ROOT/scripts/rename-directory-exclusive.py" "$stage" "$output_dir"
+if [[ -n "${MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_STAGE_CHECK_HOOK:-}" ]]; then
+    [[ "$test_mode" == 1 && -x "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_STAGE_CHECK_HOOK" ]] || exit 1
+    "$MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_STAGE_CHECK_HOOK"
+fi
+/usr/bin/python3 "$REPO_ROOT/scripts/rename-directory-exclusive.py" "$stage" "$output_dir" "$stage_identity"
 [[ -d "$output_dir" && ! -e "$stage" ]] || { echo "Atomic evidence publication failed." >&2; exit 1; }
 [[ "$(/usr/bin/stat -f '%d:%i' "$output_dir")" == "$stage_identity" ]] || { echo "Published evidence identity changed." >&2; exit 1; }
 stage_owned=0

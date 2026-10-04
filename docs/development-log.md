@@ -4,6 +4,7 @@
 
 ### V1.1 upgrade collector staging ownership, partial PD-020
 
+- RED checkpoint `38f490f` added a second deterministic swap after the collector's own stage-identity check but before its publication helper. The old collector ignored this seam and accepted/published the wrong path. The helper now also requires the expected creation-time device/inode and rejects a replacement before `renameatx_np`; the producer contract and upgrade verifier contract pass. This closes the reproducible check-to-helper window, not the helper's final check-to-rename race against a same-user adversary.
 - RED checkpoint `59e3215` added a producer fixture that renames the owned staging directory, places a replacement directory at the same path, and forces collection to abort. The pre-fix cleanup deleted the replacement path, demonstrating the ownership bug without touching user data.
 - The collector now captures staging device/inode immediately after creation, requires the same identity before publication, and only removes the staging path on failure when it still has that identity. The producer contract passes including the replacement-path regression. This is a path-identity guard, not yet an fd-anchored deletion guarantee against an adversarial swap between the final check and removal.
 - PD-020 remains open: the focused XCTest, attachment extractor, evidence manifest, independent verifier, and readiness gate still need one real cleanup-race attachment and attestation derivation before cleanup ownership can be claimed for a final RC.
