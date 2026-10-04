@@ -119,8 +119,11 @@ done
 if "$VALIDATOR" --allow-adhoc "${binding_args[@]}" "$binding_record" >"$binding_output" 2>&1; then
     add_failure "validator accepted a manual record bound to a different candidate"
 fi
-for field in 'Package manifest' 'Candidate DMG' 'Candidate ZIP' 'Isolated candidate appcast' \
-    'Upgrade evidence' 'Search V2 scale evidence'; do
+for field in \
+    'Package manifest' 'Candidate DMG' 'Candidate ZIP' 'Isolated candidate appcast' \
+    'Upgrade evidence' 'Supported macOS evidence' 'Differential coverage evidence' \
+    'Complete XCTest evidence' 'Debug arm64 build evidence' \
+    'Universal Release build evidence' 'Search V2 scale evidence'; do
     grep -Fq "$field does not match the readiness candidate context" "$binding_output" \
         || add_failure "validator did not reject mismatched $field candidate context"
 done
