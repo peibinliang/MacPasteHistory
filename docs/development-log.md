@@ -6,7 +6,7 @@
 
 - The manual QA validator previously checked candidate artifact and evidence paths for existence, while readiness verified its command-line candidate independently. A record from another candidate could therefore be mixed into the same readiness run.
 - Readiness now passes its exact manifest, DMG, ZIP, isolated appcast, upgrade directory, platform, coverage, full-test, build, and scale evidence paths to the record validator. The validator requires all eleven together and compares each record reference to that context; its existing manifest checks still verify commit, version/build, package checksums, and signing summary.
-- Added candidate A/B regression fixtures covering mismatched physical references, matching references, and incomplete context. The change affects release evidence validation only; application data and runtime behavior are unchanged.
+- Added candidate A/B regression fixtures covering mismatched physical references for all eleven fields, matching references, and incomplete context. The QA validator and V1.1 readiness self-tests pass. Independent review found one missing-test coverage gap, which commit `1f079bd` closed; the final review found no Critical or Important issue. The change affects release evidence validation only; application data and runtime behavior are unchanged.
 
 ### V1.1 public appcast baseline gate
 
