@@ -65,6 +65,14 @@ require_pattern "workflow must retain raw sw_vers SHA-256" \
     'shasum[[:space:]]+-a[[:space:]]+256[[:space:]]+build/supported-macos-evidence/sw-vers\.txt'
 require_pattern "workflow must bind candidate commit inside XCTest" \
     'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_CANDIDATE_COMMIT'
+require_pattern "workflow must bind the checked-out source to the test-host binary" \
+    'MACPASTE_EVIDENCE_SOURCE_COMMIT=\$GITHUB_SHA test"'
+grep -Fq 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' "$WORKFLOW" \
+    || fail "workflow must compare checked-out HEAD with the candidate commit"
+grep -Fq 'MPCandidateSourceCommit' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" \
+    || fail "test host Info.plist must embed the measured source commit"
+grep -Fq 'sourceCommit, candidateCommit' "$REPO_ROOT/MacPasteHistoryTests/SupportedMacOSEvidenceTests.swift" \
+    || fail "XCTest attachment must check the embedded source commit"
 require_pattern "workflow must bind unique run ID inside XCTest" \
     'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_EVIDENCE_RUN_ID'
 require_pattern "workflow must bind raw host output inside XCTest" \
@@ -73,16 +81,23 @@ require_pattern "environment summary must record xcodebuild version" 'xcodebuild
 require_pattern "file-reference validation must avoid regeneration" \
     'scripts/validate-xcode-file-references\.sh[[:space:]]+--skip-generate'
 
-require_pattern "workflow must run the complete XCTest suite" 'xcodebuild([^#]*[[:space:]])test([[:space:]\\]|$)'
+require_pattern "workflow must execute its retained XCTest command" \
+    'bash[[:space:]]+build/supported-macos-evidence/command\.txt'
+require_pattern "retained command must run the complete XCTest suite" \
+    'xcodebuild[^#]*-scheme MacPasteHistory[^#]* test"'
 require_pattern "XCTest must target the readiness arm64 destination" \
-    "xcodebuild[^#]*-destination 'platform=macOS,arch=arm64'[^#]* test"
+    "xcodebuild[^#]*-destination 'platform=macOS,arch=arm64'[^#]* test\""
 reject_pattern "XCTest must not use the readiness-incompatible generic destination" \
     "-destination 'platform=macOS'[^#]* test"
 reject_pattern "workflow must not narrow the XCTest suite" '-only-testing:|-skip-testing:'
 require_pattern "workflow must perform a Debug build" \
-    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Debug([^#]*[[:space:]])build([[:space:]\\]|$)'
+    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Debug([^#]*[[:space:]])build"'
 require_pattern "workflow must perform a Release build" \
-    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Release([^#]*[[:space:]])build([[:space:]\\]|$)'
+    'xcodebuild([^#]*[[:space:]])-configuration[[:space:]]+Release([^#]*[[:space:]])build"'
+require_pattern "workflow must execute its retained Debug build command" \
+    'bash[[:space:]]+build/supported-macos-evidence/debug-command\.txt'
+require_pattern "workflow must execute its retained Release build command" \
+    'bash[[:space:]]+build/supported-macos-evidence/release-command\.txt'
 
 for change in \
     add-v1-1-pinned-slots \
@@ -132,6 +147,10 @@ require_pattern "workflow must produce per-run evidence from XCTest" \
     'supported-macos-evidence\.py[[:space:]]+produce-run'
 require_pattern "uploaded evidence must include producer record" \
     'build/supported-macos-evidence/run-evidence\.json'
+require_pattern "uploaded evidence must include Debug command" \
+    'build/supported-macos-evidence/debug-command\.txt'
+require_pattern "uploaded evidence must include Release command" \
+    'build/supported-macos-evidence/release-command\.txt'
 
 reject_pattern "workflow must not access repository secrets" '\$\{\{[[:space:]]*secrets\.'
 reject_pattern "workflow must not sign or notarize artifacts" \

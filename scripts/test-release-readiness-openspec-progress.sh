@@ -306,8 +306,8 @@ then
 fi
 
 # Round-2 contract fixtures: every readiness input is independently bound to
-# executable evidence. These assertions intentionally fail until the gate
-# implementation consumes retained source evidence rather than summaries.
+# executable evidence. Some gates delegate provenance checks to their
+# dedicated producer/verifier rather than retaining the logic inline.
 for contract in \
     'PD-019 is a non-waivable' \
     'open\(payload\["changedLinesReport"\]' \
@@ -330,7 +330,9 @@ for contract in \
     'rawOutputSha256' \
     'fixtureSha256' \
     'evidenceRunID'; do
-    if ! grep -Eq "$contract" "$REPORT" "$REPO_ROOT/scripts/fts-scale-evidence.py"; then
+    if ! grep -Eq "$contract" "$REPORT" \
+        "$REPO_ROOT/scripts/fts-scale-evidence.py" \
+        "$REPO_ROOT/scripts/supported-macos-evidence.py"; then
         add_failure "readiness is missing independent Round-2 contract: $contract"
     fi
 done

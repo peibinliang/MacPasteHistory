@@ -695,9 +695,20 @@ scripts/verify-supported-macos-targets.sh
 
 该脚本只证明支持版本声明一致；不能替代 macOS 14.x、15.x 和当前系统上的真实安装、启动和核心功能 QA。
 
-仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并保留 `sw-vers.txt`、相邻 SHA-256、环境摘要、日志和 xcresult。readiness 要求 JSON 指向物理的原始 `sw-vers.txt`，声明其 SHA-256，并核对原文版本/build 与 xcresult 测试设备的版本/build/arm64 架构；只把其他系统的 xcresult 重标为 macOS 14/15 会失败。当前 V1.1 完整套件门槛还要求至少 700 项测试、零失败/预期失败、至多一个 opt-in scale 跳过，并拒绝 `-only-testing:` / `-skip-testing:`。工作流产物目前还没有与 xcresult 内同次运行标识绑定的可信 attestation 或正式 JSON producer；单独上传或手写主机版本 JSON 不能关闭 PD-022，也不能替代以下真实安装和 GUI 验证。
+仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并分别上传 `sw-vers.txt`、其 SHA-256、环境摘要、三项命令文本、`run-evidence.json`、从 xcresult 导出的 `host-attachment.json`、日志和三个 xcresult。工作流核对 checkout HEAD 与候选提交，并在测试宿主 Info.plist 嵌入该提交；`SupportedMacOSEvidenceTests` 要求嵌入值与环境候选一致，再把候选提交、唯一运行 ID、runner、主机原文及摘要保留在 XCTest 附件。未设置矩阵环境时该测试跳过。单机 producer 要求干净且与候选提交一致的 checkout，复验完整套件（至少 700 项、零失败/预期失败、至多一个 opt-in scale 跳过，不允许 `-only-testing:` / `-skip-testing:`）、原始 `sw_vers` 与 xcresult 设备版本/build/arm64、测试节点、附件内容及设备 ID；还复验 Debug/Release build 的成功状态、同一设备身份、准确配置、命令与结果树摘要。正式矩阵尚未推送或执行，本地编译、macOS 26 探针和工作流结构检查均不能替代真实 14/15 运行。
 
-正在接入的 `SupportedMacOSEvidenceTests` 会在手动矩阵中将候选提交、唯一运行 ID、runner、主机原文及摘要保留在 XCTest 附件；未设置矩阵环境时该测试跳过。该附件只有经 xcresult 导出、与原始文件及设备标识复验，且 14/15 两次真实运行均完成后才能用于正式兼容性证据。本地编译或工作流结构检查不代表矩阵已执行。
+两次真实运行产物应分别解包到不经软链接的物理目录，再在同一候选提交下合并并复验：
+
+```bash
+/usr/bin/python3 scripts/supported-macos-evidence.py merge \
+  --macos-14 /absolute/path/to/macos-14/supported-macos-evidence \
+  --macos-15 /absolute/path/to/macos-15/supported-macos-evidence \
+  --output /absolute/path/to/supported-macos-evidence.json
+/usr/bin/python3 scripts/supported-macos-evidence.py verify \
+  /absolute/path/to/supported-macos-evidence.json CANDIDATE_COMMIT
+```
+
+最终把同一 JSON 的绝对物理路径传给 `release-readiness-report.sh --supported-macos-evidence`。readiness 会重新导出 xcresult 附件并核对原文、摘要、运行 ID、提交、设备和结果树；手写摘要或重标其他系统的 xcresult 不构成通过。该证据仍不能替代以下真实安装和 GUI 验证；取得并复验 macOS 14/15 两次运行前，PD-022 及 PD-018 保持开放。
 
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|

@@ -5,8 +5,9 @@
 ### V1.1 supported-macOS producer contract, in progress
 
 - 为 PD-022 增加测试先行的附件校验合同：测试进程保留的主机原文、摘要、候选提交、唯一运行 ID、runner、架构和设备标识必须与 xcresult 导出的附件 manifest 及原始 `sw_vers` 文件一致；macOS 14/15 两次运行合并时必须覆盖两个版本且 run ID 不重复。七个合成正负例通过。
-- 这一步只实现附件与合并的纯校验逻辑；尚未接入 XCTest 附件生产、工作流产物生成及 readiness 的复验入口，不能据此关闭 PD-022 或任何正式兼容性门禁。
-- 后续 RED 合同要求 `SupportedMacOSEvidenceTests` 保留 JSON 附件、工作流注入候选提交/运行 ID/runner/原始输出，并调用 per-run producer。Swift 测试已经编译；未带工作流环境的本机聚焦运行按设计跳过，不是 macOS 14/15 兼容性通过证据。工作流本地结构校验通过；Python producer 与实际附件导出、跨 runner 合并仍在实现中。
+- `SupportedMacOSEvidenceTests` 现已保留 JSON 附件，工作流注入候选提交、唯一运行 ID、runner 与原始 `sw_vers` 文件路径；同机聚焦探针在 macOS 26.5.2 上通过且证实 `xcresulttool` 可导出附件。此探针不是 macOS 14/15 的完整套件证据。
+- 独立 review 指出仅用环境变量绑定候选提交、只验证 XCTest 不验证 Debug/Release build 均可能误报。测试宿主 Info.plist 现在嵌入工作流 checkout 的提交号，XCTest 在产生附件前要求其与候选提交一致；本机正确提交的聚焦探针通过 1/1，故意注入不同提交时按预期失败 1/1（`xcodebuild` 退出 65）。工作流实际执行保留的命令文件，并在三项运行后才生成 per-run JSON。
+- `supported-macos-evidence.py` 现提供 `produce-run`、`merge` 与 `verify`：每个 runner 的 producer 校验干净提交、完整 XCTest、主机原文和 xcresult 测试节点及附件，以及同一设备上的 Debug/Release build 命令、结果与树摘要；合并器只接受同提交、不同运行 ID 的 14/15 两次运行；readiness 重新导出附件并复验三套结果。25 项合成正负例、工作流结构测试通过。尚未推送或执行正式 macOS 14/15 矩阵，PD-022 与兼容性门禁不能据此关闭。
 
 ### V1.1 macOS 14/15 evidence producer alignment, partial
 
@@ -14,7 +15,7 @@
 - 工作流现在对 XCTest、Debug 和 Release 使用一致的 arm64 destination，并把原始 `sw_vers` 输出及其 SHA-256 作为独立文件上传。静态合同测试通过；工作流尚未获授权推送或执行。
 - readiness 新增原始 `sw_vers` 物理文件和 SHA-256 要求，直接从 xcresult summary 核对测试设备的 OS 版本、build、平台及 arm64 架构。六个单元场景覆盖有效匹配、其他系统重标、摘要篡改、build 不符、架构不符及软链接原文；这是版本错配防线，不是可信同次运行 attestation。
 - 独立审查发现真实证据成功路径缺少 Python loader import，且一项测试的 xcresult 仍可能被伪装为完整兼容矩阵。新增 RED/GREEN 回归后，readiness 现在能装载校验模块，并要求至少 700 项 XCTest、零失败/预期失败、至多一个既有 opt-in scale 跳过，同时拒绝 `-only-testing:` 和 `-skip-testing:` 命令。此最小数量仅对应 V1.1 当前约 740 项套件，仍不证明命令文本由可信 producer 生成。
-- 尚未把原始主机输出与 xcresult 的同次运行标识绑定，也没有生成可供 readiness 验证的正式 macOS 14/15 JSON。PD-022、PD-018 和相关发布门禁继续开放；应用运行时、数据库及权限没有变化。
+- 主机原文与 xcresult 同次运行标识的技术绑定已接入 producer/verifier；正式 macOS 14/15 运行尚未执行，也没有可供 final readiness 使用的两机 JSON。PD-022、PD-018 和相关发布门禁继续开放；应用运行时、数据库及权限没有变化。
 
 ### V1.1 manual QA final-outcome guard, in progress
 

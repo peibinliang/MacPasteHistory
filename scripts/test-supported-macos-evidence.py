@@ -113,7 +113,7 @@ class SupportedMacOSEvidenceTests(unittest.TestCase):
     def test_readiness_reverifies_producer_evidence(self):
         readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
         self.assertIn(
-            '"$REPO_ROOT/scripts/supported-macos-evidence.py" verify "$1" "$candidate_commit"',
+            '/usr/bin/python3 "$REPO_ROOT/scripts/supported-macos-evidence.py" verify "$1" "$candidate_commit"',
             readiness,
         )
 
@@ -137,10 +137,21 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
             (run_dir / "sw-vers.txt").write_bytes(raw)
             (run_dir / "tests.xcresult").mkdir()
             (run_dir / "tests.xcresult" / "Info.plist").write_bytes(b"xcresult fixture")
-            command = ("xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            command = (f"xcodebuild MACPASTE_EVIDENCE_SOURCE_COMMIT={self.commit} "
+                       "-project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
                        "-destination 'platform=macOS,arch=arm64' "
                        f"-resultBundlePath {run_dir / 'tests.xcresult'} test\n")
             (run_dir / "command.txt").write_text(command)
+            for configuration in ("Debug", "Release"):
+                stem = configuration.lower()
+                (run_dir / f"{stem}.xcresult").mkdir()
+                (run_dir / f"{stem}.xcresult" / "Info.plist").write_bytes(
+                    f"{configuration} build fixture".encode())
+                (run_dir / f"{stem}-command.txt").write_text(
+                    "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+                    "-destination 'platform=macOS,arch=arm64' "
+                    f"-configuration {configuration} "
+                    f"-resultBundlePath {run_dir / (stem + '.xcresult')} build\n")
             self.run_dirs[major] = run_dir
 
     def fake_xcresult(self, arguments, output_path=None):
@@ -149,6 +160,12 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
         run_id = f"run-id-{major}"
         build = "23J520" if major == "14" else "24G210"
         raw = (result_path.parent / "sw-vers.txt").read_bytes()
+        if arguments[:2] == ["get", "build-results"]:
+            return {"actionTitle": 'Build "MacPasteHistory"', "status": "succeeded",
+                    "errorCount": 0, "errors": [],
+                    "destination": {"architecture": "arm64", "platform": "macOS",
+                                    "osVersion": f"{major}.8.7", "osBuildNumber": build,
+                                    "deviceId": f"device-{major}"}}
         if arguments[:3] == ["get", "test-results", "summary"]:
             return {"result": "Passed", "totalTestCount": 740, "passedTests": 739,
                     "failedTests": 0, "skippedTests": 1, "expectedFailures": 0,
@@ -179,6 +196,11 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
         run_dir = self.run_dirs[major]
         return MODULE.produce_run(run_dir, self.commit, f"run-id-{major}",
                                   f"macos-{major}", run_dir / "command.txt")
+
+    def inspect(self, major):
+        run_dir = self.run_dirs[major]
+        return MODULE.inspect_result(run_dir, self.commit, f"run-id-{major}",
+                                     f"macos-{major}", run_dir / "command.txt")
 
     def test_produce_merge_and_verify_reexport_original_attachment(self):
         with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult) as caller:
@@ -223,6 +245,84 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
         with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
             with self.assertRaises(MODULE.EvidenceError):
                 self.produce("14")
+
+    def test_produce_requires_source_commit_in_test_command(self):
+        run_dir = self.run_dirs["14"]
+        command_file = run_dir / "command.txt"
+        command_file.write_text(command_file.read_text().replace(self.commit, "b" * 40))
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_produce_rejects_missing_or_failed_debug_and_release_builds(self):
+        for configuration in ("debug", "release"):
+            with self.subTest(configuration=configuration, state="missing"):
+                run_dir = self.run_dirs["14"]
+                result = run_dir / f"{configuration}.xcresult"
+                result.rename(run_dir / f"{configuration}.xcresult-hidden")
+                try:
+                    with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+                        with self.assertRaises(MODULE.EvidenceError):
+                            self.inspect("14")
+                finally:
+                    (run_dir / f"{configuration}.xcresult-hidden").rename(result)
+            with self.subTest(configuration=configuration, state="failed"):
+                def failed_build(arguments, output_path=None):
+                    response = self.fake_xcresult(arguments, output_path)
+                    if (arguments[:2] == ["get", "build-results"]
+                            and pathlib.Path(arguments[arguments.index("--path") + 1]).name
+                            == f"{configuration}.xcresult"):
+                        response["status"] = "failed"
+                        response["errorCount"] = 1
+                        response["errors"] = [{"issueType": "Error", "message": "failed"}]
+                    return response
+                with mock.patch.object(MODULE, "run_xcresult", side_effect=failed_build):
+                    with self.assertRaises(MODULE.EvidenceError):
+                        self.inspect("14")
+
+    def test_produce_rejects_build_command_wrong_configuration_destination_or_bundle(self):
+        run_dir = self.run_dirs["14"]
+        command_file = run_dir / "release-command.txt"
+        original = command_file.read_text()
+        for old, replacement in (("-configuration Release", "-configuration Debug"),
+                                 ("-destination 'platform=macOS,arch=arm64'",
+                                  "-destination 'platform=macOS,arch=x86_64'"),
+                                 (f"-resultBundlePath {run_dir / 'release.xcresult'}",
+                                  f"-resultBundlePath {run_dir / 'debug.xcresult'}")):
+            with self.subTest(replacement=replacement):
+                command_file.write_text(original.replace(old, replacement))
+                with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+                    with self.assertRaises(MODULE.EvidenceError):
+                        self.inspect("14")
+        command_file.write_text(original)
+
+    def test_produce_rejects_build_result_from_other_host(self):
+        def wrong_host(arguments, output_path=None):
+            response = self.fake_xcresult(arguments, output_path)
+            if arguments[:2] == ["get", "build-results"]:
+                response["destination"]["deviceId"] = "other-device"
+            return response
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=wrong_host):
+            with self.assertRaises(MODULE.EvidenceError):
+                self.inspect("14")
+
+    def test_verify_rejects_changed_retained_build_bundle_or_command(self):
+        with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
+            for major in ("14", "15"):
+                self.produce(major)
+            merged_path = self.root / "supported-macos.json"
+            MODULE.merge(self.run_dirs["14"], self.run_dirs["15"], merged_path)
+            build_file = self.run_dirs["15"] / "debug.xcresult" / "Info.plist"
+            original = build_file.read_bytes()
+            build_file.write_bytes(b"changed")
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.verify(merged_path, self.commit)
+            build_file.write_bytes(original)
+            command_file = self.run_dirs["15"] / "release-command.txt"
+            command_file.write_text(command_file.read_text().replace(
+                "-configuration Release", "-configuration Debug"))
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.verify(merged_path, self.commit)
 
     def test_merge_rejects_duplicate_run_id(self):
         with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):

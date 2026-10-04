@@ -24,6 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p build/supported-macos-evidence
           sw_vers > build/supported-macos-evidence/sw-vers.txt
           shasum -a 256 build/supported-macos-evidence/sw-vers.txt > build/supported-macos-evidence/sw-vers.sha256
@@ -90,9 +91,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "sw_vers -productVersion && sw_vers -buildVersion && xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test" > build/supported-macos-evidence/tests-command.txt
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test \
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath $PWD/build/supported-macos-evidence/tests.xcresult MACPASTE_EVIDENCE_SOURCE_COMMIT=$GITHUB_SHA test" > build/supported-macos-evidence/command.txt
+          bash build/supported-macos-evidence/command.txt \
             2>&1 | tee build/supported-macos-evidence/tests.log
+
+      - name: Build Debug
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath $PWD/build/supported-macos-evidence/debug.xcresult build" > build/supported-macos-evidence/debug-command.txt
+          bash build/supported-macos-evidence/debug-command.txt \
+            2>&1 | tee build/supported-macos-evidence/debug.log
+
+      - name: Build Release
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath $PWD/build/supported-macos-evidence/release.xcresult build" > build/supported-macos-evidence/release-command.txt
+          bash build/supported-macos-evidence/release-command.txt \
+            2>&1 | tee build/supported-macos-evidence/release.log
 
       - name: Produce supported-macOS run evidence
         if: ${{ always() }}
@@ -104,23 +123,7 @@ jobs:
             --candidate-commit "$GITHUB_SHA" \
             --run-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }}" \
             --runner "${{ matrix.os }}" \
-            --command-file "$PWD/build/supported-macos-evidence/tests-command.txt"
-
-      - name: Build Debug
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath build/DerivedData-Debug -resultBundlePath build/supported-macos-evidence/debug.xcresult build \
-            2>&1 | tee build/supported-macos-evidence/debug.log
-
-      - name: Build Release
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -configuration Release -derivedDataPath build/DerivedData-Release -resultBundlePath build/supported-macos-evidence/release.xcresult build \
-            2>&1 | tee build/supported-macos-evidence/release.log
+            --command-file "$PWD/build/supported-macos-evidence/command.txt"
 
       - name: Upload verification evidence
         if: ${{ always() }}
@@ -131,7 +134,9 @@ jobs:
             build/supported-macos-evidence/environment.txt
             build/supported-macos-evidence/sw-vers.txt
             build/supported-macos-evidence/sw-vers.sha256
-            build/supported-macos-evidence/tests-command.txt
+            build/supported-macos-evidence/command.txt
+            build/supported-macos-evidence/debug-command.txt
+            build/supported-macos-evidence/release-command.txt
             build/supported-macos-evidence/run-evidence.json
             build/supported-macos-evidence/host-attachment.json
             build/supported-macos-evidence/*.log

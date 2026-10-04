@@ -12,13 +12,9 @@ final class SupportedMacOSEvidenceTests: XCTestCase {
             throw XCTSkip("Supported-macOS evidence is emitted only by the manual matrix workflow.")
         }
 
-        let sourceRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let checkoutCommit = try commandOutput("/usr/bin/git", arguments: [
-            "-C", sourceRoot.path, "rev-parse", "HEAD"
-        ]).trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertEqual(checkoutCommit, candidateCommit, "Evidence candidate must be the checked-out source.")
+        XCTAssertEqual(candidateCommit.count, 40)
+        let sourceCommit = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "MPCandidateSourceCommit") as? String)
+        XCTAssertEqual(sourceCommit, candidateCommit, "Test host must embed its checked-out source commit.")
 
         let retainedRaw = try Data(contentsOf: URL(fileURLWithPath: rawPath))
         let liveRaw = try commandData("/usr/bin/sw_vers")
@@ -59,13 +55,21 @@ final class SupportedMacOSEvidenceTests: XCTestCase {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         let output = Pipe()
+        let errors = Pipe()
         process.standardOutput = output
-        process.standardError = Pipe()
+        process.standardError = errors
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
+        let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw NSError(domain: "SupportedMacOSEvidenceTests", code: Int(process.terminationStatus))
+            let errorText = String(data: errorData, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw NSError(
+                domain: "SupportedMacOSEvidenceTests",
+                code: Int(process.terminationStatus),
+                userInfo: [NSLocalizedDescriptionKey: "Host identity command failed: \(executable) \(errorText)"]
+            )
         }
         return data
     }

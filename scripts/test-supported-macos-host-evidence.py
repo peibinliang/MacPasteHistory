@@ -4,7 +4,6 @@
 import hashlib
 import importlib.util
 import pathlib
-import re
 import tempfile
 import unittest
 
@@ -70,10 +69,13 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
         with self.assertRaises(MODULE.HostEvidenceError):
             MODULE.verify_host_identity(self.run, self.summary)
 
-    def test_readiness_heredoc_imports_host_verifier_loader(self):
+    def test_readiness_delegates_to_retained_attachment_verifier(self):
         readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
-        evidence_block = readiness.split("verify_evidence_contract() {", 1)[1].split("\nPY", 1)[0]
-        self.assertRegex(evidence_block, re.compile(r"^import importlib\.util$", re.MULTILINE))
+        evidence_block = readiness.split("verify_supported_macos_evidence() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn(
+            '/usr/bin/python3 "$REPO_ROOT/scripts/supported-macos-evidence.py" verify "$1" "$candidate_commit"',
+            evidence_block,
+        )
 
     def test_complete_suite_accepts_known_full_run(self):
         self.summary.update({
