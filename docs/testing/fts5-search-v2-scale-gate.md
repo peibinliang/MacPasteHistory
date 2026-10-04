@@ -9,10 +9,11 @@ The final matrix covers exact membership and `SearchRanker` ordering for indexed
 ## Reproduction
 
 ```bash
-MACPASTE_FTS_SAMPLE_COUNT=20 scripts/run-fts-scale-matrix.sh
+MACPASTE_FTS_TIERS=10k,50k,100k MACPASTE_FTS_SAMPLE_COUNT=20 \
+  scripts/run-fts-scale-matrix.sh --evidence-dir /private/tmp/v1-1-fts-scale-<candidate-sha>
 ```
 
-The script runs `FTSScaleFixtureTests` and `FTSScalePerformanceTests` with the Xcode Release configuration and `ENABLE_TESTABILITY=YES`. Each latency figure is the p95 of 20 warmed end-to-end samples alternating selective and common indexed queries; provider and ranker phases are also attached separately to the XCTest result.
+The script accepts the exact ordered `10k,50k,100k` matrix (or its space-separated equivalent) and exactly 20 samples. It rejects missing, repeated, reordered, or unknown tiers before running Xcode. It runs `FTSScaleFixtureTests` and `FTSScalePerformanceTests` with the Xcode Release configuration and `ENABLE_TESTABILITY=YES`, retaining a result bundle for each tier. Each latency figure is the p95 of 20 warmed end-to-end samples alternating selective and common indexed queries; provider and ranker phases are also attached separately to the XCTest result. The evidence producer and verifier must extract those machine attachments and bind all three bundles to one candidate commit and run ID before the release scale gate can pass; PD-021 remains open until this end-to-end path is exercised.
 
 ## Environment
 

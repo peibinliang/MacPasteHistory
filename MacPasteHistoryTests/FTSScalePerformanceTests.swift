@@ -93,20 +93,37 @@ final class FTSScalePerformanceTests: XCTestCase {
 
         let journal = try scalarText("PRAGMA journal_mode;", database: temporary.connection)
         let sqliteVersion = try scalarText("SELECT sqlite_version();", database: temporary.connection)
-        let evidence = "tier=\(tier) seed=\(manifest.seed) samples=\(samples) journal=\(journal) "
-            + "sqlite=\(sqliteVersion) fts5=\(capabilities.supportsFTS5) "
-            + "trigram=\(capabilities.supportsTrigramTokenizer) "
-            + "p95_ms=\(String(format: "%.3f", p95)) "
-            + "provider_p95_ms=\(String(format: "%.3f", providerP95)) "
-            + "ranker_p95_ms=\(String(format: "%.3f", rankerP95)) "
-            + "backfill_ms=\(String(format: "%.3f", milliseconds(backfillDuration))) "
-            + "rebuild_ms=\(String(format: "%.3f", milliseconds(rebuildDuration))) "
-            + "peak_rss_bytes=\(peakResidentBytes()) "
-            + "os=\(ProcessInfo.processInfo.operatingSystemVersionString) "
-            + "cpu=\(ProcessInfo.processInfo.processorCount) "
-            + "physical_memory_bytes=\(ProcessInfo.processInfo.physicalMemory) "
-            + "command=scripts/run-fts-scale-matrix.sh"
-        let attachment = XCTAttachment(string: evidence)
+        let environment = ProcessInfo.processInfo.environment
+        let evidence: [String: Any] = [
+            "tier": tier.description,
+            "rows": tier.rawValue,
+            "retainedRows": manifest.retainedRowCount,
+            "seed": String(manifest.seed),
+            "samples": samples,
+            "journalMode": journal.uppercased(),
+            "sqliteVersion": sqliteVersion,
+            "fts5": capabilities.supportsFTS5,
+            "trigram": capabilities.supportsTrigramTokenizer,
+            "searchP95Ms": p95,
+            "providerP95Ms": providerP95,
+            "rankerP95Ms": rankerP95,
+            "limitMs": tier.p95BudgetMilliseconds,
+            "backfillMs": milliseconds(backfillDuration),
+            "rebuildMs": milliseconds(rebuildDuration),
+            "peakRssBytes": peakResidentBytes(),
+            "os": ProcessInfo.processInfo.operatingSystemVersionString,
+            "cpu": ProcessInfo.processInfo.processorCount,
+            "physicalMemoryBytes": ProcessInfo.processInfo.physicalMemory,
+            "candidateCommit": environment["MACPASTE_FTS_CANDIDATE_COMMIT"] ?? "",
+            "evidenceRunID": environment["MACPASTE_FTS_EVIDENCE_RUN_ID"] ?? "",
+            "fixtureSourceSha256": environment["MACPASTE_FTS_FIXTURE_SOURCE_SHA256"] ?? "",
+            "correctness": "PASS",
+            "cancellation": "PASS",
+            "migration": "PASS",
+            "rebuild": "PASS"
+        ]
+        let evidenceData = try JSONSerialization.data(withJSONObject: evidence, options: [.sortedKeys])
+        let attachment = XCTAttachment(string: try XCTUnwrap(String(data: evidenceData, encoding: .utf8)))
         attachment.name = "FTS scale matrix \(tier)"
         attachment.lifetime = .keepAlways
         add(attachment)

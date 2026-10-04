@@ -1054,46 +1054,6 @@ elif kind == "coverage":
         fail("coverage numerator or denominator does not match recomputed changed executable lines")
     if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
         fail("differential coverage is inconsistent or below 80 percent")
-elif kind == "scale":
-    exact_keys(payload, common | {"command", "exitCode", "producer", "evidenceRunID", "results", "resultsSha256", "rawOutput", "rawOutputSha256", "fixture", "fixtureSha256", "tiers"}, kind)
-    if payload["exitCode"] != 0 or not payload["command"].startswith("MACPASTE_FTS_TIERS=10k,50k,100k scripts/run-fts-scale-matrix.sh"):
-        fail("scale evidence command is not the fixed release matrix")
-    if payload["producer"] != "scripts/run-fts-scale-matrix.sh" or not isinstance(payload["evidenceRunID"], str) or not payload["evidenceRunID"]:
-        fail("scale evidence producer or run identity is missing")
-    verify_digest(payload["results"], payload["resultsSha256"])
-    verify_digest(payload["rawOutput"], payload["rawOutputSha256"])
-    verify_digest(payload["fixture"], payload["fixtureSha256"], os.path.isdir(payload["fixture"]))
-    try:
-        with open(payload["results"], encoding="utf-8") as source:
-            results_payload = json.load(source)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        fail("retained scale results are not strict UTF-8 JSON")
-    if not isinstance(results_payload, dict) \
-            or results_payload.get("schemaVersion") != 1 \
-            or results_payload.get("kind") != "scale" \
-            or results_payload.get("candidateCommit") != expected_commit \
-            or results_payload.get("command") != payload["command"] \
-            or results_payload.get("producer") != payload["producer"] \
-            or results_payload.get("evidenceRunID") != payload["evidenceRunID"] \
-            or results_payload.get("rawOutput") != payload["rawOutput"] \
-            or results_payload.get("rawOutputSha256") != payload["rawOutputSha256"] \
-            or results_payload.get("fixture") != payload["fixture"] \
-            or results_payload.get("fixtureSha256") != payload["fixtureSha256"] \
-            or not isinstance(results_payload.get("tiers"), list):
-        fail("retained scale results are not bound to the exact candidate command and commit")
-    if results_payload["tiers"] != payload["tiers"]:
-        fail("scale evidence tiers do not match the retained results content")
-    tiers = results_payload["tiers"]
-    if not isinstance(tiers, list) or [tier.get("rows") for tier in tiers if isinstance(tier, dict)] != [10000, 50000, 100000]:
-        fail("scale evidence does not contain exact 10k/50k/100k tiers")
-    for tier in tiers:
-        exact_keys(tier, {"rows", "status", "journalMode", "searchP95Ms", "limitMs", "peakRssBytes", "correctness", "cancellation", "migration", "rebuild"}, "scale tier")
-        if tier["status"] != "PASS" or tier["journalMode"] != "DELETE" or any(tier[field] != "PASS" for field in ("correctness", "cancellation", "migration", "rebuild")):
-            fail("scale tier did not pass every semantic gate")
-        if not (isinstance(tier["searchP95Ms"], (int, float)) and 0 <= tier["searchP95Ms"] <= tier["limitMs"]):
-            fail("scale latency is invalid or exceeds its tier limit")
-        if not isinstance(tier["peakRssBytes"], int) or isinstance(tier["peakRssBytes"], bool) or tier["peakRssBytes"] <= 0:
-            fail("scale tier lacks positive peak RSS evidence")
 elif kind == "full-xctest":
     exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount", "skippedCount"}, kind)
     if payload["exitCode"] != 0 or payload["failureCount"] != 0 or not isinstance(payload["testCount"], int) or payload["testCount"] <= 0:
@@ -1135,7 +1095,9 @@ verify_coverage_evidence() {
 }
 
 verify_scale_evidence() {
-    verify_evidence_contract "scale" "$1"
+    require_physical_absolute_input "$1" file || return 1
+    [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    /usr/bin/python3 "$REPO_ROOT/scripts/fts-scale-evidence.py" verify "$1" "$candidate_commit"
 }
 
 verify_full_xctest_evidence() {

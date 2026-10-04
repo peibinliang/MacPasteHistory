@@ -1,5 +1,12 @@
 # Development Log
 
+## 2026-10-05
+
+### Search V2 scale evidence provenance, in progress
+
+- PD-021 audit found that the old scale runner treated the readiness command's comma-separated `10k,50k,100k` value as one unsupported tier, allowing the expensive performance test to skip. The readiness JSON contract also accepted caller-authored summaries without reading the XCTest attachment.
+- Added a strict three-tier, 20-sample input check and a negative fixture for missing, repeated, reordered, and invalid tiers. Work is underway to retain explicit per-tier xcresults, capture machine attachments, and verify them against the candidate commit, run ID, fixture source, latency, memory, and journal evidence. PD-021 and the V1.1 release gate remain open until that chain is tested end to end.
+
 ## 2026-10-04
 
 ### V1.1 manual QA candidate binding

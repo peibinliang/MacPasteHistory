@@ -309,7 +309,9 @@ for contract in \
     'git.*diff' \
     'expected_commit' \
     'production Swift' \
-    'open\(payload\["results"\]' \
+    'read_record\(evidence_dir / "scale-results\.json"' \
+    'verify_xcresult_tests' \
+    'attachment_from_xcresult' \
     'hostname' \
     'sw_vers' \
     'destination' \
@@ -322,7 +324,7 @@ for contract in \
     'rawOutputSha256' \
     'fixtureSha256' \
     'evidenceRunID'; do
-    if ! grep -Eq "$contract" "$REPORT"; then
+    if ! grep -Eq "$contract" "$REPORT" "$REPO_ROOT/scripts/fts-scale-evidence.py"; then
         add_failure "readiness is missing independent Round-2 contract: $contract"
     fi
 done
