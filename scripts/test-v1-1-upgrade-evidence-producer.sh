@@ -170,6 +170,33 @@ PY
     [[ -d "$TEST_ROOT/held-stage" ]] || failures+=("test did not retain the originally owned stage")
 
     rm -rf "$OUTPUT"
+    after_check_hook="$TEST_ROOT/replace-stage-after-ownership-check"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+        'stage_path="$(find "$MACPASTE_HISTORY_STAGE_PARENT" -maxdepth 1 -type d -name ".macpastehistory-v11-evidence.*" -print -quit)"' \
+        '[[ -n "$stage_path" ]]' \
+        'mv "$stage_path" "$MACPASTE_HISTORY_HELD_STAGE"' \
+        'mkdir "$stage_path"' \
+        'printf competitor >"$stage_path/owned-by-competitor"' \
+        'printf invoked >"$MACPASTE_HISTORY_HOOK_MARKER"' >"$after_check_hook"
+    chmod +x "$after_check_hook"
+    if MACPASTE_HISTORY_UPGRADE_EVIDENCE_TEST_MODE=1 \
+        MACPASTE_HISTORY_XCRUN="$XCRUN" \
+        MACPASTE_HISTORY_UPGRADE_EVIDENCE_AFTER_STAGE_CHECK_HOOK="$after_check_hook" \
+        MACPASTE_HISTORY_STAGE_PARENT="$TEST_ROOT" \
+        MACPASTE_HISTORY_HELD_STAGE="$TEST_ROOT/held-stage-after-check" \
+        MACPASTE_HISTORY_HOOK_MARKER="$TEST_ROOT/after-check-hook-invoked" \
+        "$PRODUCER" --xcresult "$XCRESULT" --test-evidence-dir "$ATTACHMENTS" \
+            --output-dir "$OUTPUT" --candidate-commit "$COMMIT" >/dev/null 2>&1; then
+        failures+=("replacement after ownership check was published")
+    fi
+    [[ -f "$TEST_ROOT/after-check-hook-invoked" ]] || failures+=("post-check replacement hook was not exercised")
+    [[ ! -e "$OUTPUT" ]] || failures+=("foreign stage appeared at published output path")
+    replacement="$(find "$TEST_ROOT" -maxdepth 1 -type d -name '.macpastehistory-v11-evidence.*' -print -quit)"
+    [[ -n "$replacement" && -f "$replacement/owned-by-competitor" ]] || \
+        failures+=("post-check replacement stage was not preserved")
+    [[ -d "$TEST_ROOT/held-stage-after-check" ]] || failures+=("post-check owned stage was not retained")
+
+    rm -rf "$OUTPUT"
     collision_hook="$TEST_ROOT/create-collision"
     printf '%s\n' '#!/usr/bin/env bash' 'mkdir "$MACPASTE_HISTORY_COLLISION_OUTPUT"' \
         'printf competitor >"$MACPASTE_HISTORY_COLLISION_OUTPUT/owned-by-competitor"' >"$collision_hook"
