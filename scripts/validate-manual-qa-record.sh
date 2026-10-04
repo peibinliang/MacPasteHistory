@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 record_path="$REPO_ROOT/docs/release/manual-qa-record.md"
 allow_adhoc=0
+require_v11_pass=0
 candidate_context_fields=(
     "Package manifest" "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast"
     "Upgrade evidence" "Supported macOS evidence" "Differential coverage evidence"
@@ -21,6 +22,8 @@ Validate that a manual Release QA record is filled before final approval.
 
 Options:
   --allow-adhoc   Allow ad-hoc or missing Team ID values for internal QA.
+  --require-v11-pass
+                  Require every V1.1 feature and upgrade scenario to pass.
   --expected-reference FIELD=PATH
                   Bind a candidate or evidence field to the exact readiness input.
                   Pass all eleven candidate-context fields together.
@@ -245,6 +248,9 @@ while [[ $# -gt 0 ]]; do
         --allow-adhoc)
             allow_adhoc=1
             ;;
+        --require-v11-pass)
+            require_v11_pass=1
+            ;;
         --expected-reference)
             [[ $# -ge 2 && "$2" == *=* ]] || { usage >&2; exit 2; }
             reference_field="${2%%=*}"
@@ -425,6 +431,20 @@ required_upgrade_rows=(
     "User cancellation"
 )
 
+required_v11_workflow_rows=(
+    "Pinned Slots empty state"
+    "Pin History text/image"
+    "Custom Pinned text"
+    "Occupied replacement"
+    "Pinned copy"
+    "Pinned Automatic Paste"
+    "Pinned local number keys"
+    "Pinned global shortcuts"
+    "Pinned cleanup isolation"
+    "Clear one Pinned Slot"
+    "Clear all data"
+)
+
 required_decision_rows=(
     "Ready for distribution?"
     "Blocking issues"
@@ -518,6 +538,59 @@ done
 for row_name in "${required_decision_rows[@]}"; do
     require_named_row "Decision" "$row_name"
 done
+
+if [[ "$require_v11_pass" -eq 1 ]]; then
+    required_outcome_pairs=()
+    for row_name in "${required_v11_workflow_rows[@]}"; do
+        required_outcome_pairs+=("Release App Workflow" "$row_name")
+    done
+    required_outcome_pairs+=("Privacy And Safety Checks" "Application Rules privacy gate")
+    for row_name in "${required_application_rule_rows[@]}"; do
+        required_outcome_pairs+=("V1.1 Application Rules" "$row_name")
+    done
+    for row_name in "${required_tag_collection_rows[@]}"; do
+        required_outcome_pairs+=("V1.1 Tags And Smart Collections" "$row_name")
+    done
+    for row_name in "${required_fts_rows[@]}"; do
+        required_outcome_pairs+=("V1.1 FTS5 Search V2" "$row_name")
+    done
+    for row_name in "${required_upgrade_rows[@]}"; do
+        required_outcome_pairs+=("V1.0.5 → V1.1.0 Upgrade Evidence" "$row_name")
+    done
+    if ! /usr/bin/python3 - "$record_path" "${required_outcome_pairs[@]}" <<'PY'
+import sys
+
+path, *pairs = sys.argv[1:]
+if len(pairs) % 2:
+    raise SystemExit("manual outcome row pairs are malformed")
+sections = {}
+section = None
+for line in open(path, encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line.startswith("## "):
+        section = line[3:]
+        sections.setdefault(section, [])
+    elif section is not None and line.startswith("|"):
+        sections[section].append([cell.strip() for cell in line.strip("|").split("|")])
+
+failed = False
+for group, row in zip(pairs[::2], pairs[1::2]):
+    table = sections.get(group, [])
+    headers = [cells for cells in table if "Result" in cells]
+    matches = [cells for cells in table if cells and cells[0] == row]
+    result_indexes = {cells.index("Result") for cells in headers}
+    result_index = result_indexes.pop() if len(result_indexes) == 1 else -1
+    if len(matches) != 1 or result_index < 0 or len(matches[0]) <= result_index \
+            or matches[0][result_index] != "✅ Pass":
+        print(f"{group} / {row} requires ✅ Pass exactly once")
+        failed = True
+if failed:
+    raise SystemExit(1)
+PY
+    then
+        add_blocker "V1.1 manual feature or upgrade outcomes are not all direct passes."
+    fi
+fi
 
 placeholder_lines="$(grep -nE '^\|.*(TBD|Not run|Filled)' "$record_path" || true)"
 if [[ -n "$placeholder_lines" ]]; then

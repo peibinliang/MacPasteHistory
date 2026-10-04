@@ -57,6 +57,14 @@ scripts/validate-manual-qa-record.sh docs/release/manual-qa-record.md
 
 For internal QA before distribution signing exists, use `--allow-adhoc`; do not use that flag for final release approval.
 
+Strict-final readiness also passes `--require-v11-pass` to the record validator.
+Every required Pinned Slots, Application Rules, Tags/Smart Collections, Search V2,
+and V1.0.5 → V1.1.0 upgrade row (including network, malformed-feed,
+signature, and cancellation failure paths) must have an exact `✅ Pass` result.
+`N/A`, `❌ Fail`, and `⚠️ Blocked` do not satisfy this gate. This check does not
+replace direct tester evidence or decide whether a future, explicitly scoped
+product waiver may be allowed for other manual scenarios.
+
 V1.1 readiness consumes every artifact and evidence source explicitly. The
 paths must identify one exact commit-scoped candidate; omission is a named
 blocker, not an implicit skip:

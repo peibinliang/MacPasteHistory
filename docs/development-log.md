@@ -2,6 +2,10 @@
 
 ## 2026-10-05
 
+### V1.1 manual QA final-outcome guard, in progress
+
+- A RED/GREEN validator regression found that `N/A`, `❌ Fail`, and `⚠️ Blocked` could remain in V1.1 manual feature or upgrade failure rows while strict-final readiness only required six upgrade success rows. Strict-final now requests exact `✅ Pass` for the required Pinned Slots, Application Rules, Tags/Collections, Search V2, and all twelve upgrade rows. This is a fail-closed technical guard, not direct manual QA evidence or a product waiver; PD-024 stays open for scope decisions.
+
 ### Search V2 scale evidence provenance, in progress
 
 - PD-021 audit found that the old scale runner treated the readiness command's comma-separated `10k,50k,100k` value as one unsupported tier, allowing the expensive performance test to skip. The readiness JSON contract also accepted caller-authored summaries without reading the XCTest attachment.

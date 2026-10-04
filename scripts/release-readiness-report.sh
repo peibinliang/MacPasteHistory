@@ -1578,6 +1578,9 @@ manual_args=("$REPO_ROOT/scripts/validate-manual-qa-record.sh")
 if [[ "$allow_adhoc" -eq 1 ]]; then
     manual_args+=("--allow-adhoc")
 fi
+if [[ "$strict_final" -eq 1 ]]; then
+    manual_args+=("--require-v11-pass")
+fi
 manual_args+=(
     --expected-reference "Package manifest=$candidate_manifest"
     --expected-reference "Candidate DMG=$candidate_dmg"
