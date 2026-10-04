@@ -41,6 +41,8 @@ class SyntheticXcresultTool:
         self.summary_override = {}
         self.case_override = None
         self.attachment_override = {}
+        self.mutate_bundle_on_first_export = False
+        self.exported_bundles = set()
 
     def __call__(self, args, **kwargs):
         if len(args) > 1 and args[1] == str(PIPELINE.EXTRACTOR):
@@ -63,7 +65,11 @@ class SyntheticXcresultTool:
                 return subprocess.CompletedProcess(args, 0, json.dumps(nodes), "")
         if args[:3] == ["/usr/bin/xcrun", "xcresulttool", "export"]:
             output = pathlib.Path(args[args.index("--output-path") + 1])
-            tier = pathlib.Path(args[args.index("--path") + 1]).stem
+            bundle = pathlib.Path(args[args.index("--path") + 1])
+            tier = bundle.stem
+            if self.mutate_bundle_on_first_export and bundle not in self.exported_bundles:
+                (bundle / "ExportCache").write_bytes(b"created by xcresulttool")
+                self.exported_bundles.add(bundle)
             payload = self.attachment_override.get(tier) or attachment(
                 *next(row for row in PIPELINE.TIERS if row[0] == tier)
             )
@@ -107,6 +113,10 @@ class FTSScaleEvidenceTests(unittest.TestCase):
         relocated = self.root / "retained"
         self.stage.rename(relocated)
         PIPELINE.verify(relocated / "scale-evidence.json", COMMIT)
+
+    def test_digest_is_recorded_after_xcresulttool_first_export(self):
+        self.tool.mutate_bundle_on_first_export = True
+        self.produce()
 
     def test_rejects_skipped_test_even_when_summary_says_passed(self):
         self.tool.summary_override["skippedTests"] = 1

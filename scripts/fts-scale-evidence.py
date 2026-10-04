@@ -235,10 +235,10 @@ def validated_tiers(evidence_dir, commit, run_id, fixture_digest, reported=None)
     tiers = []
     for index, (tier, rows, budget) in enumerate(TIERS):
         result = evidence_dir / f"{tier}.xcresult"
-        digest = tree_sha256(result)
         verify_xcresult_tests(result)
         attachment_path = evidence_dir / f"{tier}-attachment.json"
         actual = attachment_from_xcresult(result, tier)
+        digest = tree_sha256(result)
         if reported is None:
             require(not attachment_path.exists(), f"attachment already exists: {attachment_path}")
             attachment_path.write_bytes(actual)
