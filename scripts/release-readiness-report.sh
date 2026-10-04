@@ -697,6 +697,7 @@ PY
     [[ -d "$attachment_path" && ! -L "$attachment_path" ]] || return 1
     /usr/bin/python3 - "$attestation" "$expected_run_id" "$producer_digest" "$attachment_path" "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" <<'PY'
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -920,6 +921,7 @@ def verify_xcresult(path, digest, expected_total=None):
         fail("xcresult does not prove a non-empty zero-failure test run")
     if expected_total is not None and expected_total not in totals:
         fail("declared test count does not match xcresult")
+    return summary
 
 with open(evidence_path, encoding="utf-8") as source:
     try:
@@ -939,7 +941,7 @@ if kind == "supported-macos":
     if not isinstance(runs, list) or len(runs) != 2 or [run.get("macOS") for run in runs if isinstance(run, dict)] != ["14", "15"]:
         fail("supported-macOS evidence must contain one uniquely ordered run for macOS 14 and 15")
     for run in runs:
-        exact_keys(run, {"macOS", "status", "command", "exitCode", "xcresult", "xcresultTreeSha256", "hostname", "swVers", "scheme", "destination", "xcresultTarget"}, "macOS run")
+        exact_keys(run, {"macOS", "status", "command", "exitCode", "xcresult", "xcresultTreeSha256", "hostname", "swVers", "swVersOutput", "swVersOutputSha256", "scheme", "destination", "xcresultTarget"}, "macOS run")
         if not isinstance(run["hostname"], str) or not run["hostname"].strip():
             fail("supported-macOS run has no host identity")
         if not isinstance(run["swVers"], str) or not run["swVers"].startswith(run["macOS"] + "."):
@@ -959,7 +961,17 @@ if kind == "supported-macos":
             fail("supported-macOS command does not use the exact destination")
         if "-resultBundlePath" not in command or run["xcresult"] not in command:
             fail("supported-macOS command does not target the retained xcresult")
-        verify_xcresult(run["xcresult"], run["xcresultTreeSha256"])
+        summary = verify_xcresult(run["xcresult"], run["xcresultTreeSha256"])
+        verifier_path = os.path.join(repository, "scripts/supported-macos-host-evidence.py")
+        spec = importlib.util.spec_from_file_location("supported_macos_host_evidence", verifier_path)
+        if spec is None or spec.loader is None:
+            fail("supported-macOS host verifier is unavailable")
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+        try:
+            verifier.verify_host_identity(run, summary)
+        except verifier.HostEvidenceError as error:
+            fail(str(error))
 elif kind == "coverage":
     exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "xccovReport", "xccovReportSha256", "changedLinesReport", "changedLinesReportSha256", "coveredExecutableLines", "executableLines", "percentage"}, kind)
     if payload["exitCode"] != 0 or "-enableCodeCoverage YES" not in payload["command"]:

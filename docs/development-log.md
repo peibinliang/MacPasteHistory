@@ -6,7 +6,8 @@
 
 - RED/GREEN 工作流合同发现手动 macOS 14/15 矩阵使用通用 `platform=macOS`，而 readiness 要求 `platform=macOS,arch=arm64`；因此旧工作流即使成功，也无法直接满足当前证据契约。
 - 工作流现在对 XCTest、Debug 和 Release 使用一致的 arm64 destination，并把原始 `sw_vers` 输出及其 SHA-256 作为独立文件上传。静态合同测试通过；工作流尚未获授权推送或执行。
-- 这尚未把原始主机输出与 xcresult 的同次运行标识绑定，也没有生成可供 readiness 验证的正式 macOS 14/15 JSON。PD-022、PD-018 和相关发布门禁继续开放；应用运行时、数据库及权限没有变化。
+- readiness 新增原始 `sw_vers` 物理文件和 SHA-256 要求，直接从 xcresult summary 核对测试设备的 OS 版本、build、平台及 arm64 架构。六个单元场景覆盖有效匹配、其他系统重标、摘要篡改、build 不符、架构不符及软链接原文；这是版本错配防线，不是可信同次运行 attestation。
+- 尚未把原始主机输出与 xcresult 的同次运行标识绑定，也没有生成可供 readiness 验证的正式 macOS 14/15 JSON。PD-022、PD-018 和相关发布门禁继续开放；应用运行时、数据库及权限没有变化。
 
 ### V1.1 manual QA final-outcome guard, in progress
 
