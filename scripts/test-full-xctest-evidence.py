@@ -130,6 +130,23 @@ class FullXCTestEvidenceTests(unittest.TestCase):
                 MODULE.produce_record(pathlib.Path("/missing-evidence"), self.commit, self.run_id)
             guard.assert_called_once_with(self.commit)
 
+    def test_source_checkout_guard_checks_head_and_tracked_or_untracked_changes(self):
+        for head, changes, accepted in (
+            (self.commit + "\n", "", True),
+            ("b" * 40 + "\n", "", False),
+            (self.commit + "\n", " M Sources.swift\n", False),
+            (self.commit + "\n", "?? unexpected.swift\n", False),
+        ):
+            with self.subTest(head=head.strip(), changes=changes):
+                with mock.patch.object(MODULE.subprocess, "check_output",
+                                       side_effect=[head, changes]) as command:
+                    if accepted:
+                        MODULE.require_clean_source_checkout(self.commit)
+                    else:
+                        with self.assertRaises(MODULE.EvidenceError):
+                            MODULE.require_clean_source_checkout(self.commit)
+                    self.assertIn("--untracked-files=all", command.call_args_list[1].args[0])
+
     def test_exported_attachment_rejects_empty_manifest_without_crashing(self):
         with mock.patch.object(MODULE, "command_json", return_value=[]):
             with self.assertRaises(MODULE.EvidenceError):

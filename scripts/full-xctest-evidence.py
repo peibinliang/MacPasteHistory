@@ -181,6 +181,22 @@ def tree_digest(path):
     ).strip()
 
 
+def require_clean_source_checkout(commit):
+    require(isinstance(commit, str) and HEX40.fullmatch(commit) is not None,
+            "candidate commit is malformed")
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True,
+        ).strip()
+        changes = subprocess.check_output(
+            ["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all"],
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        raise EvidenceError("source checkout could not be verified") from error
+    require(head == commit and not changes, "source checkout is not clean candidate")
+
+
 def verify_record(payload, expected_commit):
     require(type(payload) is dict and set(payload) == EVIDENCE_KEYS,
             "full XCTest evidence has missing or unexpected fields")
@@ -226,6 +242,7 @@ def verify_record(payload, expected_commit):
 
 
 def produce_record(directory, commit, run_id):
+    require_clean_source_checkout(commit)
     directory = physical(directory, directory=True)
     require(isinstance(commit, str) and HEX40.fullmatch(commit) is not None,
             "candidate commit is malformed")
