@@ -360,6 +360,19 @@ else
         --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
         "$manifest_copy"
 
+    entitlements_manifest_dir="$TEST_ROOT/entitlements-mismatch"
+    mkdir "$entitlements_manifest_dir"
+    cp "$success_output"/* "$entitlements_manifest_dir/"
+    entitlements_manifest="$entitlements_manifest_dir/release-candidate-manifest.md"
+    perl -pi -e 's/^\| Entitlements SHA-256 \| `[^`]+` \|$/| Entitlements SHA-256 | `0000000000000000000000000000000000000000000000000000000000000000` |/' \
+        "$entitlements_manifest"
+    expect_failure \
+        "manifest rejects forged entitlements digest" \
+        "$MANIFEST_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
+        "$entitlements_manifest"
+
     multiple_apps_root="$TEST_ROOT/multiple-apps-root"
     multiple_apps_archive="$TEST_ROOT/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
     mkdir "$multiple_apps_root"
