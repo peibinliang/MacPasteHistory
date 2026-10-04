@@ -231,10 +231,8 @@ class SupportedMacOSHostEvidenceTests(unittest.TestCase):
 
     def test_readiness_calls_release_full_suite_verifier(self):
         readiness = MODULE_PATH.with_name("release-readiness-report.sh").read_text()
-        evidence_block = readiness.split("verify_evidence_contract() {", 1)[1].split("\n}", 1)[0]
-        self.assertIn("import importlib.util", evidence_block)
-        self.assertIn("verify_release_full_suite(", evidence_block)
-        self.assertIn('"test-results", "tests"', evidence_block)
+        evidence_block = readiness.split("verify_full_xctest_evidence() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('scripts/full-xctest-evidence.py" verify "$1" "$candidate_commit"', evidence_block)
 
 
 if __name__ == "__main__":

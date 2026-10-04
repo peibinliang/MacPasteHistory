@@ -840,7 +840,6 @@ verify_evidence_contract() {
     [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     /usr/bin/python3 - "$kind" "$evidence_path" "$candidate_commit" "$REPO_ROOT" <<'PY'
 import hashlib
-import importlib.util
 import json
 import os
 import plistlib
@@ -1034,33 +1033,6 @@ if kind == "coverage":
         fail("coverage numerator or denominator does not match recomputed changed executable lines")
     if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
         fail("differential coverage is inconsistent or below 80 percent")
-elif kind == "full-xctest":
-    exact_keys(payload, common | {"command", "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount", "skippedCount"}, kind)
-    if payload["exitCode"] != 0:
-        fail("complete XCTest command did not succeed")
-    summary = verify_xcresult(payload["xcresult"], payload["xcresultTreeSha256"], payload["testCount"])
-    verifier_path = os.path.join(repository, "scripts", "supported-macos-host-evidence.py")
-    verifier_spec = importlib.util.spec_from_file_location("supported_macos_host_evidence", verifier_path)
-    verifier = importlib.util.module_from_spec(verifier_spec)
-    verifier_spec.loader.exec_module(verifier)
-    tests_result = subprocess.run(
-        ["/usr/bin/xcrun", "xcresulttool", "get", "test-results", "tests", "--path", payload["xcresult"]],
-        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    if tests_result.returncode != 0:
-        fail("xcresulttool rejected the retained test tree")
-    try:
-        test_tree = json.loads(tests_result.stdout)
-    except json.JSONDecodeError:
-        fail("xcresulttool test tree is not JSON")
-    try:
-        verifier.verify_release_full_suite(
-            summary, payload["command"], payload["testCount"],
-            payload["failureCount"], payload["skippedCount"],
-            skipped_test_ids=verifier.skipped_test_ids_from_tree(test_tree),
-        )
-    except verifier.HostEvidenceError as error:
-        fail(str(error))
 elif kind in {"debug-build", "universal-release-build"}:
     exact_keys(payload, common | {"command", "exitCode", "configuration", "app", "appTreeSha256", "bundleIdentifier", "version", "build", "architectures"}, kind)
     expected_configuration = "Debug" if kind == "debug-build" else "Release"
@@ -1102,7 +1074,9 @@ verify_scale_evidence() {
 }
 
 verify_full_xctest_evidence() {
-    verify_evidence_contract "full-xctest" "$1"
+    require_physical_absolute_input "$1" file || return 1
+    [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    /usr/bin/python3 "$REPO_ROOT/scripts/full-xctest-evidence.py" verify "$1" "$candidate_commit"
 }
 
 verify_build_evidence() {
