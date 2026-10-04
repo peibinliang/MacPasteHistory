@@ -5,7 +5,7 @@
 ### Search V2 scale evidence provenance, in progress
 
 - PD-021 audit found that the old scale runner treated the readiness command's comma-separated `10k,50k,100k` value as one unsupported tier, allowing the expensive performance test to skip. The readiness JSON contract also accepted caller-authored summaries without reading the XCTest attachment.
-- Added a strict three-tier, 20-sample input check and a negative fixture for missing, repeated, reordered, and invalid tiers. Work is underway to retain explicit per-tier xcresults, capture machine attachments, and verify them against the candidate commit, run ID, fixture source, latency, memory, and journal evidence. PD-021 and the V1.1 release gate remain open until that chain is tested end to end.
+- Added a strict three-tier, 20-sample input check and negative fixtures for missing, repeated, reordered, and invalid tiers. Retained per-tier xcresults, machine attachments, raw output, and fixture manifests are now bound to candidate commit and run ID and re-exported during verification. A RED/GREEN regression fixed xcresult hashing before its first attachment export. At clean `2013588`, the real 10k/50k/100k Release run passed 6/6 tests per tier with no skips; p95 was 15.863/82.918/188.402 ms against 100/250/500 ms limits and peak RSS was 118,439,936/136,986,624/164,626,432 bytes. Independent review reverified the retained evidence with no finding. PD-021 and release task 5.4 are resolved; the final RC must run the matrix again on its exact commit, and PD-014 plus all other release gates remain open.
 
 ## 2026-10-04
 
