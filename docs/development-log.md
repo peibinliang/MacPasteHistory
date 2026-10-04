@@ -6,7 +6,7 @@
 
 - Investigation found no classic retain cycle, but identified synchronous SQLite history loading on the main actor and row-level appearance callbacks that could trigger repeated pagination while the panel was being presented.
 - Commit `4a19f03` limits pagination appearance callbacks to the final history row. Commit `152b3a7` moves production first-page history reads and clipboard-change refreshes to a detached read-only SQLite connection and applies only the latest generation's result on the main actor. Commit `f94fb3c` propagates superseding cancellation into that detached read task, with cancellation checkpoints around the SQLite fetch stages.
-- Added regression coverage for the pagination trigger, asynchronous history loading, and cancellation of a superseded read. Static Swift parsing and Xcode file-reference validation pass. The current-head targeted Xcode run passed 25/25 tests (`ClipboardHistoryViewModelTests` 24, `HistoryTimelinePaginationTests` 1); an earlier full-suite run before the cancellation-only follow-up passed 739 tests with 1 skipped and 0 failures. A current-head full-suite run is still required before release approval.
+- Added regression coverage for the pagination trigger, asynchronous history loading, and cancellation of a superseded read. Static Swift parsing and Xcode file-reference validation pass. The current-head targeted Xcode run passed 25/25 tests (`ClipboardHistoryViewModelTests` 24, `HistoryTimelinePaginationTests` 1), and the current-head full suite passed 740 tests with 1 skipped and 0 failures.
 - Remaining performance follow-up: profile long-text/OCR-heavy datasets with Instruments and verify bounded resident memory during repeated open/close and sustained scrolling.
 
 ## 2026-08-12
