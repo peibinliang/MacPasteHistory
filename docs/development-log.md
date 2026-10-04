@@ -6,6 +6,7 @@
 
 - 为 PD-022 增加测试先行的附件校验合同：测试进程保留的主机原文、摘要、候选提交、唯一运行 ID、runner、架构和设备标识必须与 xcresult 导出的附件 manifest 及原始 `sw_vers` 文件一致；macOS 14/15 两次运行合并时必须覆盖两个版本且 run ID 不重复。七个合成正负例通过。
 - 这一步只实现附件与合并的纯校验逻辑；尚未接入 XCTest 附件生产、工作流产物生成及 readiness 的复验入口，不能据此关闭 PD-022 或任何正式兼容性门禁。
+- 后续 RED 合同要求 `SupportedMacOSEvidenceTests` 保留 JSON 附件、工作流注入候选提交/运行 ID/runner/原始输出，并调用 per-run producer。Swift 测试已经编译；未带工作流环境的本机聚焦运行按设计跳过，不是 macOS 14/15 兼容性通过证据。工作流本地结构校验通过；Python producer 与实际附件导出、跨 runner 合并仍在实现中。
 
 ### V1.1 macOS 14/15 evidence producer alignment, partial
 

@@ -697,6 +697,8 @@ scripts/verify-supported-macos-targets.sh
 
 仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并保留 `sw-vers.txt`、相邻 SHA-256、环境摘要、日志和 xcresult。readiness 要求 JSON 指向物理的原始 `sw-vers.txt`，声明其 SHA-256，并核对原文版本/build 与 xcresult 测试设备的版本/build/arm64 架构；只把其他系统的 xcresult 重标为 macOS 14/15 会失败。当前 V1.1 完整套件门槛还要求至少 700 项测试、零失败/预期失败、至多一个 opt-in scale 跳过，并拒绝 `-only-testing:` / `-skip-testing:`。工作流产物目前还没有与 xcresult 内同次运行标识绑定的可信 attestation 或正式 JSON producer；单独上传或手写主机版本 JSON 不能关闭 PD-022，也不能替代以下真实安装和 GUI 验证。
 
+正在接入的 `SupportedMacOSEvidenceTests` 会在手动矩阵中将候选提交、唯一运行 ID、runner、主机原文及摘要保留在 XCTest 附件；未设置矩阵环境时该测试跳过。该附件只有经 xcresult 导出、与原始文件及设备标识复验，且 14/15 两次真实运行均完成后才能用于正式兼容性证据。本地编译或工作流结构检查不代表矩阵已执行。
+
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|
 | 14.0 Sonoma | 物理机/虚拟机 | 无 |

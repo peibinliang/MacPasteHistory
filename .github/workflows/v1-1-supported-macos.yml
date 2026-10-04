@@ -27,6 +27,11 @@ jobs:
           mkdir -p build/supported-macos-evidence
           sw_vers > build/supported-macos-evidence/sw-vers.txt
           shasum -a 256 build/supported-macos-evidence/sw-vers.txt > build/supported-macos-evidence/sw-vers.sha256
+          evidence_run_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }}"
+          launchctl setenv MACPASTE_SUPPORTED_MACOS_CANDIDATE_COMMIT "$GITHUB_SHA"
+          launchctl setenv MACPASTE_SUPPORTED_MACOS_EVIDENCE_RUN_ID "$evidence_run_id"
+          launchctl setenv MACPASTE_SUPPORTED_MACOS_RUNNER "${{ matrix.os }}"
+          launchctl setenv MACPASTE_SUPPORTED_MACOS_SW_VERS_OUTPUT "$PWD/build/supported-macos-evidence/sw-vers.txt"
           {
             echo "runner=${{ matrix.os }}"
             echo "commit=${GITHUB_SHA}"
@@ -85,8 +90,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          printf '%s\n' "sw_vers -productVersion && sw_vers -buildVersion && xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test" > build/supported-macos-evidence/tests-command.txt
           xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData-Test -resultBundlePath build/supported-macos-evidence/tests.xcresult test \
             2>&1 | tee build/supported-macos-evidence/tests.log
+
+      - name: Produce supported-macOS run evidence
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 scripts/supported-macos-evidence.py produce-run \
+            --evidence-dir "$PWD/build/supported-macos-evidence" \
+            --candidate-commit "$GITHUB_SHA" \
+            --run-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.os }}" \
+            --runner "${{ matrix.os }}" \
+            --command-file "$PWD/build/supported-macos-evidence/tests-command.txt"
 
       - name: Build Debug
         if: ${{ always() }}
@@ -113,6 +131,9 @@ jobs:
             build/supported-macos-evidence/environment.txt
             build/supported-macos-evidence/sw-vers.txt
             build/supported-macos-evidence/sw-vers.sha256
+            build/supported-macos-evidence/tests-command.txt
+            build/supported-macos-evidence/run-evidence.json
+            build/supported-macos-evidence/host-attachment.json
             build/supported-macos-evidence/*.log
             build/supported-macos-evidence/*.xcresult
           if-no-files-found: warn
