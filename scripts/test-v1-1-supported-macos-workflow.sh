@@ -63,6 +63,12 @@ require_pattern "workflow must retain raw sw_vers output" \
     'sw_vers[[:space:]]*>[[:space:]]*build/supported-macos-evidence/sw-vers\.txt'
 require_pattern "workflow must retain raw sw_vers SHA-256" \
     'shasum[[:space:]]+-a[[:space:]]+256[[:space:]]+build/supported-macos-evidence/sw-vers\.txt'
+require_pattern "workflow must bind candidate commit inside XCTest" \
+    'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_CANDIDATE_COMMIT'
+require_pattern "workflow must bind unique run ID inside XCTest" \
+    'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_EVIDENCE_RUN_ID'
+require_pattern "workflow must bind raw host output inside XCTest" \
+    'launchctl[[:space:]]+setenv[[:space:]]+MACPASTE_SUPPORTED_MACOS_SW_VERS_OUTPUT'
 require_pattern "environment summary must record xcodebuild version" 'xcodebuild[[:space:]]+(-version|--version)'
 require_pattern "file-reference validation must avoid regeneration" \
     'scripts/validate-xcode-file-references\.sh[[:space:]]+--skip-generate'
@@ -122,6 +128,10 @@ require_pattern "uploaded evidence must include raw sw_vers output" \
     'build/supported-macos-evidence/sw-vers\.txt'
 require_pattern "uploaded evidence must include raw sw_vers digest" \
     'build/supported-macos-evidence/sw-vers\.sha256'
+require_pattern "workflow must produce per-run evidence from XCTest" \
+    'supported-macos-evidence\.py[[:space:]]+produce-run'
+require_pattern "uploaded evidence must include producer record" \
+    'build/supported-macos-evidence/run-evidence\.json'
 
 reject_pattern "workflow must not access repository secrets" '\$\{\{[[:space:]]*secrets\.'
 reject_pattern "workflow must not sign or notarize artifacts" \

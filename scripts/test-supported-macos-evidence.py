@@ -94,6 +94,19 @@ class SupportedMacOSEvidenceTests(unittest.TestCase):
         with self.assertRaises(MODULE.EvidenceError):
             MODULE.merge_records(run14, run15, self.commit)
 
+    def test_xctest_source_retains_host_attachment(self):
+        source = MODULE_PATH.parent.parent / "MacPasteHistoryTests" / "SupportedMacOSEvidenceTests.swift"
+        content = source.read_text()
+        for required in (
+            "testSupportedMacOSEvidence_isBoundToHostAndCandidate",
+            "MACPASTE_SUPPORTED_MACOS_CANDIDATE_COMMIT",
+            "MACPASTE_SUPPORTED_MACOS_EVIDENCE_RUN_ID",
+            "MACPASTE_SUPPORTED_MACOS_SW_VERS_OUTPUT",
+            "XCTAttachment", ".keepAlways", "Supported macOS host evidence",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, content)
+
 
 if __name__ == "__main__":
     unittest.main()
