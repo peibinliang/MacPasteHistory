@@ -57,6 +57,12 @@ for stale in 'V1.0.4 baseline captured' 'V1.0.4 → V1.0.5'; do
         add_failure "readiness retains stale upgrade scenario: $stale"
     fi
 done
+for canonical_url in \
+    'releases/download/v1.1.0/$candidate_zip_basename' \
+    'releases/download/v1.1.0/$formal_update_archive_name'; do
+    grep -Fq "$canonical_url" "$REPORT" \
+        || add_failure "readiness does not use canonical lowercase v1.1.0 release URL: $canonical_url"
+done
 
 unsafe_output="$REPO_ROOT/.task6-unsafe-output.json"
 set +e
