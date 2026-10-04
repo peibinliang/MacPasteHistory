@@ -1211,7 +1211,7 @@ else
     expected_public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true)"
     candidate_enclosure_url="$(/usr/bin/xmllint --xpath 'string(/*[local-name()="rss"]/*[local-name()="channel"]/*[local-name()="item"]/*[local-name()="enclosure"]/@url)' "$candidate_appcast" 2>/dev/null || true)"
     candidate_zip_basename="$(basename "$candidate_zip")"
-    expected_candidate_url="https://github.com/peibinliang/MacPasteHistory/releases/download/V1.1.0/$candidate_zip_basename"
+    expected_candidate_url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/$candidate_zip_basename"
     candidate_zip_actual_digest="$(/usr/bin/shasum -a 256 "$candidate_zip" | awk '{print $1}')"
     if [[ "$candidate_enclosure_url" != "$expected_candidate_url" ]]; then
         add_failed_gate "Candidate local appcast" "Appcast URL does not match the exact V1.1.0 candidate ZIP URL." "Candidate appcast URL/version/build does not identify the candidate ZIP."
@@ -1465,7 +1465,7 @@ else
             "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true
     )"
     formal_update_archive_name="$(basename "$formal_update_archive")"
-    expected_formal_url="https://github.com/peibinliang/MacPasteHistory/releases/download/V1.1.0/$formal_update_archive_name"
+    expected_formal_url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/$formal_update_archive_name"
     if ! run_capture \
         "Sparkle appcast" \
         "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
