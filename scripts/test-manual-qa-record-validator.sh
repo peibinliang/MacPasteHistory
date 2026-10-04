@@ -73,6 +73,74 @@ grep -Fq "Candidate ZIP does not reference a physical file" "$invalid_candidate_
 grep -Fq "Isolated candidate appcast does not reference a physical file" "$invalid_candidate_output" \
     || add_failure "validator did not bind isolated candidate appcast to a physical file"
 
+# A manual record must identify the exact candidate and evidence selected by
+# the readiness invocation, even when its own referenced files exist.
+candidate_a="$TEST_ROOT/candidate-a"
+candidate_b="$TEST_ROOT/candidate-b"
+mkdir -p "$candidate_a/upgrade" "$candidate_b/upgrade"
+for candidate_dir in "$candidate_a" "$candidate_b"; do
+    for filename in manifest.md candidate.dmg candidate.zip appcast.xml supported.json coverage.json full.xcresult debug.json universal.json scale.json; do
+        printf 'synthetic fixture\n' >"$candidate_dir/$filename"
+    done
+done
+binding_record="$TEST_ROOT/candidate-binding.md"
+/usr/bin/python3 - "$TEMPLATE" "$binding_record" "$candidate_b" <<'PY'
+import sys
+source, target, candidate_dir = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+fields = {
+    "Package manifest": "manifest.md",
+    "Candidate DMG": "candidate.dmg",
+    "Candidate ZIP": "candidate.zip",
+    "Isolated candidate appcast": "appcast.xml",
+    "Upgrade evidence": "upgrade",
+    "Supported macOS evidence": "supported.json",
+    "Differential coverage evidence": "coverage.json",
+    "Complete XCTest evidence": "full.xcresult",
+    "Debug arm64 build evidence": "debug.json",
+    "Universal Release build evidence": "universal.json",
+    "Search V2 scale evidence": "scale.json",
+}
+for field, filename in fields.items():
+    text = text.replace(f"| {field} | TBD |", f"| {field} | {candidate_dir}/{filename} |", 1)
+open(target, "w", encoding="utf-8").write(text)
+PY
+binding_output="$TEST_ROOT/candidate-binding.out"
+binding_args=()
+for mapping in \
+    'Package manifest=manifest.md' 'Candidate DMG=candidate.dmg' \
+    'Candidate ZIP=candidate.zip' 'Isolated candidate appcast=appcast.xml' \
+    'Upgrade evidence=upgrade' 'Supported macOS evidence=supported.json' \
+    'Differential coverage evidence=coverage.json' 'Complete XCTest evidence=full.xcresult' \
+    'Debug arm64 build evidence=debug.json' 'Universal Release build evidence=universal.json' \
+    'Search V2 scale evidence=scale.json'; do
+    binding_args+=(--expected-reference "${mapping%%=*}=$candidate_a/${mapping#*=}")
+done
+if "$VALIDATOR" --allow-adhoc "${binding_args[@]}" "$binding_record" >"$binding_output" 2>&1; then
+    add_failure "validator accepted a manual record bound to a different candidate"
+fi
+for field in 'Package manifest' 'Candidate DMG' 'Candidate ZIP' 'Isolated candidate appcast' \
+    'Upgrade evidence' 'Search V2 scale evidence'; do
+    grep -Fq "$field does not match the readiness candidate context" "$binding_output" \
+        || add_failure "validator did not reject mismatched $field candidate context"
+done
+
+matching_record="$TEST_ROOT/candidate-matching.md"
+sed "s|$candidate_b/|$candidate_a/|g" "$binding_record" >"$matching_record"
+matching_output="$TEST_ROOT/candidate-matching.out"
+"$VALIDATOR" --allow-adhoc "${binding_args[@]}" "$matching_record" >"$matching_output" 2>&1 || true
+if grep -Fq 'does not match the readiness candidate context' "$matching_output"; then
+    add_failure "validator rejected candidate references matching the readiness context"
+fi
+
+incomplete_context_output="$TEST_ROOT/incomplete-context.out"
+if "$VALIDATOR" --expected-reference "Candidate DMG=$candidate_a/candidate.dmg" "$binding_record" \
+    >"$incomplete_context_output" 2>&1; then
+    add_failure "validator accepted an incomplete readiness candidate context"
+fi
+grep -Fq 'All eleven candidate-context references are required together' "$incomplete_context_output" \
+    || add_failure "validator did not identify the incomplete candidate context"
+
 required_v11_rows=(
     'Release App Workflow|Pinned Slots empty state'
     'Release App Workflow|Pin History text/image'
@@ -150,5 +218,12 @@ echo
 for failure in "${failures[@]}"; do
     echo "- $failure"
 done
+
+if [[ -s "$binding_output" ]]; then
+    echo
+    echo '## Candidate Binding Output'
+    echo
+    sed -n '1,50p' "$binding_output"
+fi
 
 exit 1

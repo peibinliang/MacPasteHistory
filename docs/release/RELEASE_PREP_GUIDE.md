@@ -610,6 +610,14 @@ It requires the candidate commit to descend from that commit and compares both
 the candidate and working-tree `docs/appcast.xml` against the baseline blob.
 An RC commit that already changes the public feed therefore fails the gate.
 
+The readiness command also binds the manual QA record to the same eleven
+candidate and evidence paths supplied on its command line. The QA validator
+requires those references as one complete context and checks the record's
+manifest, DMG, ZIP, isolated appcast, upgrade evidence, platform evidence,
+coverage, complete XCTest, Debug and Universal builds, and Search V2 scale
+evidence against it. A record from an older candidate cannot satisfy the
+current candidate merely because its files still exist.
+
 ---
 
 ## 阶段 2: 兼容性测试

@@ -2,6 +2,12 @@
 
 ## 2026-10-04
 
+### V1.1 manual QA candidate binding
+
+- The manual QA validator previously checked candidate artifact and evidence paths for existence, while readiness verified its command-line candidate independently. A record from another candidate could therefore be mixed into the same readiness run.
+- Readiness now passes its exact manifest, DMG, ZIP, isolated appcast, upgrade directory, platform, coverage, full-test, build, and scale evidence paths to the record validator. The validator requires all eleven together and compares each record reference to that context; its existing manifest checks still verify commit, version/build, package checksums, and signing summary.
+- Added candidate A/B regression fixtures covering mismatched physical references, matching references, and incomplete context. The change affects release evidence validation only; application data and runtime behavior are unchanged.
+
 ### V1.1 public appcast baseline gate
 
 - The readiness drift check previously compared the working public feed with the candidate commit's copy. A candidate commit that had already changed `docs/appcast.xml` could therefore pass its own comparison.

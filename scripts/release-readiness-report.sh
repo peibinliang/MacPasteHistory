@@ -1616,6 +1616,19 @@ manual_args=("$REPO_ROOT/scripts/validate-manual-qa-record.sh")
 if [[ "$allow_adhoc" -eq 1 ]]; then
     manual_args+=("--allow-adhoc")
 fi
+manual_args+=(
+    --expected-reference "Package manifest=$candidate_manifest"
+    --expected-reference "Candidate DMG=$candidate_dmg"
+    --expected-reference "Candidate ZIP=$candidate_zip"
+    --expected-reference "Isolated candidate appcast=$candidate_appcast"
+    --expected-reference "Upgrade evidence=$upgrade_evidence"
+    --expected-reference "Supported macOS evidence=$supported_macos_evidence"
+    --expected-reference "Differential coverage evidence=$coverage_evidence"
+    --expected-reference "Complete XCTest evidence=$full_xctest_evidence"
+    --expected-reference "Debug arm64 build evidence=$debug_build_evidence"
+    --expected-reference "Universal Release build evidence=$universal_release_evidence"
+    --expected-reference "Search V2 scale evidence=$scale_evidence"
+)
 manual_args+=("$manual_record")
 if ! run_capture "Manual QA record" "${manual_args[@]}"; then
     add_blocker "Manual QA record is incomplete or still contains release blockers."

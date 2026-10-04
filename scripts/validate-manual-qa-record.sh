@@ -4,6 +4,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 record_path="$REPO_ROOT/docs/release/manual-qa-record.md"
 allow_adhoc=0
+candidate_context_fields=(
+    "Package manifest" "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast"
+    "Upgrade evidence" "Supported macOS evidence" "Differential coverage evidence"
+    "Complete XCTest evidence" "Debug arm64 build evidence"
+    "Universal Release build evidence" "Search V2 scale evidence"
+)
+expected_reference_fields=()
+expected_reference_paths=()
 
 usage() {
     cat <<'EOF'
@@ -13,6 +21,9 @@ Validate that a manual Release QA record is filled before final approval.
 
 Options:
   --allow-adhoc   Allow ad-hoc or missing Team ID values for internal QA.
+  --expected-reference FIELD=PATH
+                  Bind a candidate or evidence field to the exact readiness input.
+                  Pass all eleven candidate-context fields together.
   -h, --help      Show this help.
 EOF
 }
@@ -234,6 +245,22 @@ while [[ $# -gt 0 ]]; do
         --allow-adhoc)
             allow_adhoc=1
             ;;
+        --expected-reference)
+            [[ $# -ge 2 && "$2" == *=* ]] || { usage >&2; exit 2; }
+            reference_field="${2%%=*}"
+            reference_path="${2#*=}"
+            known_field=0
+            for allowed_field in "${candidate_context_fields[@]}"; do
+                [[ "$reference_field" != "$allowed_field" ]] || known_field=1
+            done
+            [[ "$known_field" -eq 1 && -n "$reference_path" ]] || { usage >&2; exit 2; }
+            for existing_field in "${expected_reference_fields[@]-}"; do
+                [[ "$reference_field" != "$existing_field" ]] || { echo "Duplicate expected reference: $reference_field" >&2; exit 2; }
+            done
+            expected_reference_fields+=("$reference_field")
+            expected_reference_paths+=("$reference_path")
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -249,6 +276,12 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+if [[ "${#expected_reference_fields[@]}" -gt 0 \
+    && "${#expected_reference_fields[@]}" -ne "${#candidate_context_fields[@]}" ]]; then
+    echo "All eleven candidate-context references are required together." >&2
+    exit 2
+fi
 
 if [[ ! -f "$record_path" ]]; then
     echo "Manual QA record not found: $record_path" >&2
@@ -734,6 +767,29 @@ for candidate_field in \
     validate_candidate_reference "$candidate_field" file
 done
 validate_candidate_reference "Upgrade evidence" directory
+
+if [[ "${#expected_reference_fields[@]}" -gt 0 ]]; then
+    if [[ "$candidate_manifest_mode" -ne 1 ]]; then
+        add_blocker "Readiness candidate context requires a V1.1 candidate manifest."
+    fi
+    for index in "${!expected_reference_fields[@]}"; do
+        field_name="${expected_reference_fields[$index]}"
+        expected_path="${expected_reference_paths[$index]}"
+        recorded_path="$(resolve_record_path "$(build_field_value "$field_name")")"
+        if [[ "$expected_path" != /* ]]; then
+            add_blocker "$field_name readiness candidate context must use an absolute path."
+        elif [[ "$field_name" == "Upgrade evidence" ]]; then
+            if [[ ! -d "$expected_path" || -L "$expected_path" ]]; then
+                add_blocker "$field_name readiness candidate context is not a physical directory."
+            fi
+        elif [[ ! -f "$expected_path" || -L "$expected_path" ]]; then
+            add_blocker "$field_name readiness candidate context is not a physical file."
+        fi
+        if [[ "$(normalized_path "$recorded_path")" != "$(normalized_path "$expected_path")" ]]; then
+            add_blocker "$field_name does not match the readiness candidate context."
+        fi
+    done
+fi
 
 echo "# Manual QA Record Validation"
 echo
