@@ -104,8 +104,16 @@ def verify_release_full_suite(summary, command, test_count, failure_count, skipp
         raise HostEvidenceError("complete XCTest command is malformed") from error
     if any(character in command for character in (";", "|", "&", "<", ">", "`", "\n", "$")):
         raise HostEvidenceError("complete XCTest command contains shell operators")
+    if tokens and tokens[0].startswith("DEVELOPER_DIR="):
+        developer_dir = tokens.pop(0).partition("=")[2]
+        if not pathlib.Path(developer_dir).is_absolute():
+            raise HostEvidenceError("complete XCTest command has an invalid developer directory")
     if not tokens or pathlib.Path(tokens[0]).name != "xcodebuild" or tokens[-1] != "test":
         raise HostEvidenceError("complete XCTest command is not a single xcodebuild test invocation")
+    if any(token == "-testPlan" or token.startswith("-testPlan=")
+           or token.startswith("-only-test-configuration")
+           or token.startswith("-skip-test-configuration") for token in tokens):
+        raise HostEvidenceError("complete XCTest command selects a partial test plan")
 
     for flag, expected in (
         ("-project", "MacPasteHistory.xcodeproj"),
