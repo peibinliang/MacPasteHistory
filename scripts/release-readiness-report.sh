@@ -1464,12 +1464,17 @@ else
         /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' \
             "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true
     )"
+    formal_update_archive_name="$(basename "$formal_update_archive")"
+    expected_formal_url="https://github.com/peibinliang/MacPasteHistory/releases/download/V1.1.0/$formal_update_archive_name"
     if ! run_capture \
         "Sparkle appcast" \
         "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
         --appcast "$appcast_path" \
         --archive "$formal_update_archive" \
         --expected-public-key "$expected_public_key" \
+        --expected-version 1.1.0 \
+        --expected-build 8 \
+        --expected-url "$expected_formal_url" \
         "${sparkle_signature_gate_args[@]}"; then
         add_blocker "Sparkle appcast failed URL, length, signature, checksum, version, bundle ID, or public-key validation."
     fi

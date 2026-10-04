@@ -122,7 +122,8 @@ expected_public_key="$(
     --expected-public-key "$expected_public_key" \
     --expected-version "$expected_version" \
     --expected-build "$expected_build" \
-    --expected-url "$expected_url"
+    --expected-url "$expected_url" \
+    --require-cryptographic-signature
 
 mkdir -p "$(dirname "$destination_appcast")"
 temporary_destination="$destination_appcast.tmp.$$"

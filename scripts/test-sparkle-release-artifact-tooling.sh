@@ -668,7 +668,7 @@ expect_success \
     --archive "$archive_path" \
     --expected-public-key "$fixture_public_key" \
     --require-cryptographic-signature
-unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD SPARKLE_FIXTURE_SIGNATURE
+unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD
 
 if [[ ! -f "$fixture_repo/docs/appcast.xml" ]]; then
     add_failure "appcast generator did not copy verified XML to docs/appcast.xml."
@@ -718,6 +718,13 @@ future_archive="$future_release_dir/MacPasteHistory-1.0.4-6.zip"
     cd "$future_release_dir"
     /usr/bin/shasum -a 256 "$(basename "$future_archive")" >"$(basename "$future_archive").sha256"
 )
+export SPARKLE_FIXTURE_SIGNATURE="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$fixture_private_key" "$future_archive")"
 export SPARKLE_ARGS_RECORD="$sparkle_args_record"
 export FORMAL_GATE_RECORD="$formal_gate_record"
 expect_success \
@@ -728,7 +735,7 @@ expect_success \
     --expected-version 1.0.4 \
     --expected-build 6 \
     --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.4/
-unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD
+unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD SPARKLE_FIXTURE_SIGNATURE
 
 if [[ -f "$fixture_repo/docs/appcast.xml" ]]; then
     cp "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/verified-docs-appcast.xml"
