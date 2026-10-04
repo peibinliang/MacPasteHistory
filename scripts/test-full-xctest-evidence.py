@@ -123,6 +123,13 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, collector)
 
+    def test_direct_producer_rejects_dirty_or_wrong_checkout_before_result_read(self):
+        with mock.patch.object(MODULE, "require_clean_source_checkout", create=True) as guard:
+            guard.side_effect = MODULE.EvidenceError("source checkout is not clean candidate")
+            with self.assertRaisesRegex(MODULE.EvidenceError, "not clean candidate"):
+                MODULE.produce_record(pathlib.Path("/missing-evidence"), self.commit, self.run_id)
+            guard.assert_called_once_with(self.commit)
+
     def test_exported_attachment_rejects_empty_manifest_without_crashing(self):
         with mock.patch.object(MODULE, "command_json", return_value=[]):
             with self.assertRaises(MODULE.EvidenceError):
