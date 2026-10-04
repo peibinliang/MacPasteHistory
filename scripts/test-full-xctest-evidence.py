@@ -4,6 +4,7 @@
 import importlib.util
 import pathlib
 import unittest
+from unittest import mock
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -92,6 +93,40 @@ class FullXCTestEvidenceTests(unittest.TestCase):
         readiness = (ROOT / "scripts/release-readiness-report.sh").read_text()
         block = readiness.split("verify_full_xctest_evidence() {", 1)[1].split("\n}", 1)[0]
         self.assertIn('scripts/full-xctest-evidence.py" verify "$1" "$candidate_commit"', block)
+
+    def test_producer_record_uses_result_summary_and_exported_attachment(self):
+        command = (
+            "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
+            "-destination platform=macOS,arch=arm64 "
+            f"MACPASTE_EVIDENCE_SOURCE_COMMIT={self.commit} "
+            f"MACPASTE_EVIDENCE_RUN_ID={self.run_id} test"
+        )
+        record = MODULE.make_record(
+            self.commit, self.run_id, command, "/absolute/full-suite.xcresult",
+            "f" * 64, self.summary, b"source attachment bytes",
+        )
+        self.assertEqual(record["candidateCommit"], self.commit)
+        self.assertEqual(record["evidenceRunID"], self.run_id)
+        self.assertEqual(record["testCount"], 742)
+        self.assertEqual(record["skippedCount"], 2)
+        self.assertEqual(record["sourceAttachmentSha256"],
+                         __import__("hashlib").sha256(b"source attachment bytes").hexdigest())
+
+    def test_producer_rejects_dirty_or_changed_checkout(self):
+        collector = (ROOT / "scripts/collect-full-xctest-evidence.sh").read_text()
+        for required in (
+            "git -C", "status --porcelain", "rev-parse HEAD",
+            "MACPASTE_FULL_XCTEST_CANDIDATE_COMMIT", "MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID",
+            "MACPASTE_EVIDENCE_SOURCE_COMMIT", "MACPASTE_EVIDENCE_RUN_ID",
+            "full-xctest-evidence.py", "produce", "verify",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, collector)
+
+    def test_exported_attachment_rejects_empty_manifest_without_crashing(self):
+        with mock.patch.object(MODULE, "command_json", return_value=[]):
+            with self.assertRaises(MODULE.EvidenceError):
+                MODULE.validate_export_manifest([], self.summary, self.commit, self.run_id)
 
 
 if __name__ == "__main__":
