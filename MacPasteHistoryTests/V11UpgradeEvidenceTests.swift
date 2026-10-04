@@ -266,6 +266,11 @@ private extension V11UpgradeEvidenceTests {
         baselineChecksum: String,
         fields: [String: Any]
     ) throws {
+        XCTAssertEqual(
+            baselineChecksum,
+            LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            "Machine evidence must describe the bytes actually migrated"
+        )
         let environment = ProcessInfo.processInfo.environment
         let runID = environment["MACPASTE_UPGRADE_EVIDENCE_RUN_ID"]
             ?? environment["MACPASTE_HISTORY_UPGRADE_EVIDENCE_RUN_ID"]

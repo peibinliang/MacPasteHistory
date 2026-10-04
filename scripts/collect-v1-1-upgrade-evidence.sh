@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VALIDATOR="$REPO_ROOT/scripts/verify-v1-1-upgrade-xcresult.py"
 EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
-EXPECTED_BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
+EXPECTED_BASELINE_SHA="4b431d63cc6bd6282c00f715a692858977e314944f72379d275db366387fa5cc"
 
 usage() {
     echo "Usage: $0 --xcresult ABSOLUTE --output-dir ABSOLUTE --candidate-commit COMMIT [--test-evidence-dir TEST_FIXTURE]" >&2
@@ -175,6 +175,7 @@ for index in 0 1 2 3; do
     source_contract="$(plist_raw "$file" sourceContractSHA256 || true)"
     [[ -n "$item_run" && "$before" =~ ^[0-9a-f]{64}$ && "$before" == "$after" \
         && "$actual_before" =~ ^[0-9a-f]{64}$ && "$actual_before" == "$actual_after" \
+        && "$actual_before" == "$EXPECTED_BASELINE_SHA" && "$before" == "$actual_before" \
         && "$source_contract" == "$EXPECTED_BASELINE_SHA" ]] || { echo "Invalid machine evidence provenance." >&2; exit 1; }
     [[ -z "$run_id" || "$run_id" == "$item_run" ]] || { echo "Mixed evidence runs are forbidden." >&2; exit 1; }
     [[ -z "$baseline" || "$baseline" == "$before" ]] || { echo "Mixed baseline checksums are forbidden." >&2; exit 1; }

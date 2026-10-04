@@ -7,7 +7,7 @@ EXPECTED_SOURCE_VERSION="1.0.5"
 EXPECTED_SOURCE_BUILD="7"
 EXPECTED_SOURCE_TAG="v1.0.5"
 EXPECTED_SOURCE_COMMIT="6675a9b5d345d8c119de03099f318784383ea4b0"
-EXPECTED_BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
+EXPECTED_BASELINE_SHA="4b431d63cc6bd6282c00f715a692858977e314944f72379d275db366387fa5cc"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XCRUN=/usr/bin/xcrun
 
@@ -158,6 +158,10 @@ for summary in "$supported" "$unavailable" "$rollback" "$reopen"; do
     require_value "$summary" sourceTag "$EXPECTED_SOURCE_TAG" "Attachment source tag mismatch"
     require_value "$summary" sourceCommit "$EXPECTED_SOURCE_COMMIT" "Attachment source commit mismatch"
     require_value "$summary" sourceContractSHA256 "$EXPECTED_BASELINE_SHA" "Attachment source contract mismatch"
+    require_value "$summary" baselineSHA256Before "$EXPECTED_BASELINE_SHA" "Attachment declared baseline mismatch"
+    require_value "$summary" baselineSHA256After "$EXPECTED_BASELINE_SHA" "Attachment declared baseline mismatch"
+    require_value "$summary" actualBaselineSHA256Before "$EXPECTED_BASELINE_SHA" "Attachment actual baseline mismatch"
+    require_value "$summary" actualBaselineSHA256After "$EXPECTED_BASELINE_SHA" "Attachment actual baseline mismatch"
 done
 source_tree="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceTree"])' "$producer_marker" 2>/dev/null || true)"
 require_value "$metadata" evidenceRunID "$run_id" "Metadata run ID mismatch"

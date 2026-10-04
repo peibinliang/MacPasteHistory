@@ -9,7 +9,7 @@ FIXTURE="$TEST_ROOT/evidence"
 FAKE_XCRUN="$TEST_ROOT/fake-xcrun"
 EXPECTED_COMMIT="0123456789abcdef0123456789abcdef01234567"
 EXPECTED_TREE="test-fixture"
-BASELINE_SHA="c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
+BASELINE_SHA="4b431d63cc6bd6282c00f715a692858977e314944f72379d275db366387fa5cc"
 
 case "$TEST_ROOT" in
     /private/tmp/macpastehistory-v11-upgrade-verifier.*) ;;

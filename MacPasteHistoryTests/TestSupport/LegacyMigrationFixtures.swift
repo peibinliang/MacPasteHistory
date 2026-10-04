@@ -14,7 +14,7 @@ enum LegacyMigrationFixtures {
     static let publishedV105Tag = "v1.0.5"
     static let publishedV105Commit = "6675a9b5d345d8c119de03099f318784383ea4b0"
     static let publishedV105UpgradeBaselineSHA256 =
-        "c481c8aaee513ea08e9bcafa817446256acecc0b03c3abc9d76a58b42e066be0"
+        "4b431d63cc6bd6282c00f715a692858977e314944f72379d275db366387fa5cc"
 
     static func createPublishedV105V4(on database: DatabaseConnection) throws {
         try PublishedV105Migrator(database: database).migrate()
