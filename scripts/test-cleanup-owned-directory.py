@@ -32,7 +32,7 @@ class CleanupOwnedDirectoryTests(unittest.TestCase):
         )
 
     def test_owned_directory_is_removed_with_nested_contents(self):
-        stage = self.parent / "stage"
+        stage = self.parent / ".macpastehistory-v11-evidence.stage"
         nested = stage / "nested"
         nested.mkdir(parents=True)
         (nested / "synthetic-marker").write_text("synthetic", encoding="utf-8")
@@ -43,11 +43,11 @@ class CleanupOwnedDirectoryTests(unittest.TestCase):
         self.assertFalse(stage.exists())
 
     def test_replacement_directory_is_preserved_when_inode_changes(self):
-        stage = self.parent / "stage"
+        stage = self.parent / ".macpastehistory-v11-evidence.stage"
         stage.mkdir()
         (stage / "owned-marker").write_text("owned", encoding="utf-8")
         original_identity = self.identity(stage)
-        moved = self.parent / "moved-owned-stage"
+        moved = self.parent / ".macpastehistory-v11-evidence.moved-owned-stage"
         stage.rename(moved)
         stage.mkdir()
         replacement_marker = stage / "replacement-marker"
@@ -63,7 +63,7 @@ class CleanupOwnedDirectoryTests(unittest.TestCase):
         target = self.parent / "target"
         target.mkdir()
         (target / "marker").write_text("target", encoding="utf-8")
-        stage = self.parent / "stage"
+        stage = self.parent / ".macpastehistory-v11-evidence.stage"
         stage.symlink_to(target, target_is_directory=True)
 
         result = self.run_cleanup(stage, self.identity(target))
@@ -72,13 +72,23 @@ class CleanupOwnedDirectoryTests(unittest.TestCase):
         self.assertEqual((target / "marker").read_text(encoding="utf-8"), "target")
 
     def test_malformed_identity_is_rejected_without_deletion(self):
-        stage = self.parent / "stage"
+        stage = self.parent / ".macpastehistory-v11-evidence.stage"
         stage.mkdir()
 
         result = self.run_cleanup(stage, "not-an-inode")
 
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(stage.is_dir())
+
+    def test_unrelated_directory_name_is_rejected_even_with_matching_identity(self):
+        unrelated = self.parent / "unrelated-user-directory"
+        unrelated.mkdir()
+        (unrelated / "marker").write_text("keep", encoding="utf-8")
+
+        result = self.run_cleanup(unrelated, self.identity(unrelated))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((unrelated / "marker").read_text(encoding="utf-8"), "keep")
 
 
 if __name__ == "__main__":

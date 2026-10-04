@@ -62,9 +62,9 @@ cleanup() {
         fi
     fi
     if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then rm -rf "$work"; fi
-    if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" \
-        && "$(/usr/bin/stat -f '%d:%i' "$stage" 2>/dev/null || true)" == "$stage_identity" ]]; then
-        rm -rf "$stage"
+    if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" ]]; then
+        /usr/bin/python3 "$REPO_ROOT/scripts/cleanup-owned-directory.py" "$stage" "$stage_identity" ||
+            echo "Evidence stage cleanup skipped because ownership was not verified." >&2
     fi
     if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
         && "$(/usr/bin/stat -f '%d:%i' "$output_dir" 2>/dev/null || true)" == "$published_identity" ]]; then
