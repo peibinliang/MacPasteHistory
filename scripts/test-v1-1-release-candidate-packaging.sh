@@ -257,6 +257,9 @@ assert_success_artifacts() {
             || add_failure "clean explicit candidate: manifest Team ID missing."
         [[ -n "$(table_value "$manifest_path" "Notarization")" ]] \
             || add_failure "clean explicit candidate: manifest notarization missing."
+        expected_entitlements_digest="$(codesign -d --entitlements :- "$SOURCE_APP" 2>/dev/null | /usr/bin/shasum -a 256 | awk '{print $1}')"
+        [[ "$(table_value "$manifest_path" "Entitlements SHA-256")" == "$expected_entitlements_digest" ]] \
+            || add_failure "clean explicit candidate: manifest entitlements digest is missing or not bound to source app."
         [[ "$(table_value "$manifest_path" "Distribution status")" == "Internal RC only" ]] \
             || add_failure "clean explicit candidate: distribution boundary is not Internal RC only."
 
@@ -277,7 +280,7 @@ assert_success_artifacts() {
     fi
 }
 
-mkdir -p "$TEST_REPO/scripts" "$TEST_ROOT/fixtures"
+mkdir -p "$TEST_REPO/scripts" "$TEST_REPO/docs" "$TEST_ROOT/fixtures"
 cp "$REPO_ROOT/scripts/verify-release-qa-package.sh" "$PACKAGE_VERIFIER"
 cp "$REPO_ROOT/scripts/verify-release-qa-manifest.sh" "$MANIFEST_VERIFIER"
 cp "$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$TEST_REPO/scripts/release-candidate-app-tree-digest.py"
@@ -290,9 +293,10 @@ fi
 
 create_fixture_app "$SOURCE_APP"
 printf '%s\n' '# V1.1 fixture release notes' >"$RELEASE_NOTES"
+printf '%s\n' '<rss><channel><title>published baseline</title></channel></rss>' >"$TEST_REPO/docs/appcast.xml"
 
 git -C "$TEST_REPO" init -q -b release/v1.1
-git -C "$TEST_REPO" add scripts
+git -C "$TEST_REPO" add scripts docs/appcast.xml
 git -C "$TEST_REPO" \
     -c user.name='MacPasteHistory Fixture' \
     -c user.email='fixture@example.invalid' \
@@ -303,8 +307,13 @@ if [[ ! -x "$PACKAGER" ]]; then
 else
     success_output="$TEST_ROOT/success-output"
     mkdir "$success_output"
+    public_appcast_before="$(/usr/bin/shasum -a 256 "$TEST_REPO/docs/appcast.xml" | awk '{print $1}')"
     expect_success "clean explicit candidate" run_packager "$SOURCE_APP" "$success_output"
     assert_success_artifacts "$success_output" "$(git -C "$TEST_REPO" rev-parse --short=12 HEAD)"
+    [[ "$(/usr/bin/shasum -a 256 "$TEST_REPO/docs/appcast.xml" | awk '{print $1}')" == "$public_appcast_before" ]] \
+        || add_failure "clean explicit candidate: packaging changed the public appcast."
+    [[ -z "$(git -C "$TEST_REPO" status --porcelain -- docs/appcast.xml)" ]] \
+        || add_failure "clean explicit candidate: public appcast has uncommitted changes."
 
     expect_failure \
         "missing --app" \
