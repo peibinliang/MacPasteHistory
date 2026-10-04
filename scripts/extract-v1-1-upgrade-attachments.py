@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import pathlib
+import re
 import shutil
 import sys
 
@@ -41,7 +42,7 @@ for identifier, name in EXPECTED.items():
     if attachment.get("isAssociatedWithFailure") is not False:
         raise SystemExit(f"machine attachment is associated with failure: {identifier}")
     suggested = attachment.get("suggestedHumanReadableName", "")
-    valid_name = (suggested == "cleanup-race.plist" if name == "cleanup-race" else
+    valid_name = (re.fullmatch(r"cleanup-race_0_[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\.plist", suggested) is not None if name == "cleanup-race" else
                   suggested.startswith(name + "_") and suggested.endswith(".plist"))
     if not valid_name:
         raise SystemExit(f"unexpected machine attachment name: {suggested}")
