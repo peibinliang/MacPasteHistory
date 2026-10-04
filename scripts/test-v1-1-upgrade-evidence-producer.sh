@@ -125,6 +125,16 @@ PY
     if rg -q 'INFOPLIST_KEY_MACPASTEUpgradeEvidence(Commit|RunID)' "$PRODUCER"; then
         failures+=("producer still relies on absent generated test-bundle Info.plist keys")
     fi
+    for evidence_test in \
+        testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7 \
+        testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7 \
+        testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline \
+        testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch; do
+        if ! rg -Fq -- "-only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/$evidence_test" "$PRODUCER"; then
+            failures+=("collector does not select the exact four machine-evidence tests")
+            break
+        fi
+    done
     if [[ "$(rg -c 'verify_candidate_source' "$PRODUCER" || true)" -lt 4 ]]; then
         failures+=("collector does not recheck exact clean source after run/export/before publish")
     fi
