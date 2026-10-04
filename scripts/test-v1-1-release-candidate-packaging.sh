@@ -373,6 +373,21 @@ else
         --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
         "$entitlements_manifest"
 
+    wrong_checksum_dir="$TEST_ROOT/wrong-checksum-reference"
+    mkdir "$wrong_checksum_dir"
+    cp "$success_output"/* "$wrong_checksum_dir/"
+    cp "$wrong_checksum_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip.sha256" \
+        "$wrong_checksum_dir/unrelated-valid.sha256"
+    wrong_checksum_manifest="$wrong_checksum_dir/release-candidate-manifest.md"
+    perl -pi -e 's/^\| SHA-256 file \| `[^`]+` \|$/| SHA-256 file | `unrelated-valid.sha256` |/' \
+        "$wrong_checksum_manifest"
+    expect_failure \
+        "manifest rejects unrelated valid zip checksum reference" \
+        "$MANIFEST_VERIFIER" \
+        --candidate-name "rc.$existing_short_sha" \
+        --expected-commit "$(git -C "$TEST_REPO" rev-parse HEAD)" \
+        "$wrong_checksum_manifest"
+
     multiple_apps_root="$TEST_ROOT/multiple-apps-root"
     multiple_apps_archive="$TEST_ROOT/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
     mkdir "$multiple_apps_root"
@@ -439,6 +454,7 @@ PY
 
     missing_sandbox_app="$TEST_ROOT/fixtures/missing-sandbox/粘易.app"
     missing_sandbox_archive="$TEST_ROOT/no-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    missing_sandbox_output="$TEST_ROOT/no-sandbox-output"
     create_fixture_app_without_sandbox "$missing_sandbox_app"
     create_candidate_archive "$missing_sandbox_app" "$missing_sandbox_archive"
     expect_failure \
@@ -446,6 +462,10 @@ PY
         "$PACKAGE_VERIFIER" \
         --candidate-name "rc.$existing_short_sha" \
         "$missing_sandbox_archive"
+    mkdir "$missing_sandbox_output"
+    expect_failure \
+        "packager rejects missing sandbox entitlement" \
+        run_packager "$missing_sandbox_app" "$missing_sandbox_output"
 
     disabled_sandbox_app="$TEST_ROOT/fixtures/disabled-sandbox/粘易.app"
     disabled_sandbox_archive="$TEST_ROOT/disabled-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
@@ -536,7 +556,7 @@ echo "# V1.1 Release Candidate Packaging Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Contract cases | \`21\` |"
+echo "| Contract cases | \`25\` |"
 echo "| Fixture bundle | \`$EXPECTED_BUNDLE_ID $EXPECTED_VERSION ($EXPECTED_BUILD)\` |"
 echo "| Fixture executable | \`universal\` |"
 echo "| Failures | \`${#failures[@]}\` |"
