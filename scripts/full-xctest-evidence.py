@@ -4,6 +4,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -129,6 +130,19 @@ def validate_evidence_test_tree(tree):
             "source-evidence XCTest case must pass exactly once")
 
 
+def validate_export_manifest(manifest, summary, commit, run_id):
+    require(type(manifest) is list and len(manifest) == 1 and type(manifest[0]) is dict,
+            "source attachment export is not unique")
+    row = manifest[0]
+    attachments = row.get("attachments")
+    require(type(attachments) is list and len(attachments) == 1 and type(attachments[0]) is dict,
+            "source attachment export is malformed")
+    item = attachments[0]
+    require(isinstance(item.get("exportedFileName"), str),
+            "source attachment export file name is missing")
+    return row, item["exportedFileName"]
+
+
 def exported_source_attachment(xcresult, summary, commit, run_id):
     with tempfile.TemporaryDirectory(prefix="full-xctest-export-") as temporary:
         exported = pathlib.Path(temporary).resolve() / "exported"
@@ -138,12 +152,7 @@ def exported_source_attachment(xcresult, summary, commit, run_id):
         ], capture_output=True, text=True, check=False)
         require(completed.returncode == 0, "xcresult attachment export failed")
         manifest = strict_json(physical(exported / "manifest.json").read_text(encoding="utf-8"))
-        require(type(manifest) is list and len(manifest) == 1,
-                "source attachment export is not unique")
-        row = manifest[0]
-        item = row.get("attachments", [{}])[0] if type(row) is dict else {}
-        require(type(item) is dict, "source attachment export is malformed")
-        name = item.get("exportedFileName")
+        row, name = validate_export_manifest(manifest, summary, commit, run_id)
         require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+\.json", name),
                 "source attachment export name is unsafe")
         raw = physical(exported / name).read_bytes()
@@ -153,6 +162,23 @@ def exported_source_attachment(xcresult, summary, commit, run_id):
             raise EvidenceError("source attachment is not strict JSON") from error
         validate_source_attachment(attachment, row, summary, commit, run_id)
         return raw
+
+
+def make_record(commit, run_id, command, xcresult, tree_digest, summary, attachment_bytes):
+    return {
+        "schemaVersion": 1, "kind": "full-xctest", "candidateCommit": commit,
+        "status": "PASS", "evidenceRunID": run_id, "command": command,
+        "exitCode": 0, "xcresult": xcresult, "xcresultTreeSha256": tree_digest,
+        "testCount": summary["totalTestCount"], "failureCount": summary["failedTests"],
+        "skippedCount": summary["skippedTests"],
+        "sourceAttachmentSha256": hashlib.sha256(attachment_bytes).hexdigest(),
+    }
+
+
+def tree_digest(path):
+    return subprocess.check_output(
+        [str(ROOT / "scripts/release-candidate-app-tree-digest.py"), str(path)], text=True,
+    ).strip()
 
 
 def verify_record(payload, expected_commit):
@@ -168,9 +194,7 @@ def verify_record(payload, expected_commit):
             "full XCTest evidence run ID is invalid")
     require(payload["exitCode"] == 0, "complete XCTest command did not succeed")
     xcresult = physical(pathlib.Path(payload["xcresult"]), directory=True)
-    digest = subprocess.check_output(
-        [str(ROOT / "scripts/release-candidate-app-tree-digest.py"), str(xcresult)], text=True,
-    ).strip()
+    digest = tree_digest(xcresult)
     require(isinstance(payload["xcresultTreeSha256"], str)
             and HEX64.fullmatch(payload["xcresultTreeSha256"]) is not None
             and digest == payload["xcresultTreeSha256"],
@@ -201,13 +225,46 @@ def verify_record(payload, expected_commit):
             "source attachment digest mismatch")
 
 
+def produce_record(directory, commit, run_id):
+    directory = physical(directory, directory=True)
+    require(isinstance(commit, str) and HEX40.fullmatch(commit) is not None,
+            "candidate commit is malformed")
+    require(isinstance(run_id, str) and run_id and len(run_id) <= 128,
+            "evidence run ID is invalid")
+    xcresult = physical(directory / "full-suite.xcresult", directory=True)
+    command = physical(directory / "command.txt").read_text(encoding="utf-8").strip()
+    summary = xcresult_json(xcresult, "summary")
+    tree = xcresult_json(xcresult, "tests")
+    validate_evidence_test_tree(tree)
+    attachment = exported_source_attachment(xcresult, summary, commit, run_id)
+    record = make_record(commit, run_id, command, str(xcresult), tree_digest(xcresult), summary, attachment)
+    verify_record(record, commit)
+    return record
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] != "verify":
-        raise SystemExit("usage: full-xctest-evidence.py verify EVIDENCE_JSON CANDIDATE_COMMIT")
+    if len(sys.argv) != 4 or sys.argv[1] not in ("produce", "verify"):
+        raise SystemExit(
+            "usage: full-xctest-evidence.py produce EVIDENCE_DIR CANDIDATE_COMMIT:RUN_ID\n"
+            "   or: full-xctest-evidence.py verify EVIDENCE_JSON CANDIDATE_COMMIT"
+        )
     try:
+        if sys.argv[1] == "produce":
+            commit, separator, run_id = sys.argv[3].partition(":")
+            require(separator == ":", "produce requires COMMIT:RUN_ID")
+            directory = physical(pathlib.Path(sys.argv[2]), directory=True)
+            payload = produce_record(directory, commit, run_id)
+            output = directory / "full-xctest-evidence.json"
+            descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            print(f"PASS: produced source-bound complete XCTest evidence at {output}")
+            return
         payload = strict_json(physical(pathlib.Path(sys.argv[2])).read_text(encoding="utf-8"))
         verify_record(payload, sys.argv[3])
-    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
+    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError,
+            subprocess.CalledProcessError, TypeError, KeyError) as error:
         raise SystemExit(f"Full XCTest evidence rejected: {error}") from error
     print("PASS: complete XCTest evidence is bound to the candidate source and run")
 
