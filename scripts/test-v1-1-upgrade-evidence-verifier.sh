@@ -122,6 +122,10 @@ create_fixture() {
         /usr/bin/plutil -insert sourceTag -string v1.0.5 "$FIXTURE/$file.plist"
         /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$FIXTURE/$file.plist"
         /usr/bin/plutil -insert sourceContractSHA256 -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert actualBaselineSHA256Before -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
+        /usr/bin/plutil -insert actualBaselineSHA256After -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
     done
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
         "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
@@ -156,6 +160,18 @@ if [[ ! -x "$VERIFIER" ]]; then
 else
     [[ -x "$PRODUCER" ]] || add_failure "missing producer: $PRODUCER is not executable."
     expect_success "valid upgrade evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace actualBaselineSHA256Before \
+        -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+        "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/plutil -replace actualBaselineSHA256After \
+        -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+        "$FIXTURE/supported-capability-summary.plist"
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "actual baseline differs from declared source contract" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
 
     create_fixture
     /usr/bin/plutil -replace integrityCheck -string corrupt "$FIXTURE/supported-capability-summary.plist"

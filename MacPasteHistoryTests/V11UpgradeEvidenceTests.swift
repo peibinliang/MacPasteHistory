@@ -8,6 +8,11 @@ final class V11UpgradeEvidenceTests: XCTestCase {
     func testV105Baseline_whenCreatedRepeatedly_shouldHaveIdenticalFixtureBytes() throws {
         let first = try LegacyMigrationFixtures.createImmutablePublishedV105UpgradeBaseline()
         defer { first.remove() }
+        XCTAssertEqual(
+            first.recordedChecksum,
+            LegacyMigrationFixtures.publishedV105UpgradeBaselineSHA256,
+            "Declared V1.0.5 baseline checksum must match the bytes used by migration tests"
+        )
         let expectedFiles = ["ai-credential.fixture", "history-v4.sqlite", "settings.plist", "source-attribution.plist"]
         for _ in 0..<100 {
             let second = try LegacyMigrationFixtures.createImmutablePublishedV105UpgradeBaseline()
