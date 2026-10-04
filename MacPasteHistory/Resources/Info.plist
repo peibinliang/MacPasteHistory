@@ -28,6 +28,8 @@
     <string>$(MACPASTE_EVIDENCE_SOURCE_COMMIT)</string>
     <key>MPEvidenceRunID</key>
     <string>$(MACPASTE_EVIDENCE_RUN_ID)</string>
+    <key>MPEvidenceCollectorStartSHA256</key>
+    <string>$(MACPASTE_EVIDENCE_COLLECTOR_START_SHA256)</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHumanReadableCopyright</key>

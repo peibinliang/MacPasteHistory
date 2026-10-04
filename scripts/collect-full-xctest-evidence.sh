@@ -33,15 +33,19 @@ CANDIDATE_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 RUN_ID="$(/usr/bin/uuidgen)"
 DEVELOPER_PATH="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 mkdir "$OUTPUT_DIR"
+COLLECTOR_START_SHA256="$(/usr/bin/python3 "$REPO_ROOT/scripts/full-xctest-evidence.py" start \
+    "$OUTPUT_DIR" "$CANDIDATE_COMMIT:$RUN_ID")"
 
 cleanup_environment() {
     launchctl unsetenv MACPASTE_FULL_XCTEST_CANDIDATE_COMMIT >/dev/null 2>&1 || true
     launchctl unsetenv MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID >/dev/null 2>&1 || true
+    launchctl unsetenv MACPASTE_FULL_XCTEST_COLLECTOR_START_SHA256 >/dev/null 2>&1 || true
 }
 trap cleanup_environment EXIT INT TERM
 
 launchctl setenv MACPASTE_FULL_XCTEST_CANDIDATE_COMMIT "$CANDIDATE_COMMIT"
 launchctl setenv MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID "$RUN_ID"
+launchctl setenv MACPASTE_FULL_XCTEST_COLLECTOR_START_SHA256 "$COLLECTOR_START_SHA256"
 cd "$REPO_ROOT"
 build_arguments=(
     -project MacPasteHistory.xcodeproj
@@ -51,6 +55,7 @@ build_arguments=(
     -resultBundlePath "$OUTPUT_DIR/full-suite.xcresult"
     "MACPASTE_EVIDENCE_SOURCE_COMMIT=$CANDIDATE_COMMIT"
     "MACPASTE_EVIDENCE_RUN_ID=$RUN_ID"
+    "MACPASTE_EVIDENCE_COLLECTOR_START_SHA256=$COLLECTOR_START_SHA256"
     test
 )
 {

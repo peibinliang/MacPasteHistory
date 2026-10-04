@@ -21,12 +21,15 @@ TEST_IDENTIFIER = (
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 ATTACHMENT_KEYS = {
-    "schemaVersion", "candidateCommit", "sourceCommit", "sourceTreeClean", "evidenceRunID",
+    "schemaVersion", "candidateCommit", "sourceCommit", "collectorStartSha256", "evidenceRunID",
+}
+COLLECTOR_START_KEYS = {
+    "schemaVersion", "kind", "candidateCommit", "evidenceRunID", "command", "sourceRoot",
 }
 EVIDENCE_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "status", "evidenceRunID", "command",
     "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount",
-    "skippedCount", "sourceAttachmentSha256",
+    "skippedCount", "sourceAttachmentSha256", "collectorStartSha256",
 }
 
 
@@ -90,8 +93,9 @@ def validate_source_attachment(attachment, manifest_row, summary, commit, run_id
             "candidate commit is malformed")
     require(attachment["candidateCommit"] == commit and attachment["sourceCommit"] == commit,
             "XCTest source commit differs from the candidate")
-    require(attachment["sourceTreeClean"] is True,
-            "XCTest source checkout was not clean at test time")
+    require(isinstance(attachment["collectorStartSha256"], str)
+            and HEX64.fullmatch(attachment["collectorStartSha256"]) is not None,
+            "XCTest collector start digest is invalid")
     require(isinstance(run_id, str) and run_id and attachment["evidenceRunID"] == run_id,
             "XCTest run ID differs from the evidence record")
 
@@ -169,6 +173,7 @@ def exported_source_attachment(xcresult, summary, commit, run_id):
 
 
 def make_record(commit, run_id, command, xcresult, tree_digest, summary, attachment_bytes):
+    attachment = strict_json(attachment_bytes.decode("utf-8"))
     return {
         "schemaVersion": 1, "kind": "full-xctest", "candidateCommit": commit,
         "status": "PASS", "evidenceRunID": run_id, "command": command,
@@ -176,6 +181,7 @@ def make_record(commit, run_id, command, xcresult, tree_digest, summary, attachm
         "testCount": summary["totalTestCount"], "failureCount": summary["failedTests"],
         "skippedCount": summary["skippedTests"],
         "sourceAttachmentSha256": hashlib.sha256(attachment_bytes).hexdigest(),
+        "collectorStartSha256": attachment["collectorStartSha256"],
     }
 
 
@@ -201,6 +207,48 @@ def require_clean_source_checkout(commit):
     require(head == commit and not changes, "source checkout is not clean candidate")
 
 
+def validate_collector_start(receipt, commit, run_id, command):
+    require(type(receipt) is dict and set(receipt) == COLLECTOR_START_KEYS,
+            "collector start receipt has missing or unexpected fields")
+    require(receipt["schemaVersion"] == 1 and receipt["kind"] == "full-xctest-collector-start",
+            "collector start receipt identity mismatch")
+    require(receipt["candidateCommit"] == commit and receipt["evidenceRunID"] == run_id,
+            "collector start candidate or run mismatch")
+    require(receipt["sourceRoot"] == str(ROOT) and receipt["command"] == command,
+            "collector start source or command mismatch")
+
+
+def read_collector_start(directory, commit, run_id):
+    try:
+        raw = physical(directory / "collector-start.json").read_bytes()
+    except EvidenceError as error:
+        raise EvidenceError("collector start receipt is missing") from error
+    try:
+        receipt = strict_json(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise EvidenceError("collector start receipt is malformed") from error
+    validate_collector_start(receipt, commit, run_id, "xcodebuild test")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def write_collector_start(directory, commit, run_id):
+    require_clean_source_checkout(commit)
+    directory = physical(directory, directory=True)
+    require(isinstance(run_id, str) and run_id and len(run_id) <= 128,
+            "evidence run ID is invalid")
+    receipt = {
+        "schemaVersion": 1, "kind": "full-xctest-collector-start",
+        "candidateCommit": commit, "evidenceRunID": run_id,
+        "command": "xcodebuild test", "sourceRoot": str(ROOT),
+    }
+    raw = (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    output = directory / "collector-start.json"
+    descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
 def verify_record(payload, expected_commit):
     require(type(payload) is dict and set(payload) == EVIDENCE_KEYS,
             "full XCTest evidence has missing or unexpected fields")
@@ -214,6 +262,9 @@ def verify_record(payload, expected_commit):
             "full XCTest evidence run ID is invalid")
     require(payload["exitCode"] == 0, "complete XCTest command did not succeed")
     xcresult = physical(pathlib.Path(payload["xcresult"]), directory=True)
+    collector_start_digest = read_collector_start(xcresult.parent, expected_commit, run_id)
+    require(payload["collectorStartSha256"] == collector_start_digest,
+            "collector start digest differs from evidence record")
     digest = tree_digest(xcresult)
     require(isinstance(payload["xcresultTreeSha256"], str)
             and HEX64.fullmatch(payload["xcresultTreeSha256"]) is not None
@@ -236,9 +287,13 @@ def verify_record(payload, expected_commit):
     except (TypeError, ValueError) as error:
         raise EvidenceError("complete XCTest command is malformed") from error
     require(command.count(f"MACPASTE_EVIDENCE_SOURCE_COMMIT={expected_commit}") == 1
-            and command.count(f"MACPASTE_EVIDENCE_RUN_ID={run_id}") == 1,
+            and command.count(f"MACPASTE_EVIDENCE_RUN_ID={run_id}") == 1
+            and command.count(f"MACPASTE_EVIDENCE_COLLECTOR_START_SHA256={collector_start_digest}") == 1,
             "complete XCTest command lacks exact source and run build settings")
     raw = exported_source_attachment(xcresult, summary, expected_commit, run_id)
+    attachment = strict_json(raw.decode("utf-8"))
+    require(attachment["collectorStartSha256"] == collector_start_digest,
+            "XCTest attachment does not match collector start receipt")
     require(isinstance(payload["sourceAttachmentSha256"], str)
             and HEX64.fullmatch(payload["sourceAttachmentSha256"]) is not None
             and hashlib.sha256(raw).hexdigest() == payload["sourceAttachmentSha256"],
@@ -252,6 +307,7 @@ def produce_record(directory, commit, run_id):
             "candidate commit is malformed")
     require(isinstance(run_id, str) and run_id and len(run_id) <= 128,
             "evidence run ID is invalid")
+    read_collector_start(directory, commit, run_id)
     xcresult = physical(directory / "full-suite.xcresult", directory=True)
     command = physical(directory / "command.txt").read_text(encoding="utf-8").strip()
     summary = xcresult_json(xcresult, "summary")
@@ -264,16 +320,19 @@ def produce_record(directory, commit, run_id):
 
 
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("produce", "verify"):
+    if len(sys.argv) != 4 or sys.argv[1] not in ("start", "produce", "verify"):
         raise SystemExit(
-            "usage: full-xctest-evidence.py produce EVIDENCE_DIR CANDIDATE_COMMIT:RUN_ID\n"
+            "usage: full-xctest-evidence.py start|produce EVIDENCE_DIR CANDIDATE_COMMIT:RUN_ID\n"
             "   or: full-xctest-evidence.py verify EVIDENCE_JSON CANDIDATE_COMMIT"
         )
     try:
-        if sys.argv[1] == "produce":
+        if sys.argv[1] in ("start", "produce"):
             commit, separator, run_id = sys.argv[3].partition(":")
-            require(separator == ":", "produce requires COMMIT:RUN_ID")
+            require(separator == ":", "collector requires COMMIT:RUN_ID")
             directory = physical(pathlib.Path(sys.argv[2]), directory=True)
+            if sys.argv[1] == "start":
+                print(write_collector_start(directory, commit, run_id))
+                return
             payload = produce_record(directory, commit, run_id)
             output = directory / "full-xctest-evidence.json"
             descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

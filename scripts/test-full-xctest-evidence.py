@@ -2,6 +2,7 @@
 """Contracts for source-bound complete XCTest release evidence."""
 
 import importlib.util
+import json
 import pathlib
 import tempfile
 import unittest
@@ -114,18 +115,21 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             "xcodebuild -project MacPasteHistory.xcodeproj -scheme MacPasteHistory "
             "-destination platform=macOS,arch=arm64 "
             f"MACPASTE_EVIDENCE_SOURCE_COMMIT={self.commit} "
-            f"MACPASTE_EVIDENCE_RUN_ID={self.run_id} test"
+            f"MACPASTE_EVIDENCE_RUN_ID={self.run_id} "
+            f"MACPASTE_EVIDENCE_COLLECTOR_START_SHA256={'f' * 64} test"
         )
+        attachment_bytes = json.dumps(self.attachment).encode()
         record = MODULE.make_record(
             self.commit, self.run_id, command, "/absolute/full-suite.xcresult",
-            "f" * 64, self.summary, b"source attachment bytes",
+            "f" * 64, self.summary, attachment_bytes,
         )
         self.assertEqual(record["candidateCommit"], self.commit)
         self.assertEqual(record["evidenceRunID"], self.run_id)
         self.assertEqual(record["testCount"], 742)
         self.assertEqual(record["skippedCount"], 2)
         self.assertEqual(record["sourceAttachmentSha256"],
-                         __import__("hashlib").sha256(b"source attachment bytes").hexdigest())
+                         __import__("hashlib").sha256(attachment_bytes).hexdigest())
+        self.assertEqual(record["collectorStartSha256"], "f" * 64)
 
     def test_producer_rejects_dirty_or_changed_checkout(self):
         collector = (ROOT / "scripts/collect-full-xctest-evidence.sh").read_text()
