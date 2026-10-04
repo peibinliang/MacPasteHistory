@@ -40,7 +40,26 @@ stage=""
 stage_owned=0
 published_owned=0
 published_identity=""
+launch_environment_configured=0
+previous_candidate_commit=""
+previous_run_id=""
 cleanup() {
+    if [[ "$launch_environment_configured" == 1 ]]; then
+        if [[ -n "$previous_candidate_commit" ]]; then
+            launchctl setenv MACPASTE_UPGRADE_EVIDENCE_COMMIT "$previous_candidate_commit" ||
+                echo 'Could not restore prior upgrade candidate environment.' >&2
+        else
+            launchctl unsetenv MACPASTE_UPGRADE_EVIDENCE_COMMIT ||
+                echo 'Could not clear upgrade candidate environment.' >&2
+        fi
+        if [[ -n "$previous_run_id" ]]; then
+            launchctl setenv MACPASTE_UPGRADE_EVIDENCE_RUN_ID "$previous_run_id" ||
+                echo 'Could not restore prior upgrade run environment.' >&2
+        else
+            launchctl unsetenv MACPASTE_UPGRADE_EVIDENCE_RUN_ID ||
+                echo 'Could not clear upgrade run environment.' >&2
+        fi
+    fi
     if [[ -n "$work" && -d "$work" && ! -L "$work" ]]; then rm -rf "$work"; fi
     if [[ "$stage_owned" == 1 && -n "$stage" && -d "$stage" && ! -L "$stage" ]]; then rm -rf "$stage"; fi
     if [[ "$published_owned" == 1 && -d "$output_dir" && ! -L "$output_dir" \
@@ -88,13 +107,16 @@ else
     }
     verify_candidate_source
     run_id="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    previous_candidate_commit="$(launchctl getenv MACPASTE_UPGRADE_EVIDENCE_COMMIT)"
+    previous_run_id="$(launchctl getenv MACPASTE_UPGRADE_EVIDENCE_RUN_ID)"
+    launch_environment_configured=1
+    launchctl setenv MACPASTE_UPGRADE_EVIDENCE_COMMIT "$candidate_commit"
+    launchctl setenv MACPASTE_UPGRADE_EVIDENCE_RUN_ID "$run_id"
     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
         /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
         -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' \
         -resultBundlePath "$xcresult" \
-        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests \
-        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceCommit=$candidate_commit" \
-        "INFOPLIST_KEY_MACPASTEUpgradeEvidenceRunID=$run_id" test || {
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests test || {
             if [[ -d "$xcresult" && ! -L "$xcresult" ]]; then
                 result_owned=1
                 result_identity="$(/usr/bin/stat -f '%d:%i' "$xcresult")"
