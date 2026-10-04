@@ -66,6 +66,20 @@ create_fixture() {
     mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
     : >"$FIXTURE/.upgrade-evidence-test-fixture"
     /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
+    local cleanup_source="$FIXTURE/focused-upgrade-tests.xcresult/cleanup-race.plist"
+    /usr/bin/plutil -create xml1 "$cleanup_source"
+    /usr/bin/plutil -insert testIdentifier -string \
+        'V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()' "$cleanup_source"
+    /usr/bin/plutil -insert candidateCommit -string "$EXPECTED_COMMIT" "$cleanup_source"
+    /usr/bin/plutil -insert evidenceRunID -string 11111111-2222-3333-4444-555555555555 "$cleanup_source"
+    /usr/bin/plutil -insert owner -string V11CleanupOwnershipEvidenceTests "$cleanup_source"
+    /usr/bin/plutil -insert stagePath -string /private/tmp/macpaste-cleanup-race-fixture/stage "$cleanup_source"
+    /usr/bin/plutil -insert stageDevice -integer 1 "$cleanup_source"
+    /usr/bin/plutil -insert createdInode -integer 2 "$cleanup_source"
+    /usr/bin/plutil -insert removedOnlyOwnedPath -bool true "$cleanup_source"
+    /usr/bin/plutil -insert replacementRejected -bool true "$cleanup_source"
+    /usr/bin/plutil -insert replacementFixtureSha256 -string \
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$cleanup_source"
     printf '%s  v1.0.5-v4-baseline\n' "$BASELINE_SHA" >"$FIXTURE/baseline.sha256"
     /usr/bin/plutil -create xml1 "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert sourceVersion -string 1.0.5 "$FIXTURE/upgrade-evidence.plist"
@@ -127,6 +141,9 @@ create_fixture() {
         /usr/bin/plutil -insert actualBaselineSHA256Before -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
         /usr/bin/plutil -insert actualBaselineSHA256After -string "$BASELINE_SHA" "$FIXTURE/$file.plist"
     done
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-cleanup-attestation.py" produce \
+        "$cleanup_source" "$FIXTURE/focused-upgrade-tests.xcresult" \
+        "$FIXTURE/cleanup-ownership-attestation.json"
     /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
         "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
 }
@@ -138,17 +155,17 @@ if [[ "$*" == *"test-results tests"* ]]; then
     if [[ "${MACPASTE_HISTORY_FAKE_UNRELATED_XCRESULT:-0}" == "1" ]]; then
         printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"UnrelatedTests","nodeType":"Test Suite","children":[{"name":"testUnrelated()","nodeIdentifier":"UnrelatedTests/testUnrelated()","nodeType":"Test Case","result":"Passed"}]}]}]}'
     else
-        printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]}]}]}'
+        printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]},{"name":"V11CleanupOwnershipEvidenceTests","nodeType":"Test Suite","children":[{"name":"testUpgradeEvidenceCleanupRace_rejectsReplacementStage()","nodeIdentifier":"V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()","nodeType":"Test Case","result":"Passed"}]}]}]}'
     fi
     exit 0
 fi
 if [[ "${MACPASTE_HISTORY_FAKE_XCRESULT_FAILURE:-0}" == "1" ]]; then
-    printf '%s\n' '{"failedTests":1,"skippedTests":0,"totalTestCount":4}'
+    printf '%s\n' '{"failedTests":1,"skippedTests":0,"totalTestCount":5}'
 else
     if [[ "${MACPASTE_HISTORY_FAKE_UNRELATED_XCRESULT:-0}" == "1" ]]; then
         printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":1}'
     else
-        printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+        printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":5}'
     fi
 fi
 EOF
@@ -160,6 +177,27 @@ if [[ ! -x "$VERIFIER" ]]; then
 else
     [[ -x "$PRODUCER" ]] || add_failure "missing producer: $PRODUCER is not executable."
     expect_success "valid upgrade evidence" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/plutil -replace replacementRejected -bool false \
+        "$FIXTURE/focused-upgrade-tests.xcresult/cleanup-race.plist"
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "invalid retained cleanup-race attachment despite rehashed marker" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
+
+    create_fixture
+    /usr/bin/python3 - "$FIXTURE/cleanup-ownership-attestation.json" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text())
+value["replacementRejected"] = False
+path.write_text(json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n")
+PY
+    /usr/bin/python3 "$REPO_ROOT/scripts/v1-1-upgrade-manifest.py" \
+        "$FIXTURE" "$EXPECTED_COMMIT" 11111111-2222-3333-4444-555555555555 "$EXPECTED_TREE" "$FIXTURE/.upgrade-evidence-produced"
+    expect_failure "tampered cleanup attestation despite rehashed marker" \
+        "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"
 
     create_fixture
     /usr/bin/plutil -replace actualBaselineSHA256Before \
@@ -216,7 +254,8 @@ else
     fi
 
     for required in .upgrade-evidence-produced baseline.sha256 upgrade-evidence.plist supported-capability-summary.plist \
-        unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist reopen-summary.plist; do
+        unavailable-capability-summary.plist database-health.plist rollback-retry-summary.plist reopen-summary.plist \
+        cleanup-ownership-attestation.json; do
         create_fixture
         rm "$FIXTURE/$required"
         expect_failure "missing $required" "$VERIFIER" --expected-commit "$EXPECTED_COMMIT" "$FIXTURE"

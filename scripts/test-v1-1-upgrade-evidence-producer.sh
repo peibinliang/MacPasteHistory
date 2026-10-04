@@ -70,13 +70,28 @@ write_attachment reopen.plist \
 /usr/bin/plutil -insert rulesPreservedAfterReopen -bool true "$ATTACHMENTS/reopen.plist"
 /usr/bin/plutil -insert searchPreserved -bool true "$ATTACHMENTS/reopen.plist"
 
+/usr/bin/plutil -create xml1 "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert testIdentifier -string \
+    'V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()' \
+    "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert candidateCommit -string "$COMMIT" "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert evidenceRunID -string "$RUN_ID" "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert owner -string V11CleanupOwnershipEvidenceTests "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert stagePath -string /private/tmp/macpaste-cleanup-race-fixture/stage "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert stageDevice -integer 1 "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert createdInode -integer 2 "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert removedOnlyOwnedPath -bool true "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert replacementRejected -bool true "$ATTACHMENTS/cleanup-race.plist"
+/usr/bin/plutil -insert replacementFixtureSha256 -string \
+    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$ATTACHMENTS/cleanup-race.plist"
+
 cat >"$XCRUN" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == *"test-results summary"* ]]; then
-    printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":4}'
+    printf '%s\n' '{"failedTests":0,"skippedTests":0,"totalTestCount":5}'
 elif [[ "$*" == *"test-results tests"* ]]; then
-    printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]}]}]}'
+    printf '%s\n' '{"testNodes":[{"name":"MacPasteHistoryTests","nodeType":"Unit test bundle","children":[{"name":"V11UpgradeEvidenceTests","nodeType":"Test Suite","children":[{"name":"testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7()","nodeType":"Test Case","result":"Passed"},{"name":"testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeIdentifier":"V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline()","nodeType":"Test Case","result":"Passed"},{"name":"testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeIdentifier":"V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch()","nodeType":"Test Case","result":"Passed"}]},{"name":"V11CleanupOwnershipEvidenceTests","nodeType":"Test Suite","children":[{"name":"testUpgradeEvidenceCleanupRace_rejectsReplacementStage()","nodeIdentifier":"V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage()","nodeType":"Test Case","result":"Passed"}]}]}]}'
 else
     exit 64
 fi
@@ -108,6 +123,7 @@ assert value["sourceTree"] == "test-fixture"
 assert set(value["artifacts"]) == {
     "baseline.sha256", "database-health.plist", "focused-upgrade-tests.xcresult",
     "reopen-summary.plist", "rollback-retry-summary.plist",
+    "cleanup-ownership-attestation.json",
     "supported-capability-summary.plist", "unavailable-capability-summary.plist",
     "upgrade-evidence.plist",
 }
@@ -131,10 +147,13 @@ PY
         testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline \
         testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch; do
         if ! rg -Fq -- "-only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/$evidence_test" "$PRODUCER"; then
-            failures+=("collector does not select the exact four machine-evidence tests")
+            failures+=("collector does not select all four migration machine-evidence tests")
             break
         fi
     done
+    if ! rg -Fq -- '-only-testing:MacPasteHistoryTests/V11CleanupOwnershipEvidenceTests/testUpgradeEvidenceCleanupRace_rejectsReplacementStage' "$PRODUCER"; then
+        failures+=("collector does not select the cleanup ownership XCTest")
+    fi
     if [[ "$(rg -c 'verify_candidate_source' "$PRODUCER" || true)" -lt 4 ]]; then
         failures+=("collector does not recheck exact clean source after run/export/before publish")
     fi
@@ -256,6 +275,10 @@ PY
 
     /usr/bin/plutil -replace actualBaselineSHA256After -string "$BASELINE_SHA" \
         "$ATTACHMENTS/supported.plist"
+    rm -rf "$OUTPUT"
+    /usr/bin/plutil -replace replacementRejected -bool false "$ATTACHMENTS/cleanup-race.plist"
+    if run_producer >/dev/null 2>&1; then failures+=("invalid cleanup-race evidence accepted"); fi
+    /usr/bin/plutil -replace replacementRejected -bool true "$ATTACHMENTS/cleanup-race.plist"
     for file in supported unavailable rollback reopen; do
         /usr/bin/plutil -replace actualBaselineSHA256Before \
             -string bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
