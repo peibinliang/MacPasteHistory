@@ -27,7 +27,8 @@ class FullXCTestEvidenceTests(unittest.TestCase):
         }
         self.attachment = {
             "schemaVersion": 1, "candidateCommit": self.commit,
-            "sourceCommit": self.commit, "evidenceRunID": self.run_id,
+            "sourceCommit": self.commit, "sourceTreeClean": True,
+            "evidenceRunID": self.run_id,
         }
         self.manifest_row = {
             "testIdentifier": MODULE.TEST_IDENTIFIER,
@@ -54,6 +55,16 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             changed = dict(self.attachment)
             changed[key] = value
             with self.subTest(key=key), self.assertRaises(MODULE.EvidenceError):
+                MODULE.validate_source_attachment(
+                    changed, self.manifest_row, self.summary, self.commit, self.run_id,
+                )
+
+    def test_attested_checkout_must_be_clean_at_xctest_runtime(self):
+        for changed in (
+            {key: value for key, value in self.attachment.items() if key != "sourceTreeClean"},
+            {**self.attachment, "sourceTreeClean": False},
+        ):
+            with self.subTest(attachment=changed), self.assertRaises(MODULE.EvidenceError):
                 MODULE.validate_source_attachment(
                     changed, self.manifest_row, self.summary, self.commit, self.run_id,
                 )
@@ -85,6 +96,7 @@ class FullXCTestEvidenceTests(unittest.TestCase):
             "MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID",
             "MPCandidateSourceCommit", "MPEvidenceRunID",
             "XCTAttachment", ".keepAlways", "Full XCTest source evidence",
+            "#filePath", "--porcelain", "sourceTreeClean",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, source)
