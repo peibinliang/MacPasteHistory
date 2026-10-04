@@ -2,6 +2,11 @@
 
 ## 2026-10-05
 
+### V1.1 upgrade regression and readiness gate reconciliation
+
+- An independent read-only audit confirmed that source-attributed V1.0.5 synthetic baseline helpers and the V5/V6/V7, Application Rules, fallback/retry, restart, and rollback test cases already exist; their test-first commits are retained. On clean `5f59200`, the focused upgrade suite passed 4/4, cross-change integration passed 1/1, and V5/V6/V7 migration suites passed 28/28, all with zero skips and failures. Copied xcresults are retained under `build/evidence/v1.1/5f59200/`. Tasks 4.1, 4.2, and 4.5 are marked complete for these behavior tests only; 4.3–4.4 remain open because the attested collector/cleanup ownership and real installed-update failure paths are not proven.
+- The V1.1 readiness self-test passed and independent audit verified 11 explicit evidence inputs, the release change plus four feature changes, missing/invalid-input negative gates, and strict-final fail-closed handling. Tasks 5.1, 5.2, and 5.5 are marked complete as gate implementation, not as final-readiness success. Task 5.3 remains open because the generic focused-XCTest requirement is not yet independently bound to an explicit evidence gate; current internal RC is ad-hoc and tied to an earlier commit, and final manual/signing/platform/decision evidence remains absent.
+
 ### V1.1 RC entitlement provenance and public-feed isolation
 
 - TDD RED: the candidate packaging contract failed because its manifest did not link the source app's signed entitlements and the verifier accepted a forged entitlement field. The fixture repository now also contains a committed public appcast whose bytes and Git state must remain unchanged after packaging.

@@ -24,19 +24,19 @@
 
 ## 4. Isolated V1.0.5 To V1.1.0 Upgrade Evidence
 
-- [ ] 4.1 Add source-attributed V1.0.5 baseline helpers with synthetic text/image History, favorites, usage counters, settings, shortcuts, AI preferences, local credential behavior, and legacy enabled/disabled blocked apps.
-- [ ] 4.2 Add failing upgrade tests for V5/V6/V7 convergence, Application Rules migration, capability fallback and retry, restart preservation, and stage rollback with immutable baseline copies.
+- [x] 4.1 Add source-attributed V1.0.5 baseline helpers with synthetic text/image History, favorites, usage counters, settings, shortcuts, AI preferences, local credential behavior, and legacy enabled/disabled blocked apps.
+- [x] 4.2 Add failing upgrade tests for V5/V6/V7 convergence, Application Rules migration, capability fallback and retry, restart preservation, and stage rollback with immutable baseline copies.
 - [ ] 4.3 Implement isolated upgrade evidence that records candidate version/build/commit, baseline checksums, focused `xcresult`, schema versions, integrity checks, capability summaries, and payload-free rollback/retry outcomes.
 - [ ] 4.4 Verify failure, interrupted verification, failed download, and invalid-signature paths retain the baseline and failed isolated copy without claiming GUI or Sparkle proof from database tests.
-- [ ] 4.5 Run the focused V1.1 upgrade suite with V5, V6, V7, and cross-change integration regressions.
+- [x] 4.5 Run the focused V1.1 upgrade suite with V5, V6, V7, and cross-change integration regressions.
 
 ## 5. Automated Readiness Gates
 
-- [ ] 5.1 Add failing readiness fixtures for missing or inconsistent DMG/ZIP/manifest evidence, public-appcast drift, upgrade evidence, incomplete V1.1 feature changes, supported-macOS evidence, unresolved product decisions, and direct manual evidence.
-- [ ] 5.2 Make readiness consume the release change and all four V1.1 feature changes, RC artifacts, local appcast, upgrade evidence, coverage, scale, builds, and supported macOS 14/15 evidence through explicit safe inputs.
+- [x] 5.1 Add failing readiness fixtures for missing or inconsistent DMG/ZIP/manifest evidence, public-appcast drift, upgrade evidence, incomplete V1.1 feature changes, supported-macOS evidence, unresolved product decisions, and direct manual evidence.
+- [x] 5.2 Make readiness consume the release change and all four V1.1 feature changes, RC artifacts, local appcast, upgrade evidence, coverage, scale, builds, and supported macOS 14/15 evidence through explicit safe inputs.
 - [ ] 5.3 Require strict OpenSpec validation, focused and full XCTest success, 80% differential coverage for modified production Swift lines, Debug arm64 and Universal Release builds, and Xcode/privacy/migration/release-identity checks.
 - [x] 5.4 Require fixed-seed 10k, 50k, and 100k Search V2 correctness, cancellation, migration/rebuild, latency, and memory evidence; preserve `DELETE` journal verification.
-- [ ] 5.5 Keep strict-final blocked for ad-hoc output, missing Developer ID or notarization, dirty worktree, unresolved manual/decision gates, incomplete Definition of Done, or any other failed named gate.
+- [x] 5.5 Keep strict-final blocked for ad-hoc output, missing Developer ID or notarization, dirty worktree, unresolved manual/decision gates, incomplete Definition of Done, or any other failed named gate.
 
 ## 6. Manual, Product, Signing, And Notarization Gates
 
