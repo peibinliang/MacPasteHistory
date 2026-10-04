@@ -168,7 +168,9 @@ enum LegacyMigrationFixtures {
                 updatedAt: fixedDate
             )
         ]
-        let blockedData = try JSONEncoder().encode(blockedApps)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let blockedData = try encoder.encode(blockedApps)
         guard let blockedJSON = String(data: blockedData, encoding: .utf8) else {
             throw DatabaseError.invalidInput("Synthetic blocked-app fixture is not UTF-8")
         }

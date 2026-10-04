@@ -116,7 +116,10 @@ else
         /usr/bin/xcodebuild -project "$REPO_ROOT/MacPasteHistory.xcodeproj" \
         -scheme MacPasteHistory -destination 'platform=macOS,arch=arm64' \
         -resultBundlePath "$xcresult" \
-        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests test || {
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7 \
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenSearchV2Unavailable_shouldRemainUsableAtV6AndRetryV7 \
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testV105Baseline_whenV5V6OrV7StageFails_shouldRollbackThatStageAndPreserveBaseline \
+        -only-testing:MacPasteHistoryTests/V11UpgradeEvidenceTests/testUpgradeEvidence_whenReopened_shouldPreserveSlotsTagsCollectionsRulesAndSearch test || {
             if [[ -d "$xcresult" && ! -L "$xcresult" ]]; then
                 result_owned=1
                 result_identity="$(/usr/bin/stat -f '%d:%i' "$xcresult")"
