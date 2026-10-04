@@ -5,6 +5,28 @@ import XCTest
 @testable import MacPasteHistory
 
 final class V11UpgradeEvidenceTests: XCTestCase {
+    func testV105Baseline_whenCreatedRepeatedly_shouldHaveIdenticalFixtureBytes() throws {
+        let first = try LegacyMigrationFixtures.createImmutablePublishedV105UpgradeBaseline()
+        defer { first.remove() }
+        let expectedFiles = ["ai-credential.fixture", "history-v4.sqlite", "settings.plist", "source-attribution.plist"]
+        for _ in 0..<100 {
+            let second = try LegacyMigrationFixtures.createImmutablePublishedV105UpgradeBaseline()
+            defer { second.remove() }
+            let files = try FileManager.default.contentsOfDirectory(atPath: second.rootURL.path).sorted()
+            XCTAssertEqual(files, expectedFiles, "Published baseline has unexpected files")
+            for filename in expectedFiles {
+                let firstURL = first.rootURL.appendingPathComponent(filename)
+                let secondURL = second.rootURL.appendingPathComponent(filename)
+                XCTAssertEqual(
+                    try Data(contentsOf: firstURL), try Data(contentsOf: secondURL),
+                    "Published V1.0.5 fixture differs between independent copies: \(filename)"
+                )
+            }
+            XCTAssertEqual(first.recordedChecksum, second.recordedChecksum,
+                           "Published V1.0.5 baseline bytes changed the digest")
+        }
+    }
+
     func testV105Baseline_whenUpgradedToV110_shouldPreserveDataAndConvergeV5V6V7() throws {
         let baseline = try LegacyMigrationFixtures.createImmutablePublishedV105UpgradeBaseline()
         defer { baseline.remove() }
