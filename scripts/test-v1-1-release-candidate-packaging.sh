@@ -308,7 +308,9 @@ else
     success_output="$TEST_ROOT/success-output"
     mkdir "$success_output"
     public_appcast_before="$(/usr/bin/shasum -a 256 "$TEST_REPO/docs/appcast.xml" | awk '{print $1}')"
+    chmod a-w "$TEST_REPO/docs/appcast.xml" "$TEST_REPO/docs"
     expect_success "clean explicit candidate" run_packager "$SOURCE_APP" "$success_output"
+    chmod u+w "$TEST_REPO/docs/appcast.xml" "$TEST_REPO/docs"
     assert_success_artifacts "$success_output" "$(git -C "$TEST_REPO" rev-parse --short=12 HEAD)"
     [[ "$(/usr/bin/shasum -a 256 "$TEST_REPO/docs/appcast.xml" | awk '{print $1}')" == "$public_appcast_before" ]] \
         || add_failure "clean explicit candidate: packaging changed the public appcast."

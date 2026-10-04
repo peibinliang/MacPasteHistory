@@ -2,6 +2,13 @@
 
 ## 2026-10-05
 
+### V1.1 RC entitlement provenance and public-feed isolation
+
+- TDD RED: the candidate packaging contract failed because its manifest did not link the source app's signed entitlements and the verifier accepted a forged entitlement field. The fixture repository now also contains a committed public appcast whose bytes and Git state must remain unchanged after packaging.
+- GREEN: candidate packaging records the SHA-256 of the `codesign`-extracted entitlements and requires it to match the archived app; manifest verification re-extracts and compares the digest with both source and ZIP apps. The packaging contract suite passes, including the forged-digest rejection. Task 2.1 and 2.3 contracts are now evidence-backed. This does not create or approve a real RC artifact and does not change application permissions or the public feed.
+- Independent review found that candidate manifest verification could accept a different, otherwise valid ZIP checksum file. A new RED fixture reproduced that false PASS; the verifier now requires the adjacent `<ZIP basename>.sha256` file, exact checksum-file bytes, and equality with manifest `Archive SHA-256`, matching the existing DMG rule. The no-entitlements source app also has a direct packager rejection fixture. The expanded 25-case packaging suite passes; this does not replace real final-candidate artifact verification.
+- The direct public-feed fixture now makes its appcast file and parent directory read-only during the successful packager run, then checks unchanged bytes and clean Git state. Independent review found no further blocking correctness or security issue; a one-off DMG detach race failed during concurrent test activity, while a sequential rerun passed. The candidate-only `codesign` dependency remains scoped to candidate manifest verification.
+
 ### V1.1 release target task-state audit
 
 - Read-only independent audit reconciled release-candidate OpenSpec tasks 1.1–1.5 with the existing version-target fixtures, scoped verifier, `1.1.0 (8)` metadata, current guide/QA/release-note examples, and retained V1.0.x history. The positive/negative target, release-configuration, version/build, Sparkle, release-identity, and supported-target checks passed at `b9b5796`; those five previously unchecked tasks are now marked complete. This is task-state reconciliation only, not a new RC build, signing, notarization, or distribution approval.

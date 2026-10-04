@@ -169,6 +169,9 @@ require_command shasum
 require_command ditto
 require_command python3
 require_command rm
+if [[ -n "$candidate_name" ]]; then
+    require_command codesign
+fi
 
 checksum_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-checksum.XXXXXX")"
 baseline_log="$(mktemp "${TMPDIR:-/tmp}/macpastehistory-manifest-baseline.XXXXXX")"
@@ -193,6 +196,7 @@ if [[ -n "$candidate_name" ]]; then
         "DMG SHA-256"
         "DMG app SHA-256"
         "Architectures"
+        "Entitlements SHA-256"
         "Signature"
         "Team ID"
         "Notarization"
@@ -292,6 +296,7 @@ if [[ -n "$candidate_name" ]]; then
     archive_checksum="$(table_value "$manifest_path" "Archive SHA-256")"
     dmg_checksum="$(table_value "$manifest_path" "DMG SHA-256")"
     dmg_app_checksum="$(table_value "$manifest_path" "DMG app SHA-256")"
+    entitlements_checksum="$(table_value "$manifest_path" "Entitlements SHA-256")"
     distribution_status="$(table_value "$manifest_path" "Distribution status")"
     manifest_version="${version_build%% *}"
     manifest_build="${version_build#*(}"
@@ -303,8 +308,22 @@ if [[ -n "$candidate_name" ]]; then
     [[ "$archive_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "Archive SHA-256 is not a SHA-256 digest."
     [[ "$dmg_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "DMG SHA-256 is not a SHA-256 digest."
     [[ "$dmg_app_checksum" =~ ^[0-9a-f]{64}$ ]] || add_violation "DMG app SHA-256 is not a SHA-256 digest."
+    [[ "$entitlements_checksum" =~ ^[0-9a-f]{64}$ \
+        && "$entitlements_checksum" != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" ]] \
+        || add_violation "Entitlements SHA-256 is not a non-empty entitlement digest."
     [[ "$(shasum -a 256 "$zip_resolved" | awk '{print $1}')" == "$archive_checksum" ]] \
         || add_violation "Archive SHA-256 does not match the zip."
+    expected_zip_checksum_name="$(basename "$zip_path").sha256"
+    if [[ "$(basename "$checksum_path")" != "$expected_zip_checksum_name" \
+        || "$(dirname "$checksum_resolved")" != "$(dirname "$zip_resolved")" ]]; then
+        add_violation "SHA-256 file must be the adjacent <ZIP basename>.sha256 file."
+    elif [[ -s "$checksum_resolved" ]]; then
+        verified_zip_checksum="$("$REPO_ROOT/scripts/verify-exact-sha256-file.py" \
+            "$zip_resolved" "$checksum_resolved" 2>/dev/null || true)"
+        if [[ "$verified_zip_checksum" != "$archive_checksum" ]]; then
+            add_violation "SHA-256 file bytes or digest do not match the canonical manifest contract."
+        fi
+    fi
     if [[ -s "$dmg_resolved" ]]; then
         [[ "$(shasum -a 256 "$dmg_resolved" | awk '{print $1}')" == "$dmg_checksum" ]] \
             || add_violation "DMG SHA-256 does not match the disk image."
@@ -333,6 +352,9 @@ if [[ -n "$candidate_name" ]]; then
     if [[ -d "$source_app_resolved" && ! -L "$source_app_resolved" ]]; then
         [[ "$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$source_app_resolved")" == "$source_app_checksum" ]] \
             || add_violation "Source app SHA-256 does not match the source app tree."
+        source_entitlements_checksum="$(codesign -d --entitlements :- "$source_app_resolved" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+        [[ "$source_entitlements_checksum" == "$entitlements_checksum" ]] \
+            || add_violation "Entitlements SHA-256 does not match the source app."
     fi
     if [[ -s "$dmg_resolved" && -s "$dmg_checksum_resolved" \
         && "$dmg_app_checksum" =~ ^[0-9a-f]{64}$ ]]; then
@@ -357,6 +379,9 @@ if [[ -n "$candidate_name" ]]; then
                 || add_violation "App SHA-256 does not match the archived app tree."
             [[ "$app_checksum" == "$source_app_checksum" ]] \
                 || add_violation "Archived app SHA-256 does not match source app SHA-256."
+            archived_entitlements_checksum="$(codesign -d --entitlements :- "$archived_app" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+            [[ "$archived_entitlements_checksum" == "$entitlements_checksum" ]] \
+                || add_violation "Entitlements SHA-256 does not match the archived app."
         else
             add_violation "Candidate archive does not contain one physical 粘易.app."
         fi

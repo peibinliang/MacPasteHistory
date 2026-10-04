@@ -506,22 +506,24 @@ Developer ID 签名版本时，用户仍可能需要最后一次辅助功能授�
 
 ```bash
 mkdir -p /absolute/path/to/v1.1.0-rc-<short-sha>
-ditto -c -k --sequesterRsrc --keepParent \
-  /absolute/path/to/粘易.app \
-  /absolute/path/to/v1.1.0-rc-<short-sha>/MacPasteHistory-1.1.0-8-rc.<short-sha>.zip
-cd /absolute/path/to/v1.1.0-rc-<short-sha>
-shasum -a 256 MacPasteHistory-1.1.0-8-rc.<short-sha>.zip >MacPasteHistory-1.1.0-8-rc.<short-sha>.zip.sha256
-cp /absolute/path/to/V1.1-release-notes.md \
-  MacPasteHistory-1.1.0-8-rc.<short-sha>-release-notes.md
+scripts/package-v1-1-release-candidate.sh \
+  --app /absolute/path/to/粘易.app \
+  --output-dir /absolute/path/to/v1.1.0-rc-<short-sha> \
+  --release-notes /absolute/path/to/V1.1-release-notes.md
 ```
 
-上述路径必须由发布者逐项确认，且目标文件必须预先不存在。RC 只能作为内部证据，不得
+上述路径必须由发布者逐项确认，输出目录必须预先存在且为空，源分支必须是干净的
+`release/v1.1`。打包器同时校验 ZIP、DMG 和 manifest，manifest 的
+`Entitlements SHA-256` 必须与源应用及 ZIP 内应用的实际签名权限摘要一致；打包过程不得
+修改公开 `docs/appcast.xml`。RC 只能作为内部证据，不得
 改名为最终制品。最终 Developer ID 路径为 `scripts/package-release-qa-build.sh --formal-update ...`。
 输出必须包括：
 
 - `MacPasteHistory-1.1.0-8-rc.<short-sha>.zip`
 - `MacPasteHistory-1.1.0-8-rc.<short-sha>.zip.sha256`
+- `MacPasteHistory-1.1.0-8-rc.<short-sha>.dmg` 及相邻 `.sha256`
 - `MacPasteHistory-1.1.0-8-rc.<short-sha>-release-notes.md`
+- `release-candidate-manifest.md`
 
 2. 在传递给 Sparkle 前按本次豁免路径独立验证 ZIP：
 

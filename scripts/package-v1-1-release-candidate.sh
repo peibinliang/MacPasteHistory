@@ -264,6 +264,14 @@ source_app_checksum="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py"
     echo "Staged candidate archive app digest does not match the source app" >&2
     exit 1
 }
+entitlements_checksum="$(codesign -d --entitlements :- "$app_path" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+archived_entitlements_checksum="$(codesign -d --entitlements :- "$archived_app" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+[[ "$entitlements_checksum" =~ ^[0-9a-f]{64}$ \
+    && "$entitlements_checksum" != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+    && "$entitlements_checksum" == "$archived_entitlements_checksum" ]] || {
+    echo "Candidate app entitlements are missing or differ between source and archive" >&2
+    exit 1
+}
 "$REPO_ROOT/scripts/build-release-dmg.sh" --app "$app_path" --output "$dmg_path" >/dev/null
 "$REPO_ROOT/scripts/verify-release-dmg.sh" \
     --candidate-name "$candidate_name" \
@@ -305,6 +313,7 @@ fi
     printf '| DMG SHA-256 | `%s` |\n' "$dmg_checksum"
     printf '| DMG app SHA-256 | `%s` |\n' "$source_app_checksum"
     printf '| Architectures | `%s` |\n' "$architectures"
+    printf '| Entitlements SHA-256 | `%s` |\n' "$entitlements_checksum"
     printf '| Signature | `%s` |\n' "$signature"
     printf '| Authority | `%s` |\n' "$authority"
     printf '| Team ID | `%s` |\n' "$team_id"
