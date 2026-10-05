@@ -34,7 +34,7 @@
 
 - [x] 5.1 Add failing readiness fixtures for missing or inconsistent DMG/ZIP/manifest evidence, public-appcast drift, upgrade evidence, incomplete V1.1 feature changes, supported-macOS evidence, unresolved product decisions, and direct manual evidence.
 - [x] 5.2 Make readiness consume the release change and all four V1.1 feature changes, RC artifacts, local appcast, upgrade evidence, coverage, scale, builds, and supported macOS 14/15 evidence through explicit safe inputs.
-- [ ] 5.3 Require strict OpenSpec validation, focused and full XCTest success, 80% differential coverage for modified production Swift lines, Debug arm64 and Universal Release builds, and Xcode/privacy/migration/release-identity checks.
+- [x] 5.3 Require strict OpenSpec validation, focused and full XCTest success, 80% differential coverage for modified production Swift lines, Debug arm64 and Universal Release builds, and Xcode/privacy/migration/release-identity checks.
 - [x] 5.4 Require fixed-seed 10k, 50k, and 100k Search V2 correctness, cancellation, migration/rebuild, latency, and memory evidence; preserve `DELETE` journal verification.
 - [x] 5.5 Keep strict-final blocked for ad-hoc output, missing Developer ID or notarization, dirty worktree, unresolved manual/decision gates, incomplete Definition of Done, or any other failed named gate.
 

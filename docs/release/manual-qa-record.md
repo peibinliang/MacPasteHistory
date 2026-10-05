@@ -466,7 +466,8 @@ copies, V5/V6/V7 convergence, unavailable-FTS fallback/retry, stage rollback,
 reopen behavior, integrity, and foreign keys; and writes no clipboard payload to
 evidence. Each focused test writes a payload-free machine record when the
 `MACPASTE_HISTORY_UPGRADE_EVIDENCE_DIR`, run ID, and candidate commit environment
-are present. Collect the four exact test identifiers from the
+are present. Collect the four migration/reopen identifiers plus the cleanup-
+ownership test identifier from the
 `MacPasteHistoryTests` target and their retained result bundle, then verify the
 produced directory with:
 
@@ -483,11 +484,12 @@ scripts/verify-v1-1-upgrade-evidence.sh \
 Production collection and verification always use `/usr/bin/xcrun`; tool
 substitution is restricted to explicitly marked shell-test fixtures. The
 collector requires a clean exact candidate commit, creates a unique run ID,
-runs the four focused tests itself, and requires both values in every retained
+runs the five focused tests itself, and requires both values in every retained
 XCTest attachment. It rejects old/pre-existing xcresults, mixed test runs,
 mixed actual or contract baseline checksums, mismatched source or candidate
 commits, wrong test identifiers, and payload-shaped fields. The formal verifier
-re-exports the four attachments and verifies the canonical artifact manifest;
+re-exports the four migration/reopen attachments and the cleanup-ownership
+attachment, then verifies the canonical artifact manifest;
 summaries copied outside the retained xcresult are not independent evidence.
 
 This automated evidence proves database migration, preference preservation, and

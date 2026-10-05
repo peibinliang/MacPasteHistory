@@ -2,6 +2,12 @@
 
 ## 2026-10-05
 
+### V1.1 focused XCTest readiness gate
+
+- Task 5.3 previously lacked an independently verified focused-XCTest gate; the upgrade-only five-test evidence does not prove the broader V1.1 feature cohort. RED `cf327c6` and `07f17c5` captured the missing readiness input and producer. GREEN `b6bd15c` and `ff0ec3f` added an explicit `--focused-xctest-evidence` gate, clean-source collector, retained xcresult, source/run attachment re-export, and candidate-bound verifier. Command hardening followed RED `8dedfb6` and GREEN `97d2ea7`: only the exact 21 selected test classes and source build settings are accepted before and after execution.
+- At clean `97d2ea7`, the focused run executed 212 cases, 212 passed, zero failed/skipped; separate verification accepted `/private/tmp/macpaste-v11-focused-97d2ea7-20261005/focused-xctest-evidence.json`. Independent review found no P0/P1, but identified that one passing method per class could mask deleted tests. RED `6d5642e` and GREEN `b0c7def` now pin the sorted 212 method identifiers and snapshot digest; removing any pinned method or changing the snapshot fails verification. The old schema-1 focused record is intentionally invalid after this contract update, so the final candidate must collect new evidence on its exact commit.
+- Manual QA candidate binding gained `Focused XCTest evidence` as its twelfth physical, exact-path reference (RED `0f8900c`, GREEN `069a1d5`); its validator self-test, the focused verifier's 10 unit tests, readiness integration test, readiness self-test, and strict OpenSpec validation pass. Task 5.3 is complete as gate implementation, not as V1.1 release approval. Earlier `14a1f84` full XCTest, coverage, Debug/Universal, upgrade, scale, and RC artifacts are immutable evidence for that old commit only and must be regenerated after this documentation/task commit. macOS 14/15, isolated signed appcast, manual QA, signing/notarization, and product decisions remain separate blockers.
+
 ### V1.1 coverage-enabled source-bound XCTest collection, partial
 
 - The release coverage gate cannot use the ordinary full-suite result: `xccov` reports no coverage data. A separate local coverage-enabled XCTest run at clean `48aab03` executed 744 tests with zero failures and two conditional skips; it is exploratory only because it was not produced by the source-bound full-XCTest collector.

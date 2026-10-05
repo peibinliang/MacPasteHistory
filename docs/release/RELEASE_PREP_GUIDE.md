@@ -633,7 +633,10 @@ scripts/collect-focused-xctest-evidence.sh \
 ```
 
 Pass that JSON to readiness as `--focused-xctest-evidence`. It verifies the
-four V1.1 feature areas and cross-change integration; it does not replace the
+four V1.1 feature areas and cross-change integration. The verifier requires
+all 212 pinned method identifiers in `scripts/v1-1-focused-test-ids.json` as
+well as the complete selected class cohort; additional methods in those classes
+may run, but a missing pinned method fails. It does not replace the
 unnarrowed full-suite, upgrade, scale, manual GUI, or platform gates.
 
 For differential coverage, collect a separate source-bound full-suite result
