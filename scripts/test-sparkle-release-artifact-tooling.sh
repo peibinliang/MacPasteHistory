@@ -789,6 +789,17 @@ expect_failure_containing \
     --download-url-prefix "http://127.0.0.1:18443/updates/" \
     --allow-adhoc
 expect_failure_containing \
+    "isolated appcast rejects URL path traversal" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "https://127.0.0.1:18443/../updates/" \
+    --allow-adhoc
+expect_failure_containing \
     "isolated appcast rejects repository output" \
     "isolated output must be outside the repository and release directory" \
     "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
@@ -841,6 +852,10 @@ expect_success \
     --allow-adhoc
 if [[ ! -f "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
     add_failure "isolated generation did not create only the output appcast."
+fi
+if [[ "$(sed -n '2p' "$sparkle_args_record")" != "$isolated_url_prefix" \
+    || "$(sed -n '5p' "$sparkle_args_record")" != /private/tmp/macpastehistory-isolated-appcast.* ]]; then
+    add_failure "isolated generation did not invoke Sparkle in a temporary stage with the loopback URL."
 fi
 if ! cmp -s "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"; then
     add_failure "isolated generation changed the public appcast."
