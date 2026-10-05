@@ -69,6 +69,12 @@ class XccovLineTests(unittest.TestCase):
         files[0]["coveredExecutableChangedLines"] = [2, 3]
         self.assertEqual(coverage.coverage_totals(files), (2, 2, 100.0))
 
+    def test_xccov_file_summary_can_count_more_regions_than_distinct_source_lines(self):
+        # Xcode's report counts regions, while --archive identifies source lines.
+        coverage.verify_report_file_counts(
+            {"executableLines": 3, "coveredLines": 2}, {2, 3}, {3}
+        )
+
 
 class FullXCTestBindingTests(unittest.TestCase):
     def test_coverage_flag_must_be_exact_enabled_setting(self):
