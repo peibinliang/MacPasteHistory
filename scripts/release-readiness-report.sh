@@ -1039,25 +1039,6 @@ if kind == "coverage":
         fail("coverage numerator or denominator does not match recomputed changed executable lines")
     if not isinstance(percentage, (int, float)) or isinstance(percentage, bool) or abs(percentage - covered * 100 / total) > 0.000001 or percentage < 80:
         fail("differential coverage is inconsistent or below 80 percent")
-elif kind in {"debug-build", "universal-release-build"}:
-    exact_keys(payload, common | {"command", "exitCode", "configuration", "app", "appTreeSha256", "bundleIdentifier", "version", "build", "architectures"}, kind)
-    expected_configuration = "Debug" if kind == "debug-build" else "Release"
-    expected_architectures = {"arm64"} if kind == "debug-build" else {"arm64", "x86_64"}
-    if payload["exitCode"] != 0 or payload["configuration"] != expected_configuration or set(payload["architectures"]) != expected_architectures:
-        fail("build configuration or declared architectures are invalid")
-    if "xcodebuild" not in payload["command"] or f"-configuration {expected_configuration}" not in payload["command"] or " build" not in payload["command"]:
-        fail("build command does not prove the required configuration")
-    app = physical(payload["app"], True)
-    verify_digest(app, payload["appTreeSha256"], True)
-    plist_path = os.path.join(app, "Contents", "Info.plist")
-    with open(physical(plist_path), "rb") as source:
-        plist = plistlib.load(source)
-    if (plist.get("CFBundleIdentifier"), plist.get("CFBundleShortVersionString"), str(plist.get("CFBundleVersion"))) != ("com.peibin.MacPasteHistory", "1.1.0", "8"):
-        fail("build app identity is not V1.1.0 (8)")
-    executable = physical(os.path.join(app, "Contents", "MacOS", plist.get("CFBundleExecutable", "")))
-    actual_architectures = set(subprocess.check_output(["/usr/bin/lipo", "-archs", executable], text=True).split())
-    if actual_architectures != expected_architectures:
-        fail("build executable architectures do not match the gate")
 else:
     fail("unknown evidence kind")
 PY
@@ -1086,7 +1067,9 @@ verify_full_xctest_evidence() {
 }
 
 verify_build_evidence() {
-    verify_evidence_contract "$1" "$2"
+    require_physical_absolute_input "$2" file || return 1
+    [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    /usr/bin/python3 "$REPO_ROOT/scripts/build-evidence.py" verify "$2" "$candidate_commit" "$1"
 }
 
 if ! require_physical_absolute_input "$candidate_manifest" file; then

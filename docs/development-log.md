@@ -2,6 +2,12 @@
 
 ## 2026-10-05
 
+### V1.1 standalone build evidence false-PASS regression
+
+- The prior Debug arm64 and Universal Release readiness gates accepted a hand-written schema-1 JSON record paired with any local `1.1.0 (8)` App whose tree digest and executable architectures matched. RED `17476dd` reproduced a PASS without a retained build result or source/run markers; the test fixture was made self-contained in `1e34dd2`.
+- Test-first build evidence producer/verifier (`ffb3a1b` → `131a85e`) now requires a clean candidate HEAD when collecting, an exclusive collector-start receipt, the exact retained `xcodebuild` command, successful `xcresulttool get build-results`, a copied App whose Info.plist embeds the candidate commit, run ID, and receipt digest, and independently recomputed result/App tree digests and executable architectures. The readiness gate now delegates to this schema-2 verifier and rejects the old generic record. Eleven producer/verifier contract cases and the readiness false-PASS regression pass locally.
+- This is a local provenance check, not a tamper-proof attestation against an active same-user actor. Existing `efbed99` Debug/Release build outputs have blank source/run markers and cannot satisfy the new gate. The new candidate still needs its own clean-head Debug and Universal Release collection, plus the remaining platform, coverage, scale, manual QA, signing, and product-decision gates; OpenSpec task 5.3 stays open.
+
 ### V1.1 upgrade collector staging ownership, partial PD-020
 
 - The focused evidence plan now contains a fifth cleanup-race XCTest. It exercises the shared descriptor-relative cleanup helper against an inode/device-mismatched replacement, preserves that replacement, removes only the moved original, and retains one `cleanup-race.plist` attachment. The collector derives schema-2 `cleanup-ownership-attestation.json` from that attachment and the focused xcresult; the independent verifier re-exports the attachment and compares canonical attestation bytes, candidate commit, run ID, and xcresult tree digest. The manifest includes the attestation, while readiness requires its exact test identity and fields. Synthetic producer/verifier and attachment-contract tests pass.
