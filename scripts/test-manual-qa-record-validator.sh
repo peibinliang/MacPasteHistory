@@ -39,12 +39,18 @@ invalid_enum_record="$TEST_ROOT/invalid-result-enum.md"
 invalid_enum_output="$TEST_ROOT/invalid-result-enum.out"
 invalid_candidate_record="$TEST_ROOT/invalid-candidate-reference.md"
 invalid_candidate_output="$TEST_ROOT/invalid-candidate-reference.out"
+missing_focused_record="$TEST_ROOT/missing-focused-reference.md"
+missing_focused_output="$TEST_ROOT/missing-focused-reference.out"
 
 cp "$TEMPLATE" "$baseline_record"
 grep -vF '| Application Rules privacy gate |' "$TEMPLATE" >"$missing_privacy_record"
 
 run_validator "$baseline_record" "$baseline_output"
 run_validator "$missing_privacy_record" "$missing_privacy_output"
+grep -vF '| Focused XCTest evidence |' "$TEMPLATE" >"$missing_focused_record"
+run_validator "$missing_focused_record" "$missing_focused_output"
+grep -Fq 'Missing required Build Under Test field: Focused XCTest evidence' "$missing_focused_output" \
+    || add_failure "validator did not require the Focused XCTest evidence field"
 
 /usr/bin/python3 - "$TEMPLATE" "$invalid_enum_record" <<'PY'
 import sys
@@ -61,7 +67,7 @@ grep -Fq "invalid result enum" "$invalid_enum_output" \
 import sys
 source, target = sys.argv[1:]
 text = open(source, encoding="utf-8").read()
-for field in ("Candidate DMG", "Candidate ZIP", "Isolated candidate appcast"):
+for field in ("Candidate DMG", "Candidate ZIP", "Isolated candidate appcast", "Focused XCTest evidence"):
     text = text.replace(f"| {field} | TBD |", f"| {field} | /private/tmp/does-not-exist-{field.replace(' ', '-')} |", 1)
 open(target, "w", encoding="utf-8").write(text)
 PY
@@ -72,6 +78,8 @@ grep -Fq "Candidate ZIP does not reference a physical file" "$invalid_candidate_
     || add_failure "validator did not bind Candidate ZIP to a physical file"
 grep -Fq "Isolated candidate appcast does not reference a physical file" "$invalid_candidate_output" \
     || add_failure "validator did not bind isolated candidate appcast to a physical file"
+grep -Fq "Focused XCTest evidence does not reference a physical file" "$invalid_candidate_output" \
+    || add_failure "validator did not bind Focused XCTest evidence to a physical file"
 
 # A manual record must identify the exact candidate and evidence selected by
 # the readiness invocation, even when its own referenced files exist.
@@ -79,7 +87,7 @@ candidate_a="$TEST_ROOT/candidate-a"
 candidate_b="$TEST_ROOT/candidate-b"
 mkdir -p "$candidate_a/upgrade" "$candidate_b/upgrade"
 for candidate_dir in "$candidate_a" "$candidate_b"; do
-    for filename in manifest.md candidate.dmg candidate.zip appcast.xml supported.json coverage.json full.xcresult debug.json universal.json scale.json; do
+    for filename in manifest.md candidate.dmg candidate.zip appcast.xml supported.json coverage.json focused.json full.xcresult debug.json universal.json scale.json; do
         printf 'synthetic fixture\n' >"$candidate_dir/$filename"
     done
 done
@@ -96,6 +104,7 @@ fields = {
     "Upgrade evidence": "upgrade",
     "Supported macOS evidence": "supported.json",
     "Differential coverage evidence": "coverage.json",
+    "Focused XCTest evidence": "focused.json",
     "Complete XCTest evidence": "full.xcresult",
     "Debug arm64 build evidence": "debug.json",
     "Universal Release build evidence": "universal.json",
@@ -111,7 +120,8 @@ for mapping in \
     'Package manifest=manifest.md' 'Candidate DMG=candidate.dmg' \
     'Candidate ZIP=candidate.zip' 'Isolated candidate appcast=appcast.xml' \
     'Upgrade evidence=upgrade' 'Supported macOS evidence=supported.json' \
-    'Differential coverage evidence=coverage.json' 'Complete XCTest evidence=full.xcresult' \
+    'Differential coverage evidence=coverage.json' 'Focused XCTest evidence=focused.json' \
+    'Complete XCTest evidence=full.xcresult' \
     'Debug arm64 build evidence=debug.json' 'Universal Release build evidence=universal.json' \
     'Search V2 scale evidence=scale.json'; do
     binding_args+=(--expected-reference "${mapping%%=*}=$candidate_a/${mapping#*=}")
@@ -122,6 +132,7 @@ fi
 for field in \
     'Package manifest' 'Candidate DMG' 'Candidate ZIP' 'Isolated candidate appcast' \
     'Upgrade evidence' 'Supported macOS evidence' 'Differential coverage evidence' \
+    'Focused XCTest evidence' \
     'Complete XCTest evidence' 'Debug arm64 build evidence' \
     'Universal Release build evidence' 'Search V2 scale evidence'; do
     grep -Fq "$field does not match the readiness candidate context" "$binding_output" \
@@ -141,8 +152,22 @@ if "$VALIDATOR" --expected-reference "Candidate DMG=$candidate_a/candidate.dmg" 
     >"$incomplete_context_output" 2>&1; then
     add_failure "validator accepted an incomplete readiness candidate context"
 fi
-grep -Fq 'All eleven candidate-context references are required together' "$incomplete_context_output" \
+grep -Fq 'All twelve candidate-context references are required together' "$incomplete_context_output" \
     || add_failure "validator did not identify the incomplete candidate context"
+
+missing_focused_context_output="$TEST_ROOT/missing-focused-context.out"
+eleven_binding_args=()
+for ((index=0; index<${#binding_args[@]}; index+=2)); do
+    if [[ "${binding_args[$((index + 1))]}" != "Focused XCTest evidence="* ]]; then
+        eleven_binding_args+=("${binding_args[$index]}" "${binding_args[$((index + 1))]}")
+    fi
+done
+if "$VALIDATOR" --allow-adhoc "${eleven_binding_args[@]}" "$matching_record" \
+    >"$missing_focused_context_output" 2>&1; then
+    add_failure "validator accepted an eleven-field readiness context missing Focused XCTest evidence"
+fi
+grep -Fq 'All twelve candidate-context references are required together' "$missing_focused_context_output" \
+    || add_failure "validator did not identify Focused XCTest evidence as the twelfth required context reference"
 
 required_v11_rows=(
     'Release App Workflow|Pinned Slots empty state'
