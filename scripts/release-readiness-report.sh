@@ -29,6 +29,7 @@ upgrade_evidence=""
 supported_macos_evidence=""
 coverage_evidence=""
 scale_evidence=""
+focused_xctest_evidence=""
 full_xctest_evidence=""
 debug_build_evidence=""
 universal_release_evidence=""
@@ -81,6 +82,8 @@ Options:
   --coverage-evidence PATH
                         Consume retained differential-coverage evidence.
   --scale-evidence PATH Consume retained Search V2 10k/50k/100k evidence.
+  --focused-xctest-evidence PATH
+                        Consume retained V1.1 focused XCTest evidence.
   --full-xctest-evidence PATH
                         Consume a retained complete XCTest result bundle.
   --debug-build-evidence PATH
@@ -188,7 +191,7 @@ while [[ $# -gt 0 ]]; do
             appcast_path="$2"
             shift
             ;;
-        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast|--upgrade-evidence|--supported-macos-evidence|--coverage-evidence|--scale-evidence|--full-xctest-evidence|--debug-build-evidence|--universal-release-evidence)
+        --candidate-manifest|--candidate-dmg|--candidate-zip|--candidate-appcast|--upgrade-evidence|--supported-macos-evidence|--coverage-evidence|--scale-evidence|--focused-xctest-evidence|--full-xctest-evidence|--debug-build-evidence|--universal-release-evidence)
             if [[ $# -lt 2 ]]; then
                 echo "$1 requires a path" >&2
                 exit 2
@@ -202,6 +205,7 @@ while [[ $# -gt 0 ]]; do
                 --supported-macos-evidence) supported_macos_evidence="$2" ;;
                 --coverage-evidence) coverage_evidence="$2" ;;
                 --scale-evidence) scale_evidence="$2" ;;
+                --focused-xctest-evidence) focused_xctest_evidence="$2" ;;
                 --full-xctest-evidence) full_xctest_evidence="$2" ;;
                 --debug-build-evidence) debug_build_evidence="$2" ;;
                 --universal-release-evidence) universal_release_evidence="$2" ;;
@@ -864,6 +868,12 @@ verify_full_xctest_evidence() {
     /usr/bin/python3 "$REPO_ROOT/scripts/full-xctest-evidence.py" verify "$1" "$candidate_commit"
 }
 
+verify_focused_xctest_evidence() {
+    require_physical_absolute_input "$1" file || return 1
+    [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    /usr/bin/python3 "$REPO_ROOT/scripts/focused-xctest-evidence.py" verify "$1" "$candidate_commit"
+}
+
 verify_build_evidence() {
     require_physical_absolute_input "$2" file || return 1
     [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
@@ -1041,6 +1051,11 @@ if verify_scale_evidence "$scale_evidence"; then
     add_check_row "Search V2 scale evidence" "PASS" "10k/50k/100k PASS evidence includes DELETE journal verification."
 else
     add_failed_gate "Search V2 scale evidence" "Required 10k/50k/100k PASS/DELETE evidence is missing." "Search V2 scale evidence is missing."
+fi
+if verify_focused_xctest_evidence "$focused_xctest_evidence"; then
+    add_check_row "Focused XCTest evidence" "PASS" "Retained V1.1 focused XCTest evidence is bound to the candidate."
+else
+    add_failed_gate "Focused XCTest evidence" "Retained V1.1 focused XCTest evidence is missing or invalid." "Focused XCTest evidence is missing or invalid."
 fi
 if verify_full_xctest_evidence "$full_xctest_evidence"; then
     complete_xctest_verified=1
@@ -1358,6 +1373,7 @@ manual_args+=(
     --expected-reference "Upgrade evidence=$upgrade_evidence"
     --expected-reference "Supported macOS evidence=$supported_macos_evidence"
     --expected-reference "Differential coverage evidence=$coverage_evidence"
+    --expected-reference "Focused XCTest evidence=$focused_xctest_evidence"
     --expected-reference "Complete XCTest evidence=$full_xctest_evidence"
     --expected-reference "Debug arm64 build evidence=$debug_build_evidence"
     --expected-reference "Universal Release build evidence=$universal_release_evidence"
@@ -1582,6 +1598,7 @@ emit_json_summary() {
         "$supported_macos_evidence" \
         "$coverage_evidence" \
         "$scale_evidence" \
+        "$focused_xctest_evidence" \
         "$full_xctest_evidence" \
         "$debug_build_evidence" \
         "$universal_release_evidence" \
@@ -1625,6 +1642,7 @@ import sys
     supported_macos_evidence,
     coverage_evidence,
     scale_evidence,
+    focused_xctest_evidence,
     full_xctest_evidence,
     debug_build_evidence,
     universal_release_evidence,
@@ -1702,6 +1720,7 @@ payload = {
         "supportedMacOS": supported_macos_evidence,
         "coverage": coverage_evidence,
         "scale": scale_evidence,
+        "focusedXCTest": focused_xctest_evidence,
         "fullXCTest": full_xctest_evidence,
         "debugBuild": debug_build_evidence,
         "universalReleaseBuild": universal_release_evidence,

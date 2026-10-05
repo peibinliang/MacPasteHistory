@@ -26,6 +26,7 @@ for option in \
     --supported-macos-evidence \
     --coverage-evidence \
     --scale-evidence \
+    --focused-xctest-evidence \
     --full-xctest-evidence \
     --debug-build-evidence \
     --universal-release-evidence; do
@@ -37,6 +38,7 @@ for implementation_contract in \
     'candidate-evidence.json' \
     'verify_exact_evidence_digest' \
     'verify_build_evidence' \
+    'verify_focused_xctest_evidence' \
     'verify_full_xctest_evidence' \
     'verify_decision_scope' \
     'verify-v1-1-public-appcast-baseline.sh' \
@@ -107,6 +109,7 @@ env PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     --supported-macos-evidence "$TEST_ROOT/supported.md" \
     --coverage-evidence "$TEST_ROOT/coverage.md" \
     --scale-evidence "$TEST_ROOT/scale.md" \
+    --focused-xctest-evidence "$TEST_ROOT/focused.md" \
     --full-xctest-evidence "$TEST_ROOT/full.md" \
     --debug-build-evidence "$TEST_ROOT/debug.md" \
     --universal-release-evidence "$TEST_ROOT/universal.md" \
@@ -123,6 +126,7 @@ for name in (
     "Supported macOS 15 evidence",
     "Differential coverage",
     "Search V2 scale evidence",
+    "Focused XCTest evidence",
     "Complete XCTest evidence",
     "Debug arm64 build evidence",
     "Universal Release build evidence",
@@ -180,6 +184,7 @@ env PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     --supported-macos-evidence "$TEST_ROOT/missing-supported-macos.md" \
     --coverage-evidence "$TEST_ROOT/missing-coverage.md" \
     --scale-evidence "$TEST_ROOT/missing-scale.md" \
+    --focused-xctest-evidence "$TEST_ROOT/missing-focused-tests" \
     --full-xctest-evidence "$TEST_ROOT/missing-full-tests" \
     --debug-build-evidence "$TEST_ROOT/missing-debug-build" \
     --universal-release-evidence "$TEST_ROOT/missing-universal-build" \
@@ -210,6 +215,7 @@ expected_checks = {
     "Supported macOS 15 evidence",
     "Differential coverage",
     "Search V2 scale evidence",
+    "Focused XCTest evidence",
     "Complete XCTest evidence",
     "Debug arm64 build evidence",
     "Universal Release build evidence",
@@ -379,8 +385,8 @@ echo "# V1.1 Release Readiness Self-Test"
 echo
 echo "| Field | Value |"
 echo "|---|---|"
-echo "| Explicit evidence inputs | \`11\` |"
-echo "| Required named gates | \`29\` |"
+echo "| Explicit evidence inputs | \`12\` |"
+echo "| Required named gates | \`30\` |"
 echo "| Required product decisions | \`PD-014…PD-020\` |"
 echo "| Failures | \`${#failures[@]}\` |"
 echo

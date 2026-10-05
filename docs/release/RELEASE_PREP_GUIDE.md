@@ -612,13 +612,29 @@ It requires the candidate commit to descend from that commit and compares both
 the candidate and working-tree `docs/appcast.xml` against the baseline blob.
 An RC commit that already changes the public feed therefore fails the gate.
 
-The readiness command also binds the manual QA record to the same eleven
+The readiness command also binds the manual QA record to the same twelve
 candidate and evidence paths supplied on its command line. The QA validator
 requires those references as one complete context and checks the record's
 manifest, DMG, ZIP, isolated appcast, upgrade evidence, platform evidence,
-coverage, complete XCTest, Debug and Universal builds, and Search V2 scale
-evidence against it. A record from an older candidate cannot satisfy the
+coverage, focused and complete XCTest, Debug and Universal builds, and Search
+V2 scale evidence against it. A record from an older candidate cannot satisfy the
 current candidate merely because its files still exist.
+
+Collect the pinned V1.1 focused XCTest cohort separately from the complete
+suite. The collector requires a clean checkout, retains the exact test result
+and source/run attachment, and writes an evidence JSON for the current commit:
+
+```bash
+scripts/collect-focused-xctest-evidence.sh \
+  --evidence-dir /absolute/new/focused-xctest-evidence
+/usr/bin/python3 scripts/focused-xctest-evidence.py verify \
+  /absolute/new/focused-xctest-evidence/focused-xctest-evidence.json \
+  <full-40-character-candidate-commit>
+```
+
+Pass that JSON to readiness as `--focused-xctest-evidence`. It verifies the
+four V1.1 feature areas and cross-change integration; it does not replace the
+unnarrowed full-suite, upgrade, scale, manual GUI, or platform gates.
 
 For differential coverage, collect a separate source-bound full-suite result
 with coverage enabled, then derive and independently verify changed production
