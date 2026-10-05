@@ -101,37 +101,31 @@ def write_collector_start(directory, commit, run_id):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _option_value(arguments, option, expected):
-    require(arguments.count(option) == 1, f"focused XCTest command must contain one {option}")
-    index = arguments.index(option)
-    require(index + 1 < len(arguments) and arguments[index + 1] == expected,
-            f"focused XCTest command has wrong {option}")
-
-
 def validate_focus_command(command, commit, run_id, collector_digest, xcresult):
     try:
         arguments = shlex.split(command)
     except (TypeError, ValueError) as error:
         raise EvidenceError("focused XCTest command is malformed") from error
-    require(arguments.count("xcodebuild") == 1 and arguments[-1:] == ["test"]
-            and arguments.count("test") == 1, "focused XCTest must run one xcodebuild test")
-    _option_value(arguments, "-project", "MacPasteHistory.xcodeproj")
-    _option_value(arguments, "-scheme", "MacPasteHistory")
-    _option_value(arguments, "-destination", "platform=macOS,arch=arm64")
-    _option_value(arguments, "-resultBundlePath", str(xcresult))
-    for setting in (
+    require(arguments and arguments[0].startswith("DEVELOPER_DIR="),
+            "focused XCTest command lacks an explicit developer directory")
+    developer_path = arguments[0].partition("=")[2]
+    require(re.fullmatch(r"/[A-Za-z0-9._/ +\-]+", developer_path) is not None,
+            "focused XCTest developer directory is unsafe")
+    expected = [
+        arguments[0], "xcodebuild",
+        "-project", "MacPasteHistory.xcodeproj",
+        "-scheme", "MacPasteHistory",
+        "-destination", "platform=macOS,arch=arm64",
+        "-derivedDataPath", str(xcresult.parent / "DerivedData"),
+        "-resultBundlePath", str(xcresult),
         f"MACPASTE_EVIDENCE_SOURCE_COMMIT={commit}",
         f"MACPASTE_EVIDENCE_RUN_ID={run_id}",
         f"MACPASTE_EVIDENCE_COLLECTOR_START_SHA256={collector_digest}",
-    ):
-        require(arguments.count(setting) == 1, "focused XCTest source/run build setting mismatch")
-    selectors = [argument.removeprefix("-only-testing:") for argument in arguments
-                 if argument.startswith("-only-testing:")]
-    require(selectors == list(SELECTORS), "focused XCTest command has wrong or duplicate test cohort")
-    require(not any(argument.startswith(("-skip-testing:", "-only-testing=")) for argument in arguments),
-            "focused XCTest command contains a skip or alternate selection")
-    require(not any(argument.startswith("-only-testing:") and "/" not in argument
-                    for argument in arguments), "focused XCTest selector is malformed")
+        *(f"-only-testing:{selector}" for selector in SELECTORS),
+        "test",
+    ]
+    require(arguments == expected,
+            "focused XCTest command differs from the exact source-bound test cohort")
 
 
 def _test_cases(tree):
@@ -255,13 +249,25 @@ def main():
     if len(sys.argv) == 2 and sys.argv[1] == "selectors":
         print("\n".join(SELECTORS))
         return
-    if len(sys.argv) != 4 or sys.argv[1] not in ("start", "produce", "verify"):
+    if len(sys.argv) != 4 or sys.argv[1] not in ("start", "produce", "verify", "validate-command"):
         raise SystemExit(
             "usage: focused-xctest-evidence.py selectors\n"
             "   or: focused-xctest-evidence.py start|produce EVIDENCE_DIR COMMIT:RUN_ID\n"
+            "   or: focused-xctest-evidence.py validate-command COMMAND_FILE COMMIT:RUN_ID\n"
             "   or: focused-xctest-evidence.py verify EVIDENCE_JSON CANDIDATE_COMMIT"
         )
     try:
+        if sys.argv[1] == "validate-command":
+            commit, separator, run_id = sys.argv[3].partition(":")
+            require(separator == ":", "focused collector requires COMMIT:RUN_ID")
+            require_clean_source_checkout(commit)
+            command_file = physical(pathlib.Path(sys.argv[2]))
+            collector_digest = read_collector_start(command_file.parent, commit, run_id)
+            validate_focus_command(command_file.read_text(encoding="utf-8").strip(),
+                                   commit, run_id, collector_digest,
+                                   command_file.parent / "focused-suite.xcresult")
+            print("PASS: focused XCTest command has the exact pinned cohort")
+            return
         if sys.argv[1] in ("start", "produce"):
             commit, separator, run_id = sys.argv[3].partition(":")
             require(separator == ":", "focused collector requires COMMIT:RUN_ID")

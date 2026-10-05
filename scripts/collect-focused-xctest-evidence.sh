@@ -57,10 +57,12 @@ build_arguments=(
     "MACPASTE_EVIDENCE_RUN_ID=$RUN_ID"
     "MACPASTE_EVIDENCE_COLLECTOR_START_SHA256=$COLLECTOR_START_SHA256"
 )
+SELECTOR_COUNT=0
 while IFS= read -r selector; do
     build_arguments+=("-only-testing:$selector")
+    SELECTOR_COUNT=$((SELECTOR_COUNT + 1))
 done < <(/usr/bin/python3 "$REPO_ROOT/scripts/focused-xctest-evidence.py" selectors)
-[[ ${#build_arguments[@]} -gt 8 ]] || {
+[[ "$SELECTOR_COUNT" -gt 0 ]] || {
     echo 'Focused XCTest cohort is empty.' >&2
     exit 1
 }
@@ -70,6 +72,8 @@ build_arguments+=(test)
     printf ' %q' "${build_arguments[@]}"
     printf '\n'
 } > "$OUTPUT_DIR/command.txt"
+/usr/bin/python3 "$REPO_ROOT/scripts/focused-xctest-evidence.py" validate-command \
+    "$OUTPUT_DIR/command.txt" "$CANDIDATE_COMMIT:$RUN_ID"
 
 cd "$REPO_ROOT"
 DEVELOPER_DIR="$DEVELOPER_PATH" xcodebuild "${build_arguments[@]}" \
