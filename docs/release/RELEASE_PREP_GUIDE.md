@@ -557,12 +557,13 @@ scripts/generate-sparkle-appcast.sh \
 解压前拒绝绝对路径与 `..` traversal 条目，解压后拒绝顶层 app symlink、逃出 app
 bundle 的内嵌 symlink，以及不在隔离解压根目录内的规范化 app 路径。
 
-本地 `verify-sparkle-appcast.sh` 的签名字段检查是 fail-closed 的类型/长度/编码检查，
-不是密码学真实性证明。Sparkle 2.9.2 的官方 `sign_update --verify` 不能仅接收
-`SUPublicEDKey` 完成验证，还会读取钥匙串或私钥输入；因此本项目的 verifier 不调用它，
-也绝不接收私钥。正式签名必须来自上述官方 `generate_appcast` 流程，最终下载的密码学
-真实性由 Sparkle 客户端使用 app 内 `SUPublicEDKey` 验证。隔离测试中的 64-byte
-Base64 fixture 只证明结构校验，不得作为正式签名或发布证据。
+本地 `verify-sparkle-appcast.sh` 默认只对签名字段做 fail-closed 的类型、长度与编码检查；
+单独使用默认模式不能证明密码学真实性。传入 `--require-cryptographic-signature` 后，
+校验器使用仓库内 `SUPublicEDKey` 对本地 ZIP 字节和 appcast 签名执行 Ed25519 验证；
+正式生成脚本和 readiness `--strict-final` 均启用此模式。校验器不读取私钥，
+也不调用可能访问钥匙串的 Sparkle `sign_update --verify`。正式签名仍须来自上述
+官方 `generate_appcast` 流程；本地验证也不证明公开 URL 可下载或 Sparkle 安装路径通过。
+隔离测试中的 64-byte Base64 fixture 只证明默认模式的结构校验，不得作为正式签名或发布证据。
 
 也可手动重复验证：
 
@@ -573,7 +574,8 @@ scripts/verify-sparkle-appcast.sh \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
   --expected-version 1.1.0 \
   --expected-build 8 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-8.zip
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-8.zip \
+  --require-cryptographic-signature
 ```
 
 校验器为兼容既有流程默认检查 `1.0.2 (4)`。发布 V1.1.0 时必须显式传入
