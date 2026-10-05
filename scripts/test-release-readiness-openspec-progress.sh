@@ -311,9 +311,11 @@ fi
 # dedicated producer/verifier rather than retaining the logic inline.
 for contract in \
     'PD-019 is a non-waivable' \
-    'open\(payload\["changedLinesReport"\]' \
-    'changed executable lines' \
-    'git.*diff' \
+    'changed-lines report differs from recomputed Git and xccov lines' \
+    'changed production Swift has no executable lines' \
+    'git\("diff"' \
+    'archive_line_sets' \
+    'full.verify_record' \
     'expected_commit' \
     'production Swift' \
     'read_record\(evidence_dir / "scale-results\.json"' \
@@ -332,6 +334,7 @@ for contract in \
     'fixtureSha256' \
     'evidenceRunID'; do
     if ! grep -Eq "$contract" "$REPORT" \
+        "$REPO_ROOT/scripts/coverage-evidence.py" \
         "$REPO_ROOT/scripts/fts-scale-evidence.py" \
         "$REPO_ROOT/scripts/supported-macos-evidence.py"; then
         add_failure "readiness is missing independent Round-2 contract: $contract"
