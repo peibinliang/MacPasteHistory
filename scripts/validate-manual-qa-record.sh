@@ -8,7 +8,7 @@ require_v11_pass=0
 candidate_context_fields=(
     "Package manifest" "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast"
     "Upgrade evidence" "Supported macOS evidence" "Differential coverage evidence"
-    "Complete XCTest evidence" "Debug arm64 build evidence"
+    "Focused XCTest evidence" "Complete XCTest evidence" "Debug arm64 build evidence"
     "Universal Release build evidence" "Search V2 scale evidence"
 )
 expected_reference_fields=()
@@ -26,7 +26,7 @@ Options:
                   Require every V1.1 feature and upgrade scenario to pass.
   --expected-reference FIELD=PATH
                   Bind a candidate or evidence field to the exact readiness input.
-                  Pass all eleven candidate-context fields together.
+                  Pass all twelve candidate-context fields together.
   -h, --help      Show this help.
 EOF
 }
@@ -285,7 +285,7 @@ done
 
 if [[ "${#expected_reference_fields[@]}" -gt 0 \
     && "${#expected_reference_fields[@]}" -ne "${#candidate_context_fields[@]}" ]]; then
-    echo "All eleven candidate-context references are required together." >&2
+    echo "All twelve candidate-context references are required together." >&2
     exit 2
 fi
 
@@ -468,6 +468,7 @@ required_build_fields=(
     "Upgrade evidence"
     "Supported macOS evidence"
     "Differential coverage evidence"
+    "Focused XCTest evidence"
     "Complete XCTest evidence"
     "Debug arm64 build evidence"
     "Universal Release build evidence"
@@ -489,7 +490,7 @@ for field_name in \
     "Package SHA-256" "Package manifest" "Package verification" \
     "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast" \
     "Upgrade evidence" "Supported macOS evidence" \
-    "Differential coverage evidence" "Complete XCTest evidence" \
+    "Differential coverage evidence" "Focused XCTest evidence" "Complete XCTest evidence" \
     "Debug arm64 build evidence" "Universal Release build evidence" \
     "Search V2 scale evidence" "Fixture directory"; do
     require_nonempty_build_value "$field_name"
@@ -835,7 +836,7 @@ validate_candidate_reference() {
 for candidate_field in \
     "Candidate DMG" "Candidate ZIP" "Isolated candidate appcast" \
     "Supported macOS evidence" "Differential coverage evidence" \
-    "Complete XCTest evidence" "Debug arm64 build evidence" \
+    "Focused XCTest evidence" "Complete XCTest evidence" "Debug arm64 build evidence" \
     "Universal Release build evidence" "Search V2 scale evidence"; do
     validate_candidate_reference "$candidate_field" file
 done

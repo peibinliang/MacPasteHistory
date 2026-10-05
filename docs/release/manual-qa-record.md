@@ -78,6 +78,7 @@ scripts/release-readiness-report.sh \
   --upgrade-evidence /absolute/path/to/v1.1-upgrade-evidence \
   --supported-macos-evidence /absolute/path/to/supported-macos-evidence.json \
   --coverage-evidence /absolute/path/to/differential-coverage-evidence.json \
+  --focused-xctest-evidence /absolute/path/to/focused-xctest-evidence.json \
   --scale-evidence /absolute/path/to/search-v2-scale-evidence.json \
   --full-xctest-evidence /absolute/path/to/full-xctest-evidence.json \
   --debug-build-evidence /absolute/path/to/debug-arm64-build-evidence.json \
@@ -91,11 +92,14 @@ scripts/release-readiness-report.sh \
 with `--strict-final`. The candidate appcast remains isolated and is never
 copied to `docs/appcast.xml` by readiness or session tooling.
 
-The seven automated evidence inputs are versioned strict UTF-8 JSON, not
-editable PASS tables. Their schemas differ: Debug and Universal Release build
-evidence uses schema 2, while the source-bound full-XCTest and differential-
-coverage evidence currently use schema 1. Readiness checks the exact candidate
-commit, re-exports XCTest source attachments and `xccov` report/per-file line
+The eight automated evidence inputs are machine-verifiable sources, not
+editable PASS tables. The upgrade source is an attested directory; the other
+evidence files are versioned strict UTF-8 JSON. Their schemas differ: Debug
+and Universal Release build evidence uses schema 2, while the source-bound
+full-XCTest and differential-coverage evidence currently use schema 1.
+Readiness binds the focused XCTest input to the same exact candidate commit
+and checks its source-attested result independently of the complete suite.
+It also re-exports XCTest source attachments and `xccov` report/per-file line
 archives, recomputes Git's changed production Swift lines and file/tree
 digests, validates every 10k/50k/100k scale tier, and inspects the Debug and
 Release app identity and executable architectures. An empty `.xcresult`, a
@@ -228,6 +232,7 @@ scripts/verify-release-screenshot-assets.sh
 | Upgrade evidence | TBD |
 | Supported macOS evidence | TBD |
 | Differential coverage evidence | TBD |
+| Focused XCTest evidence | TBD |
 | Complete XCTest evidence | TBD |
 | Debug arm64 build evidence | TBD |
 | Universal Release build evidence | TBD |
