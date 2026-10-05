@@ -735,6 +735,150 @@ expect_success \
     --expected-version 1.0.4 \
     --expected-build 6 \
     --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.4/
+
+isolated_release_dir="$fixture_repo/isolated-input"
+isolated_output_dir="$TEST_ROOT/isolated-output"
+isolated_output="$isolated_output_dir/appcast.xml"
+isolated_url_prefix="https://127.0.0.1:18443/updates/"
+mkdir -p "$isolated_release_dir" "$isolated_output_dir"
+cp "$future_archive" "$future_archive.sha256" "$isolated_release_dir/"
+isolated_input_sha="$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')"
+cp "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"
+
+expect_failure_containing \
+    "isolated appcast requires explicit loopback HTTPS URL" \
+    "isolated mode requires an explicit loopback HTTPS download URL prefix" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects remote host" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "https://example.invalid/updates/" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects HTTP" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "http://127.0.0.1:18443/updates/" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects repository output" \
+    "isolated output must be outside the repository and release directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$fixture_repo/docs/appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects release directory output" \
+    "isolated output must be outside the repository and release directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_release_dir/appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+expect_success \
+    "isolated appcast uses a staged copy and leaves public feed untouched" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+if [[ ! -f "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "isolated generation did not create only the output appcast."
+fi
+if ! cmp -s "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"; then
+    add_failure "isolated generation changed the public appcast."
+fi
+if [[ "$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')" != "$isolated_input_sha" ]]; then
+    add_failure "isolated generation changed the input archive."
+fi
+expect_success \
+    "isolated appcast verifies exact local URL and cryptographic signature" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$isolated_output" \
+    --archive "$isolated_release_dir/$(basename "$future_archive")" \
+    --expected-public-key "$fixture_public_key" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --expected-url "$isolated_url_prefix$(basename "$future_archive")" \
+    --require-cryptographic-signature
+expect_failure_containing \
+    "isolated appcast rejects output overwrite" \
+    "isolated output path already exists" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+symlink_output="$TEST_ROOT/symlink-appcast.xml"
+ln -s "$TEST_ROOT/nonexistent-appcast.xml" "$symlink_output"
+expect_failure_containing \
+    "isolated appcast rejects dangling symlink output" \
+    "isolated output path already exists" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$symlink_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+ln -s "$isolated_output_dir" "$TEST_ROOT/isolated-output-link"
+expect_failure_containing \
+    "isolated appcast rejects symlink parent" \
+    "isolated output path must have a physical parent directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$TEST_ROOT/isolated-output-link/new.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+expect_failure_containing \
+    "isolated appcast rejects nonabsolute output" \
+    "isolated output path must be absolute" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "relative-appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
 unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD SPARKLE_FIXTURE_SIGNATURE
 
 if [[ -f "$fixture_repo/docs/appcast.xml" ]]; then
