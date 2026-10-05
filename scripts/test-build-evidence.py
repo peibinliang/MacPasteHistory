@@ -5,6 +5,7 @@ import importlib.util
 import json
 import pathlib
 import plistlib
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -38,6 +39,10 @@ class BuildEvidenceTests(unittest.TestCase):
 
     def fixture(self, kind="debug-build"):
         receipt_digest = MODULE.write_collector_start(self.directory, COMMIT, RUN_ID, kind)
+        info_path = self.app / "Contents" / "Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        info["MPEvidenceCollectorStartSHA256"] = receipt_digest
+        info_path.write_bytes(plistlib.dumps(info))
         command = MODULE.build_command(self.directory, COMMIT, RUN_ID, kind, receipt_digest)
         (self.directory / "command.txt").write_text(command + "\n", encoding="utf-8")
         self.patch_inspection(kind)
@@ -126,6 +131,43 @@ class BuildEvidenceTests(unittest.TestCase):
         with self.assertRaises(MODULE.EvidenceError):
             MODULE.verify_record(self.directory / "build-evidence.json", COMMIT,
                                  "universal-release-build")
+
+    def test_missing_collector_start_receipt_is_rejected(self):
+        self.fixture()
+        (self.directory / "collector-start.json").unlink()
+        with self.assertRaises(MODULE.EvidenceError):
+            MODULE.verify_record(self.directory / "build-evidence.json", COMMIT, "debug-build")
+
+    def test_collect_runs_build_and_retains_source_bound_app(self):
+        self.patch_inspection("debug-build")
+        output = self.directory.parent / "collected"
+        original_run = MODULE.subprocess.run
+        observed_commands = []
+
+        def fake_run(arguments, **kwargs):
+            if arguments and arguments[0] == "xcodebuild":
+                observed_commands.append(arguments)
+                receipt = json.loads((output / "collector-start.json").read_text())
+                built = output / "DerivedData" / "Build" / "Products" / "Debug" / "粘易.app"
+                shutil.copytree(self.app, built)
+                info_path = built / "Contents" / "Info.plist"
+                info = plistlib.loads(info_path.read_bytes())
+                info["MPEvidenceRunID"] = receipt["evidenceRunID"]
+                info["MPEvidenceCollectorStartSHA256"] = MODULE.file_digest(
+                    output / "collector-start.json")
+                info_path.write_bytes(plistlib.dumps(info))
+                (output / "build.xcresult").mkdir()
+                (output / "build.xcresult" / "Info.plist").write_bytes(b"real build fixture")
+                return mock.Mock(returncode=0)
+            return original_run(arguments, **kwargs)
+
+        with mock.patch.object(MODULE, "check_checkout") as checkout, \
+             mock.patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+            record_path = MODULE.collect(output, COMMIT, "debug-build")
+            MODULE.verify_record(record_path, COMMIT, "debug-build")
+        self.assertEqual(len(observed_commands), 1)
+        self.assertIn("ARCHS=arm64", observed_commands[0])
+        self.assertEqual(checkout.call_count, 3)
 
 
 if __name__ == "__main__":
