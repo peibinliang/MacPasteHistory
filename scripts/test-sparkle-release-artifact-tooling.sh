@@ -602,6 +602,29 @@ valid_signature_shape="$(
             | /usr/bin/tr -d '\r\n'
     fi
 )"
+if [[ "${SPARKLE_MUTATE_STAGED_ARCHIVE:-0}" == "1" ]]; then
+    [[ "$release_directory" == /private/tmp/macpastehistory-isolated-appcast.* ]] || exit 1
+    : "${SPARKLE_FIXTURE_PRIVATE_KEY:?}"
+    /usr/bin/python3 - "$archive_path" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "a") as archive:
+    archive.writestr("粘易.app/Contents/staged-only-fixture.txt", "staged mutation")
+PY
+    (
+        cd "$release_directory"
+        /usr/bin/shasum -a 256 "$archive_name" >"$archive_name.sha256"
+    )
+    valid_signature_shape="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$SPARKLE_FIXTURE_PRIVATE_KEY" "$archive_path")"
+    archive_length="$(/usr/bin/stat -f '%z' "$archive_path")"
+fi
 signature_attribute=" sparkle:edSignature=\"$valid_signature_shape\""
 if [[ "${SPARKLE_UNSIGNED_FIXTURE:-0}" == "1" ]]; then
     signature_attribute=""
@@ -839,6 +862,28 @@ if [[ -e "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
     add_failure "invalid isolated signature produced an output or mutated the input directory."
 fi
 export SPARKLE_FIXTURE_SIGNATURE="$valid_isolated_signature"
+
+mutated_output="$isolated_output_dir/mutated-appcast.xml"
+export SPARKLE_MUTATE_STAGED_ARCHIVE=1
+export SPARKLE_FIXTURE_PRIVATE_KEY="$fixture_private_key"
+expect_failure_containing \
+    "isolated appcast rejects a staged-only archive mutation and signature" \
+    "sparkle:edSignature does not cryptographically verify" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$mutated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+unset SPARKLE_MUTATE_STAGED_ARCHIVE SPARKLE_FIXTURE_PRIVATE_KEY
+if [[ -e "$mutated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "staged-only archive mutation produced an isolated appcast or altered the input directory."
+fi
+if [[ "$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')" != "$isolated_input_sha" ]]; then
+    add_failure "staged-only mutation changed the immutable input archive."
+fi
 
 expect_success \
     "isolated appcast uses a staged copy and leaves public feed untouched" \
