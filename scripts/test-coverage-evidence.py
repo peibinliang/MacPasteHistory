@@ -20,14 +20,14 @@ class ChangedProductionLineTests(unittest.TestCase):
     def test_new_side_hunks_include_added_lines_and_keep_deletion_only_file(self):
         patch = (
             "@@ -8,2 +8,3 @@\n"
-            "-old\n+"
-            "+new\n+"
-            "+next\n+"
+            "-old\n"
+            "+new\n"
+            "+next\n"
             " context\n"
             "@@ -20,1 +21,0 @@\n"
             "-removed\n"
         )
-        self.assertEqual(coverage.changed_new_line_numbers(patch), {8, 9, 10})
+        self.assertEqual(coverage.changed_new_line_numbers(patch), {8, 9})
 
     def test_only_production_swift_path_is_eligible(self):
         self.assertTrue(coverage.is_production_swift("MacPasteHistory/Services/A.swift"))
@@ -40,12 +40,23 @@ class XccovLineTests(unittest.TestCase):
     def test_exact_report_path_rejects_ambiguous_and_missing_sources(self):
         source = "/checkout/MacPasteHistory/Services/A.swift"
         report = {"targets": [
-            {"files": [{"path": source, "executableLines": 2}]},
+            {"buildProductPath": "/build/粘易.app/Contents/MacOS/粘易",
+             "files": [{"path": source, "executableLines": 2}]},
         ]}
         self.assertEqual(coverage.report_file_for_path(report, source)["path"], source)
         with self.assertRaises(coverage.EvidenceError):
             coverage.report_file_for_path(report, source + "x")
-        report["targets"].append({"files": [{"path": source, "executableLines": 2}]})
+        report["targets"].append({"buildProductPath": "/other/粘易.app/Contents/MacOS/粘易",
+                                  "files": [{"path": source, "executableLines": 2}]})
+        with self.assertRaises(coverage.EvidenceError):
+            coverage.report_file_for_path(report, source)
+
+    def test_production_source_cannot_be_satisfied_by_test_target_coverage(self):
+        source = "/checkout/MacPasteHistory/Services/A.swift"
+        report = {"targets": [
+            {"buildProductPath": "/build/MacPasteHistoryTests.xctest/Contents/MacOS/MacPasteHistoryTests",
+             "files": [{"path": source, "executableLines": 2}]},
+        ]}
         with self.assertRaises(coverage.EvidenceError):
             coverage.report_file_for_path(report, source)
 
@@ -102,14 +113,15 @@ class XccovLineTests(unittest.TestCase):
 
     def test_missing_declaration_model_is_kept_with_zero_executable_lines(self):
         path = "MacPasteHistory/Models/Status.swift"
-        report = {"targets": [{"files": []}]}
+        report = {"targets": [{"buildProductPath": "/build/粘易.app/Contents/MacOS/粘易",
+                               "files": []}]}
         source = "import Foundation\nenum Status: String {\n    case ready\n}\n"
         with tempfile.TemporaryDirectory() as temporary:
             directory = pathlib.Path(temporary)
             (directory / "archives").mkdir()
             with mock.patch.object(coverage, "git", return_value=source), mock.patch.object(
                 coverage, "xccov_archive_or_absent", return_value=None
-            ):
+            ), mock.patch.object(coverage, "app_target_covers_source"):
                 row = coverage.make_file_row(
                     path, {3}, report, pathlib.Path("/tmp/test.xcresult"), directory,
                     write=False, candidate="a" * 40,
@@ -118,6 +130,14 @@ class XccovLineTests(unittest.TestCase):
             self.assertEqual(row["executableChangedLines"], [])
             self.assertEqual(row["coveredExecutableChangedLines"], [])
             self.assertIsNone(row["archive"])
+
+    def test_absent_model_must_belong_to_application_source_target(self):
+        valid = "targets:\n  MacPasteHistory:\n    sources:\n      - path: MacPasteHistory\n  MacPasteHistoryTests:\n"
+        with mock.patch.object(coverage, "git", return_value=valid):
+            coverage.app_target_covers_source("a" * 40, "MacPasteHistory/Models/Status.swift")
+        with mock.patch.object(coverage, "git", return_value="targets:\n  MacPasteHistory:\n    sources: []\n"):
+            with self.assertRaises(coverage.EvidenceError):
+                coverage.app_target_covers_source("a" * 40, "MacPasteHistory/Models/Status.swift")
 
 
 class FullXCTestBindingTests(unittest.TestCase):
