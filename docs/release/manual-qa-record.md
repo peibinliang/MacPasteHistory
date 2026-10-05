@@ -91,6 +91,10 @@ scripts/release-readiness-report.sh \
 `--allow-adhoc` is valid only for internal RC inspection and is incompatible
 with `--strict-final`. The candidate appcast remains isolated and is never
 copied to `docs/appcast.xml` by readiness or session tooling.
+Its automated gate checks only XML/archive integrity against a future public
+download URL. It does not prove the separate local HTTPS/Sparkle installed-
+update and failure-path scenarios below; those rows remain `Not run` until
+directly observed on a copied V1.0.5 baseline.
 
 The eight automated evidence inputs are machine-verifiable sources, not
 editable PASS tables. The upgrade source is an attested directory; the other

@@ -28,6 +28,8 @@
 
 以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、官方 `generate_appcast` 产生的真实 EdDSA 更新产物、本地 HTTPS V1.0.5 → V1.1.0 演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免，绝不继承到 V1.1。
 
+Readiness 的 `Candidate appcast artifact integrity` 只检查文件系统中隔离的 XML 与本地 ZIP、未来 GitHub Release URL 的静态一致性。它不启动本地 HTTPS 服务、不抓取该 URL，也不运行 Sparkle 客户端；即使显示 PASS，也不能关闭本地 HTTPS 升级与失败路径任务 4.4。
+
 任何 GitHub Release、GitHub Pages、push 或其他远程修改都必须在用户批准确切资产与动作后单独执行。本地构建、fixture 或结构正确的合成签名不能替代正式发布证据。
 
 ---

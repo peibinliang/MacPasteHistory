@@ -74,7 +74,8 @@ Options:
   --candidate-dmg PATH  Verify the exact commit-scoped V1.1 RC DMG.
   --candidate-zip PATH  Verify the exact commit-scoped V1.1 RC ZIP.
   --candidate-appcast PATH
-                        Verify an isolated local V1.1 appcast; never publishes it.
+                        Verify a filesystem-isolated V1.1 appcast artifact against
+                        the local ZIP and future public URL; not a live HTTPS test.
   --upgrade-evidence PATH
                         Verify an attested V1.0.5 to V1.1.0 evidence directory.
   --supported-macos-evidence PATH
@@ -969,11 +970,11 @@ else
 fi
 
 if ! require_physical_absolute_input "$candidate_appcast" file; then
-    add_failed_gate "Candidate local appcast" "Explicit isolated local appcast is missing." "Candidate local appcast is missing or invalid."
+    add_failed_gate "Candidate appcast artifact integrity" "Explicit filesystem-isolated appcast is missing; this gate does not test live HTTPS updates." "Candidate appcast artifact is missing or invalid."
 elif [[ "$(cd "$(dirname "$candidate_appcast")" && pwd -P)/$(basename "$candidate_appcast")" == "$REPO_ROOT/docs/appcast.xml" ]]; then
-    add_failed_gate "Candidate local appcast" "The public docs/appcast.xml cannot be used as the isolated RC appcast." "Candidate appcast is not isolated from the public feed."
+    add_failed_gate "Candidate appcast artifact integrity" "The public docs/appcast.xml cannot be used as the isolated RC artifact." "Candidate appcast is not isolated from the public feed."
 elif [[ "$candidate_zip_verified" -ne 1 ]]; then
-    add_failed_gate "Candidate local appcast" "Candidate ZIP did not establish trusted update identity." "Candidate local appcast cannot be verified before its ZIP."
+    add_failed_gate "Candidate appcast artifact integrity" "Candidate ZIP did not establish trusted update identity." "Candidate appcast artifact cannot be verified before its ZIP."
 else
     expected_public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" 2>/dev/null || true)"
     candidate_enclosure_url="$(/usr/bin/xmllint --xpath 'string(/*[local-name()="rss"]/*[local-name()="channel"]/*[local-name()="item"]/*[local-name()="enclosure"]/@url)' "$candidate_appcast" 2>/dev/null || true)"
@@ -981,10 +982,10 @@ else
     expected_candidate_url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/$candidate_zip_basename"
     candidate_zip_actual_digest="$(/usr/bin/shasum -a 256 "$candidate_zip" | awk '{print $1}')"
     if [[ "$candidate_enclosure_url" != "$expected_candidate_url" ]]; then
-        add_failed_gate "Candidate local appcast" "Appcast URL does not match the exact V1.1.0 candidate ZIP URL." "Candidate appcast URL/version/build does not identify the candidate ZIP."
+        add_failed_gate "Candidate appcast artifact integrity" "Appcast URL does not match the future public V1.1.0 candidate ZIP URL." "Candidate appcast URL/version/build does not identify the candidate ZIP."
     elif [[ "$candidate_zip_actual_digest" != "$candidate_zip_digest" ]]; then
-        add_failed_gate "Candidate local appcast" "Candidate ZIP digest does not match the manifest Archive SHA-256." "Candidate appcast ZIP digest is not bound to the manifest."
-    elif run_capture "Candidate local appcast" \
+        add_failed_gate "Candidate appcast artifact integrity" "Candidate ZIP digest does not match the manifest Archive SHA-256." "Candidate appcast ZIP digest is not bound to the manifest."
+    elif run_capture "Candidate appcast artifact integrity" \
         "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" \
         --appcast "$candidate_appcast" \
         --archive "$candidate_zip" \
@@ -995,7 +996,7 @@ else
         "${sparkle_signature_gate_args[@]}"; then
         :
     else
-        add_blocker "Candidate local appcast failed isolated Sparkle verification."
+        add_blocker "Candidate appcast artifact integrity failed local XML/archive verification; live HTTPS and Sparkle update behavior remain untested."
     fi
 fi
 

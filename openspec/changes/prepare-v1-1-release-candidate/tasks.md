@@ -33,7 +33,7 @@
 ## 5. Automated Readiness Gates
 
 - [x] 5.1 Add failing readiness fixtures for missing or inconsistent DMG/ZIP/manifest evidence, public-appcast drift, upgrade evidence, incomplete V1.1 feature changes, supported-macOS evidence, unresolved product decisions, and direct manual evidence.
-- [x] 5.2 Make readiness consume the release change and all four V1.1 feature changes, RC artifacts, local appcast, upgrade evidence, coverage, scale, builds, and supported macOS 14/15 evidence through explicit safe inputs.
+- [x] 5.2 Make readiness consume the release change and all four V1.1 feature changes, RC artifacts, filesystem-isolated appcast artifact integrity, upgrade evidence, coverage, scale, builds, and supported macOS 14/15 evidence through explicit safe inputs. This does not prove the separate local HTTPS/Sparkle upgrade path in 4.4.
 - [x] 5.3 Require strict OpenSpec validation, focused and full XCTest success, 80% differential coverage for modified production Swift lines, Debug arm64 and Universal Release builds, and Xcode/privacy/migration/release-identity checks.
 - [x] 5.4 Require fixed-seed 10k, 50k, and 100k Search V2 correctness, cancellation, migration/rebuild, latency, and memory evidence; preserve `DELETE` journal verification.
 - [x] 5.5 Keep strict-final blocked for ad-hoc output, missing Developer ID or notarization, dirty worktree, unresolved manual/decision gates, incomplete Definition of Done, or any other failed named gate.
@@ -50,8 +50,8 @@
 
 ## 7. Independent QA And Reviewer Follow-Up
 
-- [ ] 7.1 Give an independent QA reviewer read-only access to artifacts, manifests, checksums, tests, coverage, builds, scale results, upgrade evidence, manual QA provenance, OpenSpec state, and privacy scans.
-- [ ] 7.2 Give an independent reviewer the complete release-branch diff, QA findings, and evidence for correctness, privacy, migration, rollback, update identity, signing, notarization, appcast isolation, missing tests, and unrelated-change review.
+- [x] 7.1 Give an independent QA reviewer read-only access to artifacts, manifests, checksums, tests, coverage, builds, scale results, upgrade evidence, manual QA provenance, OpenSpec state, and privacy scans.
+- [x] 7.2 Give an independent reviewer the complete release-branch diff, QA findings, and evidence for correctness, privacy, migration, rollback, update identity, signing, notarization, appcast isolation, missing tests, and unrelated-change review.
 - [ ] 7.3 Address every P0/P1 finding through a new tests-first RED/GREEN loop and rerun affected focused, full, strict-validation, build, privacy, and scale gates.
 - [ ] 7.4 Record only evidence-backed task state, retained artifacts, warnings, blockers, unresolved decisions, and QA/reviewer results in the final readiness report.
 
