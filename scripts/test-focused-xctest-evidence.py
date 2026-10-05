@@ -23,20 +23,19 @@ class FocusedXCTestEvidenceTests(unittest.TestCase):
         self.run_id = "focus-run-123"
         self.digest = "f" * 64
         self.selected = MODULE.FOCUSED_TEST_CLASSES
+        self.identifiers = MODULE.load_pinned_test_ids()
         self.summary = {
-            "result": "Passed", "totalTestCount": len(self.selected),
-            "passedTests": len(self.selected), "failedTests": 0,
+            "result": "Passed", "totalTestCount": len(self.identifiers),
+            "passedTests": len(self.identifiers), "failedTests": 0,
             "skippedTests": 0, "expectedFailures": 0,
             "devicesAndConfigurations": [{"device": {
                 "platform": "macOS", "architecture": "arm64", "deviceId": "device-1",
             }}],
         }
         self.tree = {"testNodes": [{"nodeType": "Test Suite", "children": [
-            {"nodeType": "Test Case", "nodeIdentifier": f"{name}/testRepresentative()", "result": "Passed"}
-            for name in self.selected if name != "FullXCTestEvidenceTests"
-        ] + [{
-            "nodeType": "Test Case", "nodeIdentifier": MODULE.TEST_IDENTIFIER, "result": "Passed",
-        }]}]}
+            {"nodeType": "Test Case", "nodeIdentifier": identifier, "result": "Passed"}
+            for identifier in self.identifiers
+        ]}]}
 
     def command(self, selectors=None, extra=()):
         selectors = self.selected if selectors is None else selectors
@@ -57,6 +56,8 @@ class FocusedXCTestEvidenceTests(unittest.TestCase):
     def test_pinned_cohort_covers_four_features_cross_change_and_source_sentinel(self):
         selected = set(self.selected)
         self.assertEqual(len(selected), len(self.selected))
+        self.assertEqual(len(self.identifiers), 212)
+        self.assertEqual(len(set(self.identifiers)), 212)
         for name in (
             "MigrationManagerV5Tests", "PinnedSlotPasteIntegrationTests",
             "MigrationManagerV6Tests", "HistoryTagRepositoryTests", "SmartCollectionRepositoryTests",
@@ -108,11 +109,30 @@ class FocusedXCTestEvidenceTests(unittest.TestCase):
     def test_summary_rejects_failure_skip_expected_failure_and_count_drift(self):
         for change in (
             {"result": "Failed"}, {"failedTests": 1}, {"skippedTests": 1},
-            {"expectedFailures": 1}, {"passedTests": len(self.selected) - 1},
-            {"totalTestCount": len(self.selected) + 1},
+            {"expectedFailures": 1}, {"passedTests": len(self.identifiers) - 1},
+            {"totalTestCount": len(self.identifiers) + 1},
         ):
             with self.subTest(change=change), self.assertRaises(MODULE.EvidenceError):
                 MODULE.validate_focused_result({**self.summary, **change}, self.tree)
+
+    def test_missing_one_method_is_rejected_even_when_all_classes_still_exist(self):
+        children = self.tree["testNodes"][0]["children"][1:]
+        self.assertIn(self.identifiers[0].split("/")[0],
+                      {node["nodeIdentifier"].split("/")[0] for node in children})
+        reduced_tree = {"testNodes": [{"nodeType": "Test Suite", "children": children}]}
+        reduced_summary = {**self.summary, "totalTestCount": len(children), "passedTests": len(children)}
+        with self.assertRaisesRegex(MODULE.EvidenceError, "pinned method"):
+            MODULE.validate_focused_result(reduced_summary, reduced_tree)
+
+    def test_pinned_snapshot_tampering_is_rejected(self):
+        original = MODULE.PINNED_TEST_IDS_PATH.read_bytes()
+        with tempfile.TemporaryDirectory() as temporary:
+            snapshot = pathlib.Path(temporary).resolve() / "pinned.json"
+            snapshot.write_bytes(original.replace(self.identifiers[0].encode(),
+                                                  b"ClipboardMonitorTests/testTampered()", 1))
+            with mock.patch.object(MODULE, "PINNED_TEST_IDS_PATH", snapshot):
+                with self.assertRaisesRegex(MODULE.EvidenceError, "snapshot digest"):
+                    MODULE.load_pinned_test_ids()
 
     def test_collector_start_receipt_binds_kind_candidate_run_and_cohort(self):
         receipt = MODULE.new_collector_start(self.commit, self.run_id, "b" * 32)
