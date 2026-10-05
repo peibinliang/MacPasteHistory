@@ -41,6 +41,9 @@ FOCUSED_TEST_CLASSES = (
     "V11CrossChangeIntegrationTests", "FullXCTestEvidenceTests",
 )
 SELECTORS = tuple(f"MacPasteHistoryTests/{name}" for name in FOCUSED_TEST_CLASSES)
+PINNED_TEST_IDS_PATH = ROOT / "scripts/v1-1-focused-test-ids.json"
+PINNED_TEST_IDS_SHA256 = "e23e5cee32595ce4ce09b056d41efda6c0f59ee29a5c65b3ce51816c01515398"
+PINNED_SOURCE_COMMIT = "97d2ea7a169c23b8e0061248c7f37d897b5039c7"
 START_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "evidenceRunID", "sourceRoot",
     "testClasses", "collectorNonce",
@@ -48,8 +51,35 @@ START_KEYS = {
 EVIDENCE_KEYS = {
     "schemaVersion", "kind", "candidateCommit", "status", "evidenceRunID", "command",
     "exitCode", "xcresult", "xcresultTreeSha256", "testCount", "failureCount",
-    "skippedCount", "testClasses", "sourceAttachmentSha256", "collectorStartSha256",
+    "skippedCount", "testClasses", "pinnedTestIDsSha256", "sourceAttachmentSha256",
+    "collectorStartSha256",
 }
+
+
+def load_pinned_test_ids():
+    raw = physical(PINNED_TEST_IDS_PATH).read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == PINNED_TEST_IDS_SHA256,
+            "focused XCTest pinned method snapshot digest mismatch")
+    try:
+        snapshot = strict_json(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise EvidenceError("focused XCTest pinned method snapshot is malformed") from error
+    require(type(snapshot) is dict
+            and set(snapshot) == {"schemaVersion", "sourceCandidateCommit", "testIdentifiers"}
+            and snapshot["schemaVersion"] == 1
+            and snapshot["sourceCandidateCommit"] == PINNED_SOURCE_COMMIT,
+            "focused XCTest pinned method snapshot identity mismatch")
+    identifiers = snapshot["testIdentifiers"]
+    require(type(identifiers) is list and len(identifiers) == 212
+            and all(isinstance(identifier, str)
+                    and re.fullmatch(r"[A-Za-z0-9_]+/test[A-Za-z0-9_]+\(\)", identifier)
+                    for identifier in identifiers)
+            and identifiers == sorted(set(identifiers)),
+            "focused XCTest pinned method snapshot identifiers are malformed")
+    require({identifier.partition("/")[0] for identifier in identifiers} == set(FOCUSED_TEST_CLASSES)
+            and TEST_IDENTIFIER in identifiers,
+            "focused XCTest pinned method snapshot has wrong cohort")
+    return tuple(identifiers)
 
 
 def new_collector_start(commit, run_id, nonce):
@@ -171,6 +201,8 @@ def validate_focused_result(summary, tree):
     names = {identifier.partition("/")[0] for identifier in identifiers}
     require(names == set(FOCUSED_TEST_CLASSES),
             "focused XCTest result omits a selected class or includes an unselected class")
+    require(set(identifiers).issuperset(load_pinned_test_ids()),
+            "focused XCTest result is missing a pinned method")
     require(identifiers.count(TEST_IDENTIFIER) == 1,
             "focused XCTest source sentinel did not pass exactly once")
 
@@ -183,6 +215,7 @@ def make_record(commit, run_id, command, xcresult, result_digest, summary, attac
         "exitCode": 0, "xcresult": str(xcresult), "xcresultTreeSha256": result_digest,
         "testCount": summary["totalTestCount"], "failureCount": summary["failedTests"],
         "skippedCount": summary["skippedTests"], "testClasses": list(FOCUSED_TEST_CLASSES),
+        "pinnedTestIDsSha256": PINNED_TEST_IDS_SHA256,
         "sourceAttachmentSha256": hashlib.sha256(attachment_bytes).hexdigest(),
         "collectorStartSha256": attachment["collectorStartSha256"],
     }
@@ -201,6 +234,9 @@ def verify_record(payload, expected_commit):
             "focused XCTest run ID is invalid")
     require(payload["exitCode"] == 0 and payload["testClasses"] == list(FOCUSED_TEST_CLASSES),
             "focused XCTest command failed or cohort drifted")
+    require(payload["pinnedTestIDsSha256"] == PINNED_TEST_IDS_SHA256,
+            "focused XCTest pinned method snapshot differs from evidence")
+    load_pinned_test_ids()
     xcresult = physical(pathlib.Path(payload["xcresult"]), directory=True)
     collector_digest = read_collector_start(xcresult.parent, expected_commit, run_id)
     require(payload["collectorStartSha256"] == collector_digest,
