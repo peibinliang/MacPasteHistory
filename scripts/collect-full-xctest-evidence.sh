@@ -2,11 +2,14 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-if [[ "${1:-}" != "--evidence-dir" || $# -ne 2 ]]; then
-    echo 'Usage: collect-full-xctest-evidence.sh --evidence-dir /absolute/new/directory' >&2
+if [[ "${1:-}" != "--evidence-dir" || ( $# -ne 2 && $# -ne 3 ) \
+    || ( $# -eq 3 && "${3:-}" != "--enable-coverage" ) ]]; then
+    echo 'Usage: collect-full-xctest-evidence.sh --evidence-dir /absolute/new/directory [--enable-coverage]' >&2
     exit 2
 fi
 OUTPUT_DIR="$2"
+ENABLE_COVERAGE=0
+if [[ $# -eq 3 ]]; then ENABLE_COVERAGE=1; fi
 [[ "$OUTPUT_DIR" = /* && ! -e "$OUTPUT_DIR" && ! -L "$OUTPUT_DIR" ]] || {
     echo 'Evidence output must be a new absolute path.' >&2
     exit 2
@@ -56,8 +59,11 @@ build_arguments=(
     "MACPASTE_EVIDENCE_SOURCE_COMMIT=$CANDIDATE_COMMIT"
     "MACPASTE_EVIDENCE_RUN_ID=$RUN_ID"
     "MACPASTE_EVIDENCE_COLLECTOR_START_SHA256=$COLLECTOR_START_SHA256"
-    test
 )
+if [[ "$ENABLE_COVERAGE" -eq 1 ]]; then
+    build_arguments+=(-enableCodeCoverage YES)
+fi
+build_arguments+=(test)
 {
     printf 'DEVELOPER_DIR=%q xcodebuild' "$DEVELOPER_PATH"
     printf ' %q' "${build_arguments[@]}"

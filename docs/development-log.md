@@ -2,6 +2,12 @@
 
 ## 2026-10-05
 
+### V1.1 coverage-enabled source-bound XCTest collection, partial
+
+- The release coverage gate cannot use the ordinary full-suite result: `xccov` reports no coverage data. A separate local coverage-enabled XCTest run at clean `48aab03` executed 744 tests with zero failures and two conditional skips; it is exploratory only because it was not produced by the source-bound full-XCTest collector.
+- RED `ee13179` showed the collector rejected an explicit `--enable-coverage` mode before validating its output path. The collector now accepts that opt-in flag and adds `-enableCodeCoverage YES` to its otherwise unchanged source/run-bound `xcodebuild test` command. The focused argument regression, shell syntax check, and 16 existing full-XCTest verifier tests pass. A new clean-head coverage-mode collection and differential-coverage producer/verifier are still required before readiness may mark coverage PASS.
+- The existing readiness coverage verifier expects per-line arrays from `xccov view --report --json`, but Xcode 26 emits aggregate integer counts there; per-line execution data lives in `xccov view --archive --file ... --json`. Its current Swift diff filter also includes `MacPasteHistoryTests` and `scripts` files, not only app sources. These are false-FAIL contract gaps, not evidence that the required 80% changed-production-line threshold was met. The gate remains blocked pending test-first correction.
+
 ### V1.1 standalone build evidence false-PASS regression
 
 - The prior Debug arm64 and Universal Release readiness gates accepted a hand-written schema-1 JSON record paired with any local `1.1.0 (8)` App whose tree digest and executable architectures matched. RED `17476dd` reproduced a PASS without a retained build result or source/run markers; the test fixture was made self-contained in `1e34dd2`.
