@@ -208,7 +208,7 @@ expected_checks = {
     "Candidate ZIP",
     "Candidate artifact app identity",
     "Candidate commit identity",
-    "Candidate local appcast",
+    "Candidate appcast artifact integrity",
     "Public appcast drift",
     "V1.0.5 → V1.1.0 upgrade evidence",
     "Supported macOS 14 evidence",
