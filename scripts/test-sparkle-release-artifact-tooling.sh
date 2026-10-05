@@ -746,6 +746,17 @@ isolated_input_sha="$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "
 cp "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"
 
 expect_failure_containing \
+    "isolated appcast rejects an empty explicit output path" \
+    "isolated output path must not be empty" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+expect_failure_containing \
     "isolated appcast requires explicit loopback HTTPS URL" \
     "isolated mode requires an explicit loopback HTTPS download URL prefix" \
     "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
@@ -799,6 +810,24 @@ expect_failure_containing \
     --isolated-output-path "$isolated_release_dir/appcast.xml" \
     --download-url-prefix "$isolated_url_prefix" \
     --allow-adhoc
+
+valid_isolated_signature="$SPARKLE_FIXTURE_SIGNATURE"
+export SPARKLE_FIXTURE_SIGNATURE="$VALID_SIGNATURE_SHAPE"
+expect_failure_containing \
+    "isolated appcast refuses an invalid signature before publication" \
+    "sparkle:edSignature does not cryptographically verify" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+if [[ -e "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "invalid isolated signature produced an output or mutated the input directory."
+fi
+export SPARKLE_FIXTURE_SIGNATURE="$valid_isolated_signature"
 
 expect_success \
     "isolated appcast uses a staged copy and leaves public feed untouched" \
