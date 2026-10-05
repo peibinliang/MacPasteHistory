@@ -4,7 +4,6 @@
 import json
 import pathlib
 import plistlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -14,14 +13,17 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPORT = ROOT / "scripts/release-readiness-report.sh"
 TREE_DIGEST = ROOT / "scripts/release-candidate-app-tree-digest.py"
-MANIFEST = ROOT / "build/releases/v1.1/rc.efbed996878b/release-candidate-manifest.md"
 
 
 class BuildReadinessTests(unittest.TestCase):
     def test_handwritten_build_records_without_result_or_source_identity_fail(self):
-        commit = re.search(r"\| Git commit \| `([0-9a-f]{40})` \|", MANIFEST.read_text()).group(1)
+        commit = subprocess.check_output(
+            ["/usr/bin/git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+        ).strip()
         with tempfile.TemporaryDirectory(prefix="macpaste-build-readiness-", dir="/private/tmp") as raw:
             directory = pathlib.Path(raw).resolve()
+            manifest = directory / "manifest.md"
+            manifest.write_text(f"| Git commit | `{commit}` |\n", encoding="utf-8")
             inputs = {}
             for configuration, kind, arches in (
                 ("Debug", "debug-build", ["arm64"]),
@@ -76,7 +78,7 @@ class BuildReadinessTests(unittest.TestCase):
             completed = subprocess.run(
                 [str(REPORT), "--skip-xcodegen", "--skip-release-smoke",
                  "--skip-install-preflight", "--allow-adhoc", "--json-output", str(output),
-                 "--candidate-manifest", str(MANIFEST),
+                 "--candidate-manifest", str(manifest),
                  "--debug-build-evidence", str(inputs["debug-build"]),
                  "--universal-release-evidence", str(inputs["universal-release-build"])],
                 capture_output=True, text=True, check=False,
