@@ -211,7 +211,6 @@ if [[ -n "$isolated_output_path" ]]; then
     trap cleanup EXIT
     cp "$archive_path" "$archive_path.sha256" "$staging_directory/"
     generation_directory="$staging_directory"
-    verification_archive="$staging_directory/$expected_archive_name"
 fi
 
 "$generate_appcast" \
@@ -222,6 +221,12 @@ fi
 generated_appcast="$generation_directory/appcast.xml"
 
 [[ -f "$generated_appcast" ]] || fail "generate_appcast did not produce appcast.xml"
+if [[ -n "$isolated_output_path" ]]; then
+    cmp -s "$archive_path" "$generation_directory/$expected_archive_name" \
+        || fail "staged archive differs from immutable input archive"
+    cmp -s "$archive_path.sha256" "$generation_directory/$expected_archive_name.sha256" \
+        || fail "staged checksum differs from immutable input checksum"
+fi
 expected_public_key="$(
     /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$SOURCE_INFO_PLIST" 2>/dev/null || true
 )"

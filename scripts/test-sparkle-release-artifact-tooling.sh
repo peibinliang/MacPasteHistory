@@ -868,7 +868,7 @@ export SPARKLE_MUTATE_STAGED_ARCHIVE=1
 export SPARKLE_FIXTURE_PRIVATE_KEY="$fixture_private_key"
 expect_failure_containing \
     "isolated appcast rejects a staged-only archive mutation and signature" \
-    "sparkle:edSignature does not cryptographically verify" \
+    "staged archive differs from immutable input archive" \
     "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
     --release-directory "$isolated_release_dir" \
     --sparkle-bin-directory "$sparkle_bin" \
