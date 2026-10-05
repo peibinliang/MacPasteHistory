@@ -91,15 +91,17 @@ scripts/release-readiness-report.sh \
 with `--strict-final`. The candidate appcast remains isolated and is never
 copied to `docs/appcast.xml` by readiness or session tooling.
 
-The six automated evidence inputs are strict UTF-8 JSON, not editable PASS
-tables. Each uses `schemaVersion: 1`, an exact 40-character `candidateCommit`,
-`status: PASS`, the executed command and exit code, and SHA-256 bindings for
-every retained log, result bundle, report, or app. Readiness re-runs
-`xcresulttool` for test evidence, re-exports `xccov` for coverage, recomputes
-file/tree digests, validates every 10k/50k/100k scale tier, and inspects the
-Debug/Release bundle identity and executable architectures. An empty
-`.xcresult`, a handwritten percentage, a PASS label without attachments, or a
-path whose digest changed remains a blocker.
+The seven automated evidence inputs are versioned strict UTF-8 JSON, not
+editable PASS tables. Their schemas differ: Debug and Universal Release build
+evidence uses schema 2, while the source-bound full-XCTest and differential-
+coverage evidence currently use schema 1. Readiness checks the exact candidate
+commit, re-exports XCTest source attachments and `xccov` report/per-file line
+archives, recomputes Git's changed production Swift lines and file/tree
+digests, validates every 10k/50k/100k scale tier, and inspects the Debug and
+Release app identity and executable architectures. An empty `.xcresult`, a
+handwritten percentage, a PASS label without attachments, or a path whose
+digest changed remains a blocker. A normal full-suite result without
+`-enableCodeCoverage YES` cannot satisfy differential coverage.
 
 For QA on another Mac, create a zip package and use the generated manifest:
 

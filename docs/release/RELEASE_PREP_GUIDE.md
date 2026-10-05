@@ -620,6 +620,28 @@ coverage, complete XCTest, Debug and Universal builds, and Search V2 scale
 evidence against it. A record from an older candidate cannot satisfy the
 current candidate merely because its files still exist.
 
+For differential coverage, collect a separate source-bound full-suite result
+with coverage enabled, then derive and independently verify changed production
+Swift lines against the published V1.0.5 baseline commit. Use new absolute
+evidence directories and a clean candidate checkout throughout:
+
+```bash
+scripts/collect-full-xctest-evidence.sh \
+  --evidence-dir /absolute/new/full-coverage-evidence --enable-coverage
+/usr/bin/python3 scripts/coverage-evidence.py produce \
+  --evidence-dir /absolute/new/differential-coverage-evidence \
+  --candidate-commit <full-40-character-candidate-commit> \
+  --base-commit 6675a9b5d345d8c119de03099f318784383ea4b0 \
+  --full-xctest-evidence /absolute/new/full-coverage-evidence/full-xctest-evidence.json
+/usr/bin/python3 scripts/coverage-evidence.py verify \
+  /absolute/new/differential-coverage-evidence/coverage-evidence.json \
+  <full-40-character-candidate-commit>
+```
+
+This checks modified executable app-source lines, not the whole-suite or test
+target summary percentage. A passing local coverage gate does not replace
+macOS 14/15, manual QA, signing, or notarization evidence.
+
 ---
 
 ## 阶段 2: 兼容性测试
