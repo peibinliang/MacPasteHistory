@@ -76,7 +76,13 @@ class FocusedXCTestEvidenceTests(unittest.TestCase):
             self.command(self.selected + (self.selected[0],)),
             self.command(self.selected, ("-only-testing:MacPasteHistoryTests/UnapprovedTests",)),
             self.command(self.selected, ("-skip-testing:MacPasteHistoryTests/PrivacyServiceTests",)),
+            self.command(self.selected, ("-skip-testing", "MacPasteHistoryTests/PrivacyServiceTests")),
+            self.command(self.selected, ("-parallel-testing-enabled", "NO")),
+            self.command(self.selected, ("FOO=bar",)),
+            self.command(self.selected, (";", "true")),
             self.command().replace(f"MACPASTE_EVIDENCE_RUN_ID={self.run_id}", "MACPASTE_EVIDENCE_RUN_ID=other"),
+            self.command().replace(f"MACPASTE_EVIDENCE_RUN_ID={self.run_id}",
+                                   f"MACPASTE_EVIDENCE_RUN_ID={self.run_id} MACPASTE_EVIDENCE_RUN_ID=other"),
             self.command().replace("focused-suite.xcresult", "other.xcresult"),
         )
         for command in mutations:
@@ -149,6 +155,7 @@ class FocusedXCTestEvidenceTests(unittest.TestCase):
         source = (ROOT / "scripts/collect-focused-xctest-evidence.sh").read_text()
         for required in (
             "status --porcelain", "rev-parse HEAD", "-only-testing:",
+            "SELECTOR_COUNT", "validate-command",
             "MACPASTE_FULL_XCTEST_CANDIDATE_COMMIT", "MACPASTE_FULL_XCTEST_EVIDENCE_RUN_ID",
             "MACPASTE_FULL_XCTEST_COLLECTOR_START_SHA256", "MACPASTE_EVIDENCE_SOURCE_COMMIT",
             "focused-xctest-evidence.py", " produce ", " verify ",
