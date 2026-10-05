@@ -3,7 +3,10 @@
 
 import importlib.util
 import pathlib
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -74,6 +77,47 @@ class XccovLineTests(unittest.TestCase):
         coverage.verify_report_file_counts(
             {"executableLines": 3, "coveredLines": 2}, {2, 3}, {3}
         )
+
+    def test_absent_xccov_archive_requires_exact_no_lines_error(self):
+        source = "/checkout/MacPasteHistory/Models/Status.swift"
+        error = f'Error: Error Domain=XCCovErrorDomain Code=0 "Failed to find coverage lines for {source}"'
+        with mock.patch.object(coverage.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 1, b"", error.encode("utf-8")
+        )):
+            self.assertIsNone(coverage.xccov_archive_or_absent(pathlib.Path("/tmp/test.xcresult"), source))
+        with mock.patch.object(coverage.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 1, b"", b"unexpected failure"
+        )):
+            with self.assertRaises(coverage.EvidenceError):
+                coverage.xccov_archive_or_absent(pathlib.Path("/tmp/test.xcresult"), source)
+
+    def test_declaration_only_model_can_be_absent_but_method_cannot(self):
+        path = "MacPasteHistory/Models/Status.swift"
+        source = "import Foundation\n\nenum Status: String {\n    case ready\n}\n"
+        self.assertTrue(coverage.is_declaration_only_model(path, source))
+        self.assertFalse(coverage.is_declaration_only_model(path, source.replace(
+            "    case ready", "    case ready\n    func run() {}"
+        )))
+        self.assertFalse(coverage.is_declaration_only_model("MacPasteHistory/Services/Status.swift", source))
+
+    def test_missing_declaration_model_is_kept_with_zero_executable_lines(self):
+        path = "MacPasteHistory/Models/Status.swift"
+        report = {"targets": [{"files": []}]}
+        source = "import Foundation\nenum Status: String {\n    case ready\n}\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = pathlib.Path(temporary)
+            (directory / "archives").mkdir()
+            with mock.patch.object(coverage, "git", return_value=source), mock.patch.object(
+                coverage, "xccov_archive_or_absent", return_value=None
+            ):
+                row = coverage.make_file_row(
+                    path, {3}, report, pathlib.Path("/tmp/test.xcresult"), directory,
+                    write=False, candidate="a" * 40,
+                )
+            self.assertEqual(row["changedLines"], [3])
+            self.assertEqual(row["executableChangedLines"], [])
+            self.assertEqual(row["coveredExecutableChangedLines"], [])
+            self.assertIsNone(row["archive"])
 
 
 class FullXCTestBindingTests(unittest.TestCase):
