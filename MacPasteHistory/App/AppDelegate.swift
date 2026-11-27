@@ -47,6 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var mainWindowController: NSWindowController?
     private var settingsWindowController: NSWindowController?
+    private var historyViewModel: ClipboardHistoryViewModel?
+    private var contentActionViewModel: ContentActionPanelViewModel?
+    private var pinnedSlotsViewModel: PinnedSlotsViewModel?
+    private var settingsViewModel: SettingsViewModel?
+    private let pasteTarget = DynamicPasteTarget()
     private var clipboardHistoryRepository: ClipboardHistoryRepository?
     private var ftsIndexHealthService: FTSIndexHealthService?
     private var historyTagRepository: HistoryTagRepository?
@@ -159,19 +164,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func reusePinnedSlotFromGlobalShortcut(_ number: PinnedSlotNumber) {
         guard let repository = clipboardHistoryRepository,
               let writer = clipboardWriter,
-              let pinnedViewModel = makePinnedSlotsViewModel() else {
+              let pinnedViewModel = pinnedSlotsViewModel ?? makePinnedSlotsViewModel() else {
             logger.error("Cannot reuse Pinned Slot before local storage is initialized")
             return
         }
-        let viewModel = ClipboardHistoryViewModel(
+        let viewModel = historyViewModel ?? ClipboardHistoryViewModel(
             repository: repository,
             writer: writer,
+            tagRepository: historyTagRepository,
             imageStorageService: imageStorageService,
-            searchCoordinator: searchCoordinator
+            searchCoordinator: searchCoordinator,
+            smartCollectionRepository: smartCollectionRepository,
+            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(databaseURL: repository.databaseURL)
         )
         let coordinator = makePasteCoordinator(
             viewModel: viewModel,
-            targetApplication: currentPasteTargetApplication()
+            target: currentPasteTargetApplication().map(RunningApplicationPasteTarget.init(application:))
         )
         Task {
             do {
@@ -224,6 +232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             ).clearAllData()
+            PreviewImageCache.shared.removeAll()
+            historyViewModel?.loadHistory()
+            historyViewModel?.loadSmartCollections()
+            if let pinnedSlotsViewModel {
+                Task { await pinnedSlotsViewModel.load() }
+            }
             logger.info("All clipboard data cleared")
         } catch {
             logger.error("Failed to clear all data: \(error.localizedDescription)")
@@ -284,6 +298,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 thumbnailsDirectory: try applicationSupportService.thumbnailsURL,
                 maxImageSizeInBytesProvider: { UserDefaultsConfig().maxImageSizeInBytes }
             )
+            let cleanupService = DataCleanupService(
+                repository: repository,
+                imageStorageService: imageStorageService,
+                captureEventAggregationService: CaptureEventAggregationService(
+                    repository: repository,
+                    preferences: makeCaptureEventAggregationPreferences()
+                )
+            )
             clipboardHistoryRepository = repository
             historyTagRepository = HistoryTagRepository(database: database)
             smartCollectionRepository = SmartCollectionRepository(database: database)
@@ -306,7 +328,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 repository: repository,
                 imageStorageService: imageStorageService,
                 sourceApplicationProvider: sourceApplicationProvider,
-                restorationState: restorationState
+                restorationState: restorationState,
+                periodicCleanupHandler: {
+                    cleanupService.performStartupCleanup()
+                }
             )
             searchCoordinator = SearchCoordinator(
                 recallProvider: SearchCandidateProvider(
@@ -317,14 +342,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logger.info("Local storage initialized")
 
             // Perform data cleanup on startup (expired records, count limits, storage caps)
-            let cleanupService = DataCleanupService(
-                repository: repository,
-                imageStorageService: imageStorageService,
-                captureEventAggregationService: CaptureEventAggregationService(
-                    repository: repository,
-                    preferences: makeCaptureEventAggregationPreferences()
-                )
-            )
             cleanupService.performStartupCleanup()
             startStorageReconciliation()
         } catch {
@@ -369,46 +386,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logger.error("Cannot open history before local storage is initialized")
             return
         }
-        let pasteTargetApplication = currentPasteTargetApplication()
-        guard let pinnedViewModel = makePinnedSlotsViewModel() else {
+        if let existingController = mainWindowController,
+           let existingPanel = existingController.window as? HistoryPanelWindow,
+           existingPanel.isVisible,
+           existingPanel.attachedSheet != nil {
+            existingPanel.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        pasteTarget.application = currentPasteTargetApplication()
+        guard let pinnedViewModel = pinnedSlotsViewModel ?? makePinnedSlotsViewModel() else {
             logger.error("Cannot open history before Pinned Slots storage is initialized")
             return
         }
-        let viewModel = ClipboardHistoryViewModel(
+        pinnedSlotsViewModel = pinnedViewModel
+
+        let isReusingPanel = mainWindowController != nil
+        let viewModel = historyViewModel ?? ClipboardHistoryViewModel(
             repository: clipboardHistoryRepository,
             writer: clipboardWriter,
             tagRepository: historyTagRepository,
             imageStorageService: imageStorageService,
             searchCoordinator: searchCoordinator,
             smartCollectionRepository: smartCollectionRepository,
-            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(databaseURL: clipboardHistoryRepository.databaseURL)
+            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(
+                databaseURL: clipboardHistoryRepository.databaseURL
+            )
         )
+        historyViewModel = viewModel
+
+        let actionViewModel = contentActionViewModel ?? makeContentActionViewModel()
+        contentActionViewModel = actionViewModel
+
         let controller = mainWindowController ?? createHistoryPanelController(
             viewModel: viewModel,
+            actionViewModel: actionViewModel,
             pinnedViewModel: pinnedViewModel,
             pasteCoordinator: makePasteCoordinator(
                 viewModel: viewModel,
-                targetApplication: pasteTargetApplication
+                target: pasteTarget
             )
         )
-        if let hostingView = controller.window?.contentView as? NSHostingView<MainPanelView> {
-            hostingView.rootView = MainPanelView(
-                viewModel: viewModel,
-                accessibilityPermissionService: accessibilityPermissionService,
-                actionViewModel: makeContentActionViewModel(),
-                pinnedViewModel: pinnedViewModel,
-                pasteCoordinator: makePasteCoordinator(
-                    viewModel: viewModel,
-                    targetApplication: pasteTargetApplication
-                ),
-                historyRepository: clipboardHistoryRepository,
-                tagRepository: historyTagRepository,
-                dismissAction: { [weak window = controller.window] in
-                    window?.orderOut(nil)
-                }
-            )
-        }
         mainWindowController = controller
+        if isReusingPanel {
+            viewModel.loadSmartCollections()
+            Task { await pinnedViewModel.load() }
+        }
+        viewModel.setPanelVisible(true)
         showHistoryPanel(controller)
     }
 
@@ -494,13 +518,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        let viewModel = settingsViewModel ?? makeSettingsViewModel()
+        settingsViewModel = viewModel
         let controller = settingsWindowController ?? createWindowController(
             title: L10n.string("Settings"),
             rootView: SettingsView(
-                viewModel: makeSettingsViewModel(),
+                viewModel: viewModel,
                 updateService: makeUpdateService()
             ),
-            size: NSSize(width: 520, height: 420)
+            size: NSSize(width: 720, height: 560)
         )
         settingsWindowController = controller
         showWindow(controller)
@@ -530,23 +556,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func createHistoryPanelController(
         viewModel: ClipboardHistoryViewModel,
+        actionViewModel: ContentActionPanelViewModel,
         pinnedViewModel: PinnedSlotsViewModel,
         pasteCoordinator: PasteCoordinator
     ) -> NSWindowController {
         let panel = HistoryPanelWindow(
             contentRect: NSRect(origin: .zero, size: HistoryPanelWindow.defaultSize)
         )
+        panel.onDidOrderOut = { [weak viewModel] in
+            viewModel?.setPanelVisible(false)
+        }
         panel.contentView = NSHostingView(
             rootView: MainPanelView(
                 viewModel: viewModel,
                 accessibilityPermissionService: accessibilityPermissionService,
-                actionViewModel: makeContentActionViewModel(),
+                actionViewModel: actionViewModel,
                 pinnedViewModel: pinnedViewModel,
                 pasteCoordinator: pasteCoordinator,
                 historyRepository: clipboardHistoryRepository,
                 tagRepository: historyTagRepository,
                 dismissAction: { [weak panel] in
                     panel?.orderOut(nil)
+                },
+                openSettingsAction: { [weak self] in
+                    self?.openSettings()
                 }
             )
         )
@@ -555,7 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makePasteCoordinator(
         viewModel: ClipboardHistoryViewModel,
-        targetApplication: NSRunningApplication?
+        target: (any PasteTargetActivating)?
     ) -> PasteCoordinator {
         let usageRecorder: any PasteUsageRecording
         if let clipboardHistoryRepository, let pinnedSlotRepository {
@@ -571,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             readinessProvider: AutomaticPastePolicy(
                 accessibilityPermissionService: accessibilityPermissionService
             ),
-            target: targetApplication.map(RunningApplicationPasteTarget.init(application:)),
+            target: target,
             commandDispatcher: PasteCommandService(),
             usageRecorder: usageRecorder
         )

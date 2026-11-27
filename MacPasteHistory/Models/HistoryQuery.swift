@@ -84,7 +84,10 @@ struct HistorySourceOption: Equatable, Identifiable, Hashable, Sendable {
     }
 
     var title: String {
-        appName?.isEmpty == false ? appName! : L10n.string("Unknown Source")
+        if let appName, appName.isEmpty == false {
+            return appName
+        }
+        return L10n.string("Unknown Source")
     }
 
     var filter: HistoryQuery.SourceFilter {

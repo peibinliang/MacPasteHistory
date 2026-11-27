@@ -34,10 +34,14 @@ struct HistoryTimelineView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) { Circle().stroke(Color.secondary.opacity(0.55), lineWidth: 1.5).frame(width: 9, height: 9); Text(section.group.title).font(.callout.weight(.semibold)) }
                     .foregroundStyle(.secondary)
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
                         HistoryRowView(item: item, isSelected: selectedItemID == item.id, highlightedTerms: highlightedTerms, detailAction: { detailAction(item) }, favoriteAction: { favoriteAction(item) }, restoreAction: { restoreAction(item) }, pasteAction: { selectedItemID = item.id; pasteAction(item) }, deleteAction: { deleteAction(item) }, manageTagsAction: { manageTagsAction(item) }, recommendedActions: recommendedActions(item), contentAction: { contentAction(item, $0) }, allActionsAction: { allActionsAction(item) }, recommendedActionsAction: { recommendedActionsAction(item) }, pinAction: { pinAction(item, $0) })
-                            .onHover { if $0 { selectedItemID = item.id } }
+                            .onHover { hovering in
+                                if hovering, selectedItemID != item.id {
+                                    selectedItemID = item.id
+                                }
+                            }
                             .onAppear {
                                 if Self.shouldTriggerLoadMore(
                                     sectionIndex: sectionIndex,

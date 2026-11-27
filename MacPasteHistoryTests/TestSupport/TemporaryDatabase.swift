@@ -15,8 +15,13 @@ final class TemporaryDatabase {
 
     func remove() {
         try? connection.close()
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: URL(fileURLWithPath: url.path + "-shm"))
-        try? FileManager.default.removeItem(at: URL(fileURLWithPath: url.path + "-wal"))
+        let fileManager = FileManager.default
+        for candidate in [
+            url,
+            URL(fileURLWithPath: url.path + "-shm"),
+            URL(fileURLWithPath: url.path + "-wal")
+        ] where fileManager.fileExists(atPath: candidate.path) {
+            try? fileManager.removeItem(at: candidate)
+        }
     }
 }

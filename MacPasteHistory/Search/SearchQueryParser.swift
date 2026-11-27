@@ -30,7 +30,8 @@ struct SearchQueryParser: SearchQueryParsing, @unchecked Sendable {
                 if let prefixAndValue = knownPrefixAndValue(in: lexeme.value), prefixAndValue.prefix == "tag" {
                     tokens.append(SearchToken(
                         kind: .invalid(prefix: prefixAndValue.prefix, value: prefixAndValue.value),
-                        range: lexeme.range
+                        range: lexeme.range,
+                        rawText: String(input[lexeme.range])
                     ))
                 } else {
                     terms.append(lexeme.value)
@@ -51,7 +52,13 @@ struct SearchQueryParser: SearchQueryParsing, @unchecked Sendable {
                 if tokenKind.dimension != .tag {
                     tokens.removeAll { $0.kind.dimension == tokenKind.dimension }
                 }
-                tokens.append(SearchToken(kind: tokenKind, range: lexeme.range))
+                tokens.append(
+                    SearchToken(
+                        kind: tokenKind,
+                        range: lexeme.range,
+                        rawText: String(input[lexeme.range])
+                    )
+                )
                 switch tokenKind {
                 case let .app(value):
                     app = value
@@ -71,7 +78,8 @@ struct SearchQueryParser: SearchQueryParsing, @unchecked Sendable {
             } else {
                 let token = SearchToken(
                     kind: .invalid(prefix: prefixAndValue.prefix, value: prefixAndValue.value),
-                    range: lexeme.range
+                    range: lexeme.range,
+                    rawText: String(input[lexeme.range])
                 )
                 tokens.append(token)
                 issues.append(SearchParseIssue(kind: .invalidValue, range: lexeme.range))

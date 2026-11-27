@@ -120,6 +120,69 @@ final class V11CrossChangeIntegrationTests: XCTestCase {
         XCTAssertEqual(try pinnedRepository.fetchSlots().count, 9)
     }
 
+    @MainActor
+    func testHiddenPanelLifecycle_whenActiveSmartCollectionReceivesTaggedCapture_shouldRefreshCollectionOnReopen() async throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        _ = try MigrationManager(database: temporary.connection).migrate()
+
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        let collectionRepository = SmartCollectionRepository(database: temporary.connection)
+        let workTag = try tagRepository.createOrReuseTag(named: "Work")
+
+        let initial = try historyRepository.saveText(
+            "initial tagged item",
+            sourceApp: "Editor",
+            sourceBundleID: "com.example.editor"
+        )
+        try tagRepository.attachTag(id: workTag.id, toHistoryID: initial.id)
+        let collection = try collectionRepository.create(name: "Work Items", query: "tag:Work")
+
+        let coordinator = SearchCoordinator(
+            recallProvider: SearchCandidateProvider(
+                databaseURL: temporary.url,
+                searchV2Capability: .available
+            ),
+            sleeper: V11CrossChangeImmediateSleeper()
+        )
+        let viewModel = ClipboardHistoryViewModel(
+            repository: historyRepository,
+            writer: ClipboardWriter(restorationState: ClipboardRestorationState()),
+            tagRepository: tagRepository,
+            searchCoordinator: coordinator,
+            smartCollectionRepository: collectionRepository,
+            historySnapshotLoader: DatabaseHistoryListSnapshotLoader(databaseURL: temporary.url)
+        )
+
+        viewModel.openSmartCollection(id: collection.id)
+        for _ in 0..<400 where viewModel.items.map(\.id) != [initial.id] {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(viewModel.items.map(\.id), [initial.id])
+        XCTAssertEqual(viewModel.activeSmartCollection?.id, collection.id)
+
+        viewModel.setPanelVisible(false)
+        let second = try historyRepository.saveText(
+            "second tagged item while hidden",
+            sourceApp: "Editor",
+            sourceBundleID: "com.example.editor"
+        )
+        try tagRepository.attachTag(id: workTag.id, toHistoryID: second.id)
+        NotificationCenter.default.post(name: .clipboardHistoryDidChange, object: nil)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(viewModel.items.map(\.id), [initial.id])
+
+        viewModel.setPanelVisible(true)
+        for _ in 0..<400 where viewModel.items.count != 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(viewModel.activeSmartCollection?.id, collection.id)
+        XCTAssertEqual(Set(viewModel.items.map(\.id)), Set([initial.id, second.id]))
+        XCTAssertEqual(viewModel.timelineSections.flatMap(\.items).count, 2)
+        viewModel.setPanelVisible(false)
+    }
+
     private func persistAllowedCapture(
         decision: CapturePolicyDecision,
         text: String,

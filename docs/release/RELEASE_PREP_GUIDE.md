@@ -1,6 +1,6 @@
 # 粘易发布准备操作指引
 
-> **版本**: v1.1.0 | **目标**: Apple Silicon / Intel macOS 14.0+ | **最后更新**: 2026-08-13
+> **版本**: v1.1.0 | **目标**: Apple Silicon / Intel macOS 14.0+ | **最后更新**: 2026-11-27
 
 本手册覆盖从代码冻结到 App Store 提交之前的全部发布准备步骤，按阶段顺序执行。每个阶段末尾有验收检查清单（✅ 全部打勾才能进入下一阶段）。
 
@@ -24,7 +24,7 @@
 
 ## V1.1 当前交接边界
 
-已可在本地自动复核的内容包括版本 `1.1.0 (8)`、V1.1 功能自动化矩阵、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) 是升级基线，历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
+已可在本地自动复核的内容包括版本 `1.1.0 (8)`、V1.1 功能自动化矩阵、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) / V1.0.6 (8) 历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
 
 以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、官方 `generate_appcast` 产生的真实 EdDSA 更新产物、本地 HTTPS V1.0.5 → V1.1.0 演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免，绝不继承到 V1.1。
 

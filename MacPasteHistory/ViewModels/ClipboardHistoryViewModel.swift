@@ -4,6 +4,8 @@ import Combine
 @MainActor
 final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting {
     @Published private(set) var items: [ClipboardHistoryItem] = []
+    @Published private(set) var timelineSections: [HistoryTimelineSection] = []
+    @Published private(set) var recentSources: [HistoryRecentSource] = []
     @Published var searchText = ""
     @Published private(set) var parsedSearchQuery = SearchQueryParser().parse("")
     @Published private(set) var searchTokens: [SearchToken] = []
@@ -32,10 +34,13 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     private let searchLifecycle: any SearchTaskLifecycleManaging
     private let selectionState: any HistorySelectionManaging
     private let historySnapshotLoader: (any HistoryListSnapshotLoading)?
+    private let timelineOrganizer = HistoryTimelineOrganizer()
     private var historyDidChangeCancellable: AnyCancellable?
     private var historyLoadTask: Task<Void, Never>?
     private var historyLoadGeneration = 0
     private var currentTagRevision: UInt64 = 0
+    private var isPanelVisible = true
+    private var hasPendingHistoryRefresh = false
     @Published private(set) var activeSmartCollection: SmartCollection?
 
     init(
@@ -65,12 +70,42 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         historyDidChangeCancellable = NotificationCenter.default.publisher(for: .clipboardHistoryDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.loadHistoryAsync()
+                self?.handleClipboardHistoryDidChange()
             }
     }
 
     deinit {
         historyLoadTask?.cancel()
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        if visible {
+            let wasHidden = isPanelVisible == false
+            isPanelVisible = true
+            if hasPendingHistoryRefresh || items.isEmpty {
+                hasPendingHistoryRefresh = false
+                if activeSmartCollection != nil {
+                    refreshActiveSmartCollection()
+                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    loadHistoryAsync()
+                } else {
+                    refreshSearch()
+                }
+            } else if wasHidden {
+                timelineSections = timelineOrganizer.sections(for: items)
+            }
+        } else {
+            isPanelVisible = false
+            historyLoadTask?.cancel()
+            historyLoadTask = nil
+            searchLifecycle.invalidate()
+            isSearchLoading = false
+            if items.count > pageSize {
+                let retained = Array(items.prefix(pageSize))
+                listCoordinator.trimToFirstPage(retainedCount: retained.count, hasMore: true)
+                updateDisplayedItems(retained)
+            }
+        }
     }
 
     func loadHistory() {
@@ -79,7 +114,8 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         historyLoadGeneration += 1
         applyHistoryLoadingState()
         do {
-            applyHistorySnapshot(try listCoordinator.load(query: currentQuery(offset: 0)))
+            let snapshot = try listCoordinator.load(query: currentQuery(offset: 0))
+            applyHistorySnapshot(snapshot, adoptInCoordinator: false)
         } catch {
             errorMessage = L10n.string("Failed to load clipboard history.")
         }
@@ -100,7 +136,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
                 let snapshot = try await historySnapshotLoader.load(query: query)
                 guard Task.isCancelled == false else { return }
                 guard let self, self.historyLoadGeneration == generation else { return }
-                self.applyHistorySnapshot(snapshot)
+                self.applyHistorySnapshot(snapshot, adoptInCoordinator: true)
             } catch is CancellationError {
                 return
             } catch {
@@ -115,12 +151,29 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         activeSmartCollection = nil
         smartCollectionErrorMessage = nil
         isSearchLoading = false
+        hasPendingHistoryRefresh = false
     }
 
-    private func applyHistorySnapshot(_ snapshot: HistoryListSnapshot) {
-        listCoordinator.adoptLoadedSnapshot(itemCount: snapshot.items.count)
-        items = snapshot.items
+    private func handleClipboardHistoryDidChange() {
+        guard isPanelVisible else {
+            hasPendingHistoryRefresh = true
+            return
+        }
+        if activeSmartCollection != nil {
+            refreshActiveSmartCollection()
+        } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            loadHistoryAsync()
+        } else {
+            refreshSearch()
+        }
+    }
+
+    private func applyHistorySnapshot(_ snapshot: HistoryListSnapshot, adoptInCoordinator: Bool) {
+        if adoptInCoordinator {
+            listCoordinator.adoptLoadedSnapshot(itemCount: snapshot.items.count)
+        }
         currentTagRevision = snapshot.items.first?.tagRevision ?? repository.currentTagRevision
+        updateDisplayedItems(snapshot.items)
         sourceOptions = snapshot.sourceOptions
         if let selectedSourceOption, sourceOptions.contains(selectedSourceOption) == false {
             self.selectedSourceOption = nil
@@ -241,7 +294,6 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         guard activeSmartCollection != nil else { return }
         loadHistory()
     }
-
     func search() {
         updateSearchText(searchText)
     }
@@ -305,7 +357,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         let affectedByID = Dictionary(uniqueKeysWithValues: affectedHistoryItems.map { item in
             (item.id, item.withTagSnapshot(tags: item.tags, revision: revision))
         })
-        items = items.map { affectedByID[$0.id] ?? $0 }
+        updateDisplayedItems(items.map { affectedByID[$0.id] ?? $0 })
 
         if activeSmartCollection != nil {
             refreshActiveSmartCollection()
@@ -335,7 +387,18 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
 
     func removeSearchToken(_ token: SearchToken) {
         var updatedText = searchText
-        updatedText.removeSubrange(token.range)
+        if updatedText == parsedSearchQuery.rawInput,
+           token.range.lowerBound >= updatedText.startIndex,
+           token.range.upperBound <= updatedText.endIndex,
+           token.range.lowerBound.samePosition(in: updatedText.unicodeScalars) != nil,
+           token.range.upperBound.samePosition(in: updatedText.unicodeScalars) != nil {
+            updatedText.removeSubrange(token.range)
+        } else {
+            let reparsed = SearchQueryParser().parse(updatedText)
+            if let matchedToken = reparsed.tokens.first(where: { $0.kind == token.kind }) {
+                updatedText.removeSubrange(matchedToken.range)
+            }
+        }
         updatedText = updatedText
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
@@ -360,7 +423,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
                 currentItemID: currentItem?.id,
                 displayedLastItemID: items.last?.id
             ) {
-                items = visibleItems
+                updateDisplayedItems(visibleItems)
             }
             return
         }
@@ -380,7 +443,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             let loadedItems = try listCoordinator.loadMore(
                 query: currentQuery(offset: listCoordinator.currentOffset)
             )
-            items.append(contentsOf: loadedItems)
+            updateDisplayedItems(items + loadedItems)
             errorMessage = nil
         } catch {
             errorMessage = L10n.string("Failed to load more clipboard history.")
@@ -627,7 +690,13 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
     }
 
     private func showRankedResults(_ results: [ClipboardHistoryItem]) {
-        items = listCoordinator.showRankedResults(results)
+        updateDisplayedItems(listCoordinator.showRankedResults(results))
+    }
+
+    private func updateDisplayedItems(_ newItems: [ClipboardHistoryItem]) {
+        items = newItems
+        timelineSections = timelineOrganizer.sections(for: newItems)
+        recentSources = timelineOrganizer.recentSources(from: newItems, limit: 6)
     }
 
     private func executeSmartCollection(_ collection: SmartCollection) {
@@ -716,7 +785,7 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             activeSmartCollection = nil
         }
         isSearchLoading = false
-        items = []
+        updateDisplayedItems([])
         smartCollectionErrorMessage = message
         errorMessage = message
     }

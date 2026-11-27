@@ -202,6 +202,54 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertTrue(wasCancelled)
     }
 
+    func testSearchTokenDisplayTitle_whenInputShrinksBelowTokenRange_shouldReturnStoredRawTextWithoutTrapping() throws {
+        let parsed = SearchQueryParser().parse("keyword type:json")
+        let token = try XCTUnwrap(parsed.tokens.first)
+
+        XCTAssertEqual(token.displayTitle(in: ""), "type:json")
+        XCTAssertEqual(token.displayTitle(in: "short"), "type:json")
+    }
+
+    func testRemoveSearchToken_whenSearchTextDivergesFromParsedQuery_shouldSafelyRemoveMatchingTokenWithoutTrapping() throws {
+        let viewModel = ClipboardHistoryViewModel(
+            repository: try testRepository(),
+            writer: ClipboardWriter(restorationState: ClipboardRestorationState())
+        )
+        viewModel.updateSearchText("long prefix query type:json")
+        let staleToken = try XCTUnwrap(viewModel.searchTokens.first)
+
+        // Simulate SwiftUI TextField binding shrinking searchText before removeSearchToken runs.
+        viewModel.searchText = "type:json tail"
+        viewModel.removeSearchToken(staleToken)
+
+        XCTAssertEqual(viewModel.searchText, "tail")
+
+        viewModel.updateSearchText("long prefix query type:url")
+        let clearedToken = try XCTUnwrap(viewModel.searchTokens.first)
+        viewModel.searchText = ""
+        viewModel.removeSearchToken(clearedToken)
+
+        XCTAssertEqual(viewModel.searchText, "")
+    }
+
+    func testRemoveSearchToken_whenQuotedTagTokenDivergesFromShrunkInput_shouldRemoveSafelyWithoutTrapping() throws {
+        let viewModel = ClipboardHistoryViewModel(
+            repository: try testRepository(),
+            writer: ClipboardWriter(restorationState: ClipboardRestorationState())
+        )
+        viewModel.updateSearchText("long prefix query tag:\"Release Ready\" tag:Work")
+        let staleTagToken = try XCTUnwrap(viewModel.searchTokens.first)
+        XCTAssertEqual(staleTagToken.displayTitle(in: ""), "tag:\"Release Ready\"")
+
+        viewModel.searchText = "tag:\"Release Ready\" tail"
+        viewModel.removeSearchToken(staleTagToken)
+        XCTAssertEqual(viewModel.searchText, "tail")
+
+        let unterminatedParsed = SearchQueryParser().parse("prefix tag:\"unclosed")
+        let invalidTagToken = try XCTUnwrap(unterminatedParsed.tokens.first)
+        XCTAssertEqual(invalidTagToken.displayTitle(in: ""), "tag:\"unclosed")
+    }
+
     private func waitUntil(
         attempts: Int = 1_000,
         _ condition: @escaping @MainActor () -> Bool

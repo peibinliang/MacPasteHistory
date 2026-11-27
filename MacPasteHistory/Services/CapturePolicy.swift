@@ -13,7 +13,7 @@ enum CapturePolicyRejectionReason: Equatable, Sendable {
 }
 
 /// Produces payload-free capture decisions in the privacy precedence order.
-struct CapturePolicy {
+struct CapturePolicy: Sendable {
     func decide(
         isRecordingPaused: Bool,
         applicationAction: ApplicationRuleAction,

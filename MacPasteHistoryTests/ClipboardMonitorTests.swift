@@ -368,6 +368,118 @@ final class ClipboardMonitorTests: XCTestCase {
         )
     }
 
+    func testPerformTimerPoll_whenPasteboardChanges_shouldSaveTextAsynchronouslyOffMainPath() throws {
+        let monitor = makeMonitor()
+        _ = pasteboard.setString("async timer text", forType: .string)
+
+        monitor.performTimerPollForTesting()
+        monitor.flushPendingCapturesForTesting()
+
+        let items = try repository.fetchTextHistory(matching: nil)
+        XCTAssertEqual(items.map(\.textContent), ["async timer text"])
+    }
+
+    func testPollOnce_whenCaptureThresholdIsReached_shouldInvokePeriodicCleanupHandler() {
+        final class CleanupCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private(set) var count = 0
+
+            func increment() {
+                lock.lock()
+                defer { lock.unlock() }
+                count += 1
+            }
+        }
+
+        let counter = CleanupCounter()
+        let monitor = ClipboardMonitor(
+            pasteboard: pasteboard,
+            repository: repository,
+            imageStorageService: imageStorageService,
+            sourceApplicationProvider: StubSourceApplicationProvider(),
+            restorationState: restorationState,
+            recordingSettings: StubRecordingSettings(shouldRecordText: true, shouldRecordImage: true),
+            privacyService: PrivacyService(),
+            logger: Logger(category: "ClipboardMonitorTests"),
+            periodicCleanupHandler: { counter.increment() },
+            periodicCleanupCaptureThreshold: 2,
+            periodicCleanupInterval: 3_600
+        )
+
+        _ = pasteboard.setString("first synthetic capture", forType: .string)
+        monitor.pollOnce()
+        XCTAssertEqual(counter.count, 0)
+
+        _ = pasteboard.setString("second synthetic capture", forType: .string)
+        monitor.pollOnce()
+        XCTAssertEqual(counter.count, 1)
+    }
+
+    func testPerformTimerPoll_whenApplicationRulesAndPeriodicCleanupAreActive_shouldEnforcePolicyAndPreservePinnedSlots() throws {
+        let (denyConfig, denyCleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "COM.PEIBIN.TESTS",
+                displayName: "Unit Test Host",
+                action: .dontRecord
+            )
+        ])
+        defer { denyCleanup() }
+
+        let denyMonitor = makeMonitor(privacyService: PrivacyService(config: denyConfig))
+        _ = pasteboard.setString("blocked timer payload", forType: .string)
+        denyMonitor.performTimerPollForTesting()
+        denyMonitor.flushPendingCapturesForTesting()
+
+        XCTAssertEqual(pasteboard.stringReadCount, 0)
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+
+        let pinnedRepository = PinnedSlotRepository(database: database)
+        let slotNumber = try PinnedSlotNumber(validating: 1)
+        let assignedSlot = try pinnedRepository.assign(
+            .customText("durable slot snapshot"),
+            to: slotNumber,
+            expecting: .empty
+        )
+
+        let (allowConfig, allowCleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "com.peibin.tests",
+                displayName: "Unit Test Host",
+                action: .record
+            )
+        ])
+        defer { allowCleanup() }
+
+        let repository = try XCTUnwrap(self.repository)
+        let imageStorageService = try XCTUnwrap(self.imageStorageService)
+        let cleanupService = DataCleanupService(
+            repository: repository,
+            imageStorageService: imageStorageService
+        )
+        let allowMonitor = ClipboardMonitor(
+            pasteboard: pasteboard,
+            repository: repository,
+            imageStorageService: imageStorageService,
+            sourceApplicationProvider: StubSourceApplicationProvider(),
+            restorationState: restorationState,
+            recordingSettings: StubRecordingSettings(shouldRecordText: true, shouldRecordImage: true),
+            privacyService: PrivacyService(config: allowConfig),
+            logger: Logger(category: "ClipboardMonitorTests"),
+            periodicCleanupHandler: {
+                cleanupService.performStartupCleanup()
+            },
+            periodicCleanupCaptureThreshold: 1,
+            periodicCleanupInterval: 3_600
+        )
+
+        _ = pasteboard.setString("allowed timer payload", forType: .string)
+        allowMonitor.performTimerPollForTesting()
+        allowMonitor.flushPendingCapturesForTesting()
+
+        XCTAssertEqual(try repository.fetchTextHistory(matching: nil).map(\.textContent), ["allowed timer payload"])
+        XCTAssertEqual(try pinnedRepository.fetchSlot(slotNumber), assignedSlot)
+    }
+
     private func makeMonitor() -> ClipboardMonitor {
         makeMonitor(recordingSettings: StubRecordingSettings(shouldRecordText: true, shouldRecordImage: true))
     }
