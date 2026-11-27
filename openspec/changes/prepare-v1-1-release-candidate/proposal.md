@@ -7,13 +7,13 @@ evidence, and release gates before any separately authorized publication action.
 
 ## What Changes
 
-- Establish `1.1.0 (8)` as the final-compatible V1.1 candidate bundle version;
+- Establish `1.1.0 (9)` as the final-compatible V1.1 candidate bundle version;
   record candidate identity in commit-scoped artifact names, manifests, and QA
   evidence rather than bundle-version fields.
 - Define immutable internal RC ZIP and DMG artifacts, checksums, release notes,
   manifest requirements, and isolated QA sessions from one verified Universal
   Release application and clean source commit.
-- Require isolated `1.0.5 (7)` to `1.1.0 (8)` update evidence that protects
+- Require isolated `1.0.5 (7)` to `1.1.0 (9)` update evidence that protects
   existing data and verifies V5, V6, and V7 convergence and recovery behavior.
 - Aggregate automated, manual, product-decision, signing, notarization, QA,
   review, and readiness gates without allowing the readiness report to weaken

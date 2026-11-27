@@ -72,8 +72,8 @@ blocker, not an implicit skip:
 ```bash
 scripts/release-readiness-report.sh \
   --candidate-manifest /absolute/path/to/release-candidate-manifest.md \
-  --candidate-dmg /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.dmg \
-  --candidate-zip /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.zip \
+  --candidate-dmg /absolute/path/to/MacPasteHistory-1.1.0-9-rc.<sha>.dmg \
+  --candidate-zip /absolute/path/to/MacPasteHistory-1.1.0-9-rc.<sha>.zip \
   --candidate-appcast /absolute/path/to/isolated-local-appcast.xml \
   --upgrade-evidence /absolute/path/to/v1.1-upgrade-evidence \
   --supported-macos-evidence /absolute/path/to/supported-macos-evidence.json \
@@ -124,7 +124,7 @@ scripts/verify-release-qa-package.sh /path/to/MacPasteHistory-*.zip
 ```
 
 The formal Sparkle update is a separate artifact. It must be named
-`MacPasteHistory-1.1.0-8.zip`, have an adjacent `.sha256`, and pass the strict
+`MacPasteHistory-1.1.0-9.zip`, have an adjacent `.sha256`, and pass the strict
 verifier. Internal RC artifacts append `-rc.<short-sha>`; final artifacts are
 rebuilt from the approved clean `main` commit and do not carry that suffix.
 
@@ -137,7 +137,7 @@ Current V1.1 formal-artifact verification:
 ```bash
 scripts/verify-release-qa-package.sh \
   --formal-update \
-  /path/to/MacPasteHistory-1.1.0-8.zip
+  /path/to/MacPasteHistory-1.1.0-9.zip
 ```
 
 The appcast command below is a final-publication verification example. It does
@@ -147,11 +147,11 @@ artifact:
 ```bash
 scripts/verify-sparkle-appcast.sh \
   --appcast /path/to/appcast.xml \
-  --archive /path/to/MacPasteHistory-1.1.0-8.zip \
+  --archive /path/to/MacPasteHistory-1.1.0-9.zip \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
   --expected-version 1.1.0 \
-  --expected-build 8 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-8.zip
+  --expected-build 9 \
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-9.zip
 ```
 
 The verifiers reject unsafe archive paths, a top-level app symlink, and bundle
@@ -225,7 +225,7 @@ scripts/verify-release-screenshot-assets.sh
 | Tester | TBD |
 | Git commit | TBD |
 | App path | TBD |
-| Version / build | `1.1.0 (8)` |
+| Version / build | `1.1.0 (9)` |
 | Signing identity | TBD |
 | Package SHA-256 | TBD |
 | Package manifest | TBD |
@@ -260,7 +260,7 @@ scripts/verify-release-screenshot-assets.sh
 ## Scoped V1.1 GUI QA Harness Session (Not Formal Release Evidence)
 
 This session preserves useful partial observations without changing the current
-formal Build Under Test above, which is assigned `1.1.0 (8)`. The temporary bundle
+formal Build Under Test above, which is assigned `1.1.0 (9)`. The temporary bundle
 changed identity and Dock metadata and was re-signed ad hoc so Computer Use could
 address its window. It therefore cannot prove package identity, signing,
 menu-bar-only lifecycle, update, upgrade, or distribution behavior of the exact
@@ -275,7 +275,7 @@ repeated against the actual release candidate.
 | Original built app | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
 | Addressable QA Harness | `/private/tmp/粘易-V1.1-Codex-QA.app` |
 | Harness changes | Bundle ID `com.peibin.MacPasteHistory.qa.codexv11`; `LSUIElement=false`; QA-only display name; ad-hoc re-sign; isolated UserDefaults and App Support |
-| Version / build | Historical embedded `1.0.5 (7)`; it predates the current formal `1.1.0 (8)` target and is not exact versioned RC/final evidence |
+| Version / build | Historical embedded `1.0.5 (7)`; it predates the current formal `1.1.0 (9)` target and is not exact versioned RC/final evidence |
 | macOS | `26.5.2 (25F84)`, Apple Silicon |
 | Locale | Simplified Chinese (`zh-Hans`) |
 | Signing / package status | QA Harness ad hoc, no Team ID; no package SHA, appcast, notarization, update ZIP, or distribution approval |
@@ -288,7 +288,7 @@ Computer Use later addressed the original built app by its canonical full path,
 without changing its Bundle ID, `LSUIElement`, resources, or ad-hoc signature. This
 removes the QA Harness identity caveat for the observations below, but the embedded
 version remains the historical `1.0.5 (7)` rather than the current formal
-`1.1.0 (8)` target. The source commit and built artifact are not the exact versioned
+`1.1.0 (9)` target. The source commit and built artifact are not the exact versioned
 RC or final artifact, so these observations remain scoped development-candidate
 evidence and do not populate the current formal Build Under Test or close a V1.1
 final release gate.
@@ -300,7 +300,7 @@ final release gate.
 | Production source commit | `0d227bbefea1f789e5671440a1ae4946f9def200` |
 | App path | `/private/tmp/MacPasteHistory-GUI-QA-DD/Build/Products/Release/粘易.app` |
 | Package identity | Original `com.peibin.MacPasteHistory`, `LSUIElement=true`, universal `x86_64 arm64` |
-| Embedded version / build | Historical `1.0.5 (7)`; predates the current formal `1.1.0 (8)` target and is not exact versioned RC/final evidence |
+| Embedded version / build | Historical `1.0.5 (7)`; predates the current formal `1.1.0 (9)` target and is not exact versioned RC/final evidence |
 | Signing | Original ad-hoc signature, no Team ID; no re-signing for this session |
 | macOS / locale | `26.5.2 (25F84)`, Apple Silicon, Simplified Chinese (`zh-Hans`) |
 | Isolated App Support | `/Users/peibin/Library/Containers/com.peibin.MacPasteHistory/Data/v11-formal-gui.CWYPkl` |
@@ -314,7 +314,7 @@ final release gate.
 |---|---|---|---|---|
 | First launch | Open Release app from Finder or `scripts/preview-release-app.sh` | Menu bar icon appears and app stays running. | ⬜ Not run | TBD |
 | Open history | Click menu bar icon, choose Open History if needed | History window opens and is usable. | ⬜ Not run | TBD |
-| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | The unmodified development build later completed application-menu Quit, confirmed process exit, and reopened the same isolated profile. It is retained only as scoped reference: the current formal target is `1.1.0 (8)`, but this earlier embedded `1.0.5 (7)` pre-RC source build is not exact `1.1.0 (8)` RC/final evidence. |
+| Quit and relaunch | Quit from menu, reopen Release app | App exits cleanly and relaunches. | ⬜ Not run | The unmodified development build later completed application-menu Quit, confirmed process exit, and reopened the same isolated profile. It is retained only as scoped reference: the current formal target is `1.1.0 (9)`, but this earlier embedded `1.0.5 (7)` pre-RC source build is not exact `1.1.0 (9)` RC/final evidence. |
 | Restart persistence | Copy sample text/image, quit, relaunch | Existing history remains visible. | ⬜ Not run | Scoped QA Harness observation only: six pre-seeded synthetic rows remained visible, but the required text/image copy-after-launch sequence was not exercised. |
 | Restore text | Click restore on a text item, paste into TextEdit | Pasted text matches source. | ⬜ Not run | TBD |
 | Double-click paste | Open history from a text-field app, double-click a text history item | History window closes, focus returns to the original app, and matching text is pasted; grant Accessibility permission first if prompted. | ⬜ Not run | TBD |
@@ -505,9 +505,9 @@ evidence from the exact release candidate exists.
 | Scenario | Expected Result | Result | Evidence / Notes |
 |---|---|---|---|
 | V1.0.5 baseline captured | Installed app reports V1.0.5 (7) and pre-upgrade history, favorites, settings, and shortcut values are recorded. | ⬜ Not run | TBD |
-| Manual update check | Check for Updates reaches the fixed HTTPS appcast and offers V1.1.0 (8). | ⬜ Not run | TBD |
+| Manual update check | Check for Updates reaches the fixed HTTPS appcast and offers V1.1.0 (9). | ⬜ Not run | TBD |
 | Automatic update prompt | Sparkle's scheduled check offers the same signed V1.1.0 update without a second updater instance. | ⬜ Not run | TBD |
-| Download, install, and restart | Sparkle downloads, verifies, replaces, and restarts the app as V1.1.0 (8). | ⬜ Not run | TBD |
+| Download, install, and restart | Sparkle downloads, verifies, replaces, and restarts the app as V1.1.0 (9). | ⬜ Not run | TBD |
 | History and favorites preserved | Post-upgrade history count and favorite state match the recorded V1.0.5 baseline. | ⬜ Not run | TBD |
 | Settings and shortcut preserved | Sensitive-filter preference, other settings, and configured shortcut match the recorded V1.0.5 baseline. | ⬜ Not run | TBD |
 

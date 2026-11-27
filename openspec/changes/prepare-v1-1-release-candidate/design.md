@@ -3,7 +3,7 @@
 See `proposal.md` for motivation and `specs/v1-1-release-candidate/spec.md`
 for the behavioral contract. V1.1 integrates Pinned Slots (V5), Tags and Smart
 Collections (V6), Application Rules, and FTS5 Search V2 (V7) on
-`release/v1.1`. The approved V1.1 bundle version is `1.1.0 (8)`. The existing
+`release/v1.1`. The approved V1.1 bundle version is `1.1.0 (9)`. The existing
 V1.0.5 ad-hoc waiver is version-specific and cannot authorize V1.1
 distribution.
 
@@ -31,7 +31,7 @@ distribution.
 
 ### 1. Final-compatible metadata, commit-scoped identity
 
-Set the candidate bundle metadata to `1.1.0 (8)`. Place candidate identity in
+Set the candidate bundle metadata to `1.1.0 (9)`. Place candidate identity in
 the source commit, artifact names, manifests, and QA-session directory rather
 than `CFBundleShortVersionString` or `CFBundleVersion`. This preserves the
 final-version upgrade contract while avoiding a prerelease bundle identity that
@@ -93,7 +93,7 @@ execution time.
 
 ## Migration Plan
 
-1. Align application and verifier metadata to `1.1.0 (8)` while retaining
+1. Align application and verifier metadata to `1.1.0 (9)` while retaining
    historical V1.0.x references only in historical locations.
 2. Build and verify immutable ZIP/manifest and DMG candidate tooling from one
    explicit app and clean release commit.

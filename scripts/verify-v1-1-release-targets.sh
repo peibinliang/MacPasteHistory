@@ -10,7 +10,7 @@ VERSION_VERIFIER="$REPO_ROOT/scripts/verify-release-version-build.sh"
 SPARKLE_VERIFIER="$REPO_ROOT/scripts/verify-sparkle-configuration.sh"
 
 EXPECTED_VERSION="1.1.0"
-EXPECTED_BUILD="8"
+EXPECTED_BUILD="9"
 EXPECTED_VERSION_BUILD="$EXPECTED_VERSION ($EXPECTED_BUILD)"
 EXPECTED_ARCHIVE="MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD.zip"
 EXPECTED_UPGRADE_HEADING="## V1.0.5 → V1.1.0 Upgrade Evidence"
@@ -102,10 +102,14 @@ forbid_literal "$VERSION_VERIFIER" 'EXPECTED_VERSION="1.0.5"' \
     "Version verifier retains a stale V1.0.5 version constant."
 forbid_literal "$VERSION_VERIFIER" 'EXPECTED_BUILD="7"' \
     "Version verifier retains a stale V1.0.5 build constant."
+forbid_literal "$VERSION_VERIFIER" 'EXPECTED_BUILD="8"' \
+    "Version verifier retains a stale build 8 constant."
 forbid_literal "$SPARKLE_VERIFIER" 'EXPECTED_VERSION="1.0.5"' \
     "Sparkle verifier retains a stale V1.0.5 version constant."
 forbid_literal "$SPARKLE_VERIFIER" 'EXPECTED_BUILD="7"' \
     "Sparkle verifier retains a stale V1.0.5 build constant."
+forbid_literal "$SPARKLE_VERIFIER" 'EXPECTED_BUILD="8"' \
+    "Sparkle verifier retains a stale build 8 constant."
 forbid_literal "$SPARKLE_VERIFIER" "V1.0.5 version and build" \
     "Sparkle verifier retains a stale current-target output label."
 
@@ -135,6 +139,9 @@ require_literal "$MANUAL_QA_RECORD" "$EXPECTED_UPGRADE_HEADING" \
 forbid_literal_in_section "$MANUAL_QA_RECORD" "## Build Under Test" "## Environment Coverage" \
     "1.0.5 (7)" \
     "Manual QA Build Under Test retains a stale V1.0.5 target."
+forbid_literal_in_section "$MANUAL_QA_RECORD" "## Build Under Test" "## Environment Coverage" \
+    "1.1.0 (8)" \
+    "Manual QA Build Under Test retains a stale 1.1.0 (8) target."
 forbid_regex_in_section "$MANUAL_QA_RECORD" "## Release App Workflow" "## " \
     'no[[:space:]]+v1[.]1[[:space:]]+(release[[:space:]]+)?version[[:space:]]*/[[:space:]]*build([[:space:]]+has([[:space:]]+been)?)?[[:space:]]+assigned' \
     "Manual QA workflow retains stale unassigned-V1.1 wording."

@@ -6,11 +6,11 @@ the gates that keep an internal candidate distinct from a published release.
 ## ADDED Requirements
 
 ### Requirement: Candidate metadata is final-version compatible
-The system SHALL identify every V1.1 candidate as bundle version `1.1.0 (8)` and SHALL bind candidate identity to its source commit outside bundle version fields.
+The system SHALL identify every V1.1 candidate as bundle version `1.1.0 (9)` and SHALL bind candidate identity to its source commit outside bundle version fields.
 
 #### Scenario: Candidate artifacts are generated
 - **WHEN** a clean `release/v1.1` application is packaged as an internal release candidate
-- **THEN** every artifact and manifest SHALL identify the same commit and `1.1.0 (8)` application
+- **THEN** every artifact and manifest SHALL identify the same commit and `1.1.0 (9)` application
 - **AND** the public appcast SHALL remain unchanged
 
 #### Scenario: Source changes after packaging
@@ -22,18 +22,18 @@ The system SHALL produce commit-scoped DMG and ZIP artifacts, adjacent checksums
 
 #### Scenario: Candidate package is assembled
 - **WHEN** a clean source commit and one explicit verified application are selected for candidate packaging
-- **THEN** the DMG and ZIP SHALL have names containing `MacPasteHistory-1.1.0-8-rc.<short-sha>` and SHALL identify the same application checksum, bundle identity, version/build, and source commit
+- **THEN** the DMG and ZIP SHALL have names containing `MacPasteHistory-1.1.0-9-rc.<short-sha>` and SHALL identify the same application checksum, bundle identity, version/build, and source commit
 
 #### Scenario: Candidate package is unsafe or ambiguous
 - **WHEN** an artifact output already exists, application identity mismatches, application discovery is ambiguous, a symlink or unexpected payload is present, or an artifact checksum drifts
 - **THEN** candidate packaging or verification SHALL fail without overwriting an existing candidate or selecting it for publication
 
 ### Requirement: Candidate update verification is isolated and preserves data
-The system SHALL verify the `1.0.5 (7)` to `1.1.0 (8)` update path with an isolated local feed and source-attributed baseline copies, without writing to or fetching from the public feed.
+The system SHALL verify the `1.0.5 (7)` to `1.1.0 (9)` update path with an isolated local feed and source-attributed baseline copies, without writing to or fetching from the public feed.
 
 #### Scenario: Upgrade succeeds on a supported runtime
 - **WHEN** the exact candidate application upgrades an isolated V1.0.5 baseline on a runtime that supports the required Search V2 capability
-- **THEN** text and image History, favorites, usage counters, settings, shortcuts, AI preferences, local credential behavior, V5 slots, V6 tags and collections, Application Rules, and V7 Search V2 state SHALL be preserved or converge to the fresh `1.1.0 (8)` state
+- **THEN** text and image History, favorites, usage counters, settings, shortcuts, AI preferences, local credential behavior, V5 slots, V6 tags and collections, Application Rules, and V7 Search V2 state SHALL be preserved or converge to the fresh `1.1.0 (9)` state
 
 #### Scenario: Upgrade capability or stage fails
 - **WHEN** the Search V2 runtime capability is unavailable or a migration, download, signature, restart, or verification stage fails

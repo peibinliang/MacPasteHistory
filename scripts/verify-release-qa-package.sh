@@ -408,8 +408,8 @@ if [[ "$formal_update" -eq 1 ]]; then
     notarization="accepted (Notarized Developer ID)"
     "$REPO_ROOT/scripts/verify-sparkle-release-bundle.sh" "$app_path" >/dev/null
 elif [[ -n "$candidate_name" ]]; then
-    if [[ "$version" != "1.1.0" || "$build_number" != "8" ]]; then
-        echo "Candidate app must identify as version 1.1.0 build 8" >&2
+    if [[ "$version" != "1.1.0" || "$build_number" != "9" ]]; then
+        echo "Candidate app must identify as version 1.1.0 build 9" >&2
         exit 1
     fi
     if [[ -z "$version" || "$version" == "unknown" || -z "$build_number" || "$build_number" == "unknown" ]]; then

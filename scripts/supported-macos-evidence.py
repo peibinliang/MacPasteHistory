@@ -319,7 +319,7 @@ def inspect_app_archive(archive_path, commit, run_id):
                 and info.get("MPEvidenceRunID") == run_id
                 and info.get("CFBundleIdentifier") == "com.peibin.MacPasteHistory"
                 and info.get("CFBundleShortVersionString") == "1.1.0"
-                and info.get("CFBundleVersion") == "8"
+                and info.get("CFBundleVersion") == "9"
                 and info.get("CFBundlePackageType") == "APPL"
                 and info.get("CFBundleExecutable") == "粘易",
                 "retained app bundle identity, version, or source provenance mismatch")

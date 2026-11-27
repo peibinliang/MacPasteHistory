@@ -24,7 +24,7 @@
 
 ## V1.1 当前交接边界
 
-已可在本地自动复核的内容包括版本 `1.1.0 (8)`、V1.1 功能自动化矩阵、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) / V1.0.6 (8) 历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
+已可在本地自动复核的内容包括版本 `1.1.0 (9)`、V1.1 功能自动化矩阵、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) / V1.0.6 (8) 历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
 
 以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、官方 `generate_appcast` 产生的真实 EdDSA 更新产物、本地 HTTPS V1.0.5 → V1.1.0 演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免，绝不继承到 V1.1。
 
@@ -310,7 +310,7 @@ scripts/verify-release-app-signature.sh --build --allow-adhoc
 
 3. **版本号确认**:
    - `CFBundleShortVersionString`: `1.1.0`
-   - `CFBundleVersion`: `8`
+   - `CFBundleVersion`: `9`
 
 4. 校验 Info.plist、发布指南和人工 QA 模板中的版本/构建号声明一致：
 
@@ -331,7 +331,7 @@ scripts/verify-release-version-build.sh
 - [x] Release 配置构建成功
 - [x] `SWIFT_OPTIMIZATION_LEVEL = -O`
 - [x] `ENABLE_DEBUG_DYLIB_SUPPORT = NO`
-- [x] 版本号为 `1.1.0 (8)`
+- [x] 版本号为 `1.1.0 (9)`
 - [x] `LSUIElement = true`
 
 ---
@@ -521,20 +521,20 @@ scripts/package-v1-1-release-candidate.sh \
 改名为最终制品。最终 Developer ID 路径为 `scripts/package-release-qa-build.sh --formal-update ...`。
 输出必须包括：
 
-- `MacPasteHistory-1.1.0-8-rc.<short-sha>.zip`
-- `MacPasteHistory-1.1.0-8-rc.<short-sha>.zip.sha256`
-- `MacPasteHistory-1.1.0-8-rc.<short-sha>.dmg` 及相邻 `.sha256`
-- `MacPasteHistory-1.1.0-8-rc.<short-sha>-release-notes.md`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.zip`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.zip.sha256`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.dmg` 及相邻 `.sha256`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>-release-notes.md`
 - `release-candidate-manifest.md`
 
 2. 在传递给 Sparkle 前按本次豁免路径独立验证 ZIP：
 
 ```bash
 scripts/verify-release-qa-package.sh \
-  /absolute/path/to/v1.1.0-rc-<short-sha>/MacPasteHistory-1.1.0-8-rc.<short-sha>.zip
+  /absolute/path/to/v1.1.0-rc-<short-sha>/MacPasteHistory-1.1.0-9-rc.<short-sha>.zip
 ```
 
-最终版本须对从 clean `main` 重新构建的 `MacPasteHistory-1.1.0-8.zip` 执行
+最终版本须对从 clean `main` 重新构建的 `MacPasteHistory-1.1.0-9.zip` 执行
 `--formal-update` 并取得 Developer ID 与公证的通过证据；不得把 RC 或缺失正式证据改写为通过。
 
 3. 找到 Sparkle 2.9.2 的 `bin` 目录（其中必须有可执行的
@@ -545,13 +545,13 @@ scripts/generate-sparkle-appcast.sh \
   --release-directory /absolute/path/to/v1.1.0-final-release \
   --sparkle-bin-directory /absolute/path/to/Sparkle/bin \
   --expected-version 1.1.0 \
-  --expected-build 8 \
+  --expected-build 9 \
   --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/
 ```
 
 生成脚本接受显式目录、版本、构建号、下载 URL 与豁免开关，但不接受、读取或打印任何私钥参数。EdDSA 私钥必须
 仅保存在发布者钥匙串或受保护的发布环境中。脚本运行 Sparkle 官方工具后，会严格
-验证 XML、Sparkle namespace URI、`1.1.0 (8)`、固定 URL、ZIP 字节长度、
+验证 XML、Sparkle namespace URI、`1.1.0 (9)`、固定 URL、ZIP 字节长度、
 64-byte Ed25519 签名的严格 Base64 结构、相邻 SHA-256、Bundle ID 和仓库内
 `SUPublicEDKey`，全部通过后才更新 `docs/appcast.xml`。两个 ZIP verifier 都会在
 解压前拒绝绝对路径与 `..` traversal 条目，解压后拒绝顶层 app symlink、逃出 app
@@ -570,11 +570,11 @@ bundle 的内嵌 symlink，以及不在隔离解压根目录内的规范化 app 
 ```bash
 scripts/verify-sparkle-appcast.sh \
   --appcast docs/appcast.xml \
-  --archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-8.zip \
+  --archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-9.zip \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
   --expected-version 1.1.0 \
-  --expected-build 8 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-8.zip \
+  --expected-build 9 \
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-9.zip \
   --require-cryptographic-signature
 ```
 
@@ -588,13 +588,13 @@ ZIP、SHA-256 和发布说明，确认固定 enclosure URL 已可下载，再在
 或任何远程修改。
 
 5. 从真实安装的 V1.0.5 分别完成手动检查和自动提示，下载、安装、重启后确认
-V1.1.0 (8)，并把历史、收藏、设置和快捷键保留证据填写到
+V1.1.0 (9)，并把历史、收藏、设置和快捷键保留证据填写到
 `docs/release/manual-qa-record.md` 的升级章节。
 
 #### ✅ 验收清单
 
 - [ ] 正式 ZIP 由 Developer ID Application 签名并通过 `spctl` 公证检查
-- [ ] `MacPasteHistory-1.1.0-8.zip.sha256` 与 ZIP 一致
+- [ ] `MacPasteHistory-1.1.0-9.zip.sha256` 与 ZIP 一致
 - [ ] appcast 由官方 `generate_appcast` 生成，并通过固定 URL、长度、签名结构、版本、Bundle ID 和公钥校验
 - [ ] V1.0.5 → V1.1.0 手动与自动升级证据完整
 - [ ] 私钥、令牌和凭据未进入参数、日志、文档或 Git
@@ -603,7 +603,7 @@ V1.1.0 (8)，并把历史、收藏、设置和快捷键保留证据填写到
 
 ## V1.0.5 → V1.1.0 Upgrade Evidence
 
-Use a real V1.0.5 (7) baseline and the exact V1.1.0 (8) candidate or final
+Use a real V1.0.5 (7) baseline (`v1.0.6 (8)` introduced no SQLite or UserDefaults schema changes beyond V4) and the exact V1.1.0 (9) candidate or final
 artifact under test. Record only payload-free evidence for preserved History,
 favorites, settings, shortcuts, V5/V6/V7 convergence, Application Rules
 migration, capability fallback/retry, restart, and controlled failure paths.
@@ -618,12 +618,12 @@ scripts/generate-sparkle-appcast.sh \
   --release-directory /absolute/path/to/isolated-v1.1.0-update-input \
   --sparkle-bin-directory /absolute/path/to/Sparkle/bin \
   --expected-version 1.1.0 \
-  --expected-build 8 \
+  --expected-build 9 \
   --download-url-prefix https://127.0.0.1:18443/updates/ \
   --isolated-output-path /private/tmp/physical-new-qa-directory/appcast.xml
 ```
 
-The input directory must contain `MacPasteHistory-1.1.0-8.zip` and its adjacent
+The input directory must contain `MacPasteHistory-1.1.0-9.zip` and its adjacent
 SHA-256 file; the output parent must already exist and the XML path must not.
 Isolated mode stages a copy, verifies the exact URL, archive identity and
 Ed25519 signature, then publishes only the new XML outside the repository and
@@ -641,8 +641,8 @@ whether a re-signed QA-only copy may be used to route an installed rehearsal
 to localhost is pending PD-027. Until that boundary and direct client evidence
 are resolved, task 4.4 and all manual update rows remain open.
 
-The V1.1 readiness public-feed drift gate uses the published V1.0.5 `main`
-commit `6675a9b5d345d8c119de03099f318784383ea4b0` as its fixed baseline.
+The V1.1 readiness public-feed drift gate uses the published V1.0.6 `main`
+commit `599d31f433d5ae5407c8d8b2f7ed19b891c9c617` as its fixed baseline.
 It requires the candidate commit to descend from that commit and compares both
 the candidate and working-tree `docs/appcast.xml` against the baseline blob.
 An RC commit that already changes the public feed therefore fails the gate.
@@ -676,7 +676,7 @@ unnarrowed full-suite, upgrade, scale, manual GUI, or platform gates.
 
 For differential coverage, collect a separate source-bound full-suite result
 with coverage enabled, then derive and independently verify changed production
-Swift lines against the published V1.0.5 baseline commit. Use new absolute
+Swift lines against the published V1.0.6 baseline commit. Use new absolute
 evidence directories and a clean candidate checkout throughout:
 
 ```bash
@@ -685,7 +685,7 @@ scripts/collect-full-xctest-evidence.sh \
 /usr/bin/python3 scripts/coverage-evidence.py produce \
   --evidence-dir /absolute/new/differential-coverage-evidence \
   --candidate-commit <full-40-character-candidate-commit> \
-  --base-commit 6675a9b5d345d8c119de03099f318784383ea4b0 \
+  --base-commit 599d31f433d5ae5407c8d8b2f7ed19b891c9c617 \
   --full-xctest-evidence /absolute/new/full-coverage-evidence/full-xctest-evidence.json
 /usr/bin/python3 scripts/coverage-evidence.py verify \
   /absolute/new/differential-coverage-evidence/coverage-evidence.json \
@@ -1158,7 +1158,7 @@ scripts/release-readiness-report.sh --output build/release-readiness-report.md
 scripts/release-readiness-report.sh \
   --manual-record build/manual-release-qa-session/<timestamp>-<commit>/manual-qa-record.md \
   --qa-session build/manual-release-qa-session/<timestamp>-<commit> \
-  --formal-update-archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-8.zip \
+  --formal-update-archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-9.zip \
   --appcast docs/appcast.xml \
   --output build/release-readiness-report.md \
   --json-output build/release-readiness-report.json \
@@ -1228,7 +1228,7 @@ scripts/validate-manual-qa-record.sh --allow-adhoc docs/release/manual-qa-record
 
 - **应用名称**: MacPasteHistory
 - **Bundle ID**: `com.peibin.MacPasteHistory`
-- **版本**: 1.1.0 (8)
+- **版本**: 1.1.0 (9)
 - **最低 macOS 版本**: 14.0 Sonoma
 - **分发渠道**: ☐ App Store  /  ⚩ 自有网站 + DMG
 - **截图规范**: 当前仓库提供 4 张 5760 × 3600 PNG 截图素材；最终上传前按目标渠道裁切或导出目标尺寸

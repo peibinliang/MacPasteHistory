@@ -1,7 +1,7 @@
 ## 1. Version And Current-Target Alignment
 
 - [x] 1.1 Add failing fixtures that reject stale `1.0.5 (7)` current release targets while allowing scoped historical references.
-- [x] 1.2 Set the canonical bundle metadata and release verifiers to `1.1.0 (8)` without changing the deployment target or bundle identifier.
+- [x] 1.2 Set the canonical bundle metadata and release verifiers to `1.1.0 (9)` without changing the deployment target or bundle identifier.
 - [x] 1.3 Add a scoped current-target verifier for the version, build, archive naming, upgrade heading, guide, QA record, and Sparkle configuration.
 - [x] 1.4 Update current release guide, QA, and V1.1 notes examples for commit-scoped RC names and final artifact names while preserving V1.0.x history.
 - [x] 1.5 Run the positive and negative version-target, release-configuration, version/build, and Sparkle verification suite.

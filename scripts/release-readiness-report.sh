@@ -991,7 +991,7 @@ else
         --archive "$candidate_zip" \
         --expected-public-key "$expected_public_key" \
         --expected-version 1.1.0 \
-        --expected-build 8 \
+        --expected-build 9 \
         --expected-url "$expected_candidate_url" \
         "${sparkle_signature_gate_args[@]}"; then
         :
@@ -1000,7 +1000,7 @@ else
     fi
 fi
 
-public_appcast_baseline_commit="6675a9b5d345d8c119de03099f318784383ea4b0"
+public_appcast_baseline_commit="599d31f433d5ae5407c8d8b2f7ed19b891c9c617"
 public_appcast_candidate_commit="$(git rev-parse HEAD)"
 if [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]]; then
     public_appcast_candidate_commit="$candidate_commit"
@@ -1010,9 +1010,9 @@ if ! run_capture "Public appcast drift" \
     --repo-root "$REPO_ROOT" \
     --baseline-commit "$public_appcast_baseline_commit" \
     --candidate-commit "$public_appcast_candidate_commit"; then
-    add_failed_gate "Public appcast drift" "Candidate commit or working-tree docs/appcast.xml differs from the fixed V1.0.5 release baseline." "Public appcast drift is forbidden during RC preparation."
+    add_failed_gate "Public appcast drift" "Candidate commit or working-tree docs/appcast.xml differs from the fixed V1.0.6 release baseline." "Public appcast drift is forbidden during RC preparation."
 else
-    add_check_row "Public appcast drift" "PASS" "Candidate commit and working-tree docs/appcast.xml match the fixed V1.0.5 release baseline."
+    add_check_row "Public appcast drift" "PASS" "Candidate commit and working-tree docs/appcast.xml match the fixed V1.0.6 release baseline."
 fi
 
 if ! require_physical_absolute_input "$upgrade_evidence" directory; then
@@ -1246,7 +1246,7 @@ else
         --archive "$formal_update_archive" \
         --expected-public-key "$expected_public_key" \
         --expected-version 1.1.0 \
-        --expected-build 8 \
+        --expected-build 9 \
         --expected-url "$expected_formal_url" \
         "${sparkle_signature_gate_args[@]}"; then
         add_blocker "Sparkle appcast failed URL, length, signature, checksum, version, bundle ID, or public-key validation."

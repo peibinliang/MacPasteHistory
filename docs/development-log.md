@@ -2,7 +2,15 @@
 
 ## 2026-11-27
 
-### 新增
+### V1.1 分支合并 V1.0.6 热修复并对齐 `1.1.0 (9)` 基线
+
+- 将已发布的 `v1.0.6`（commit `599d31f433d5ae5407c8d8b2f7ed19b891c9c617`，占用 `CFBundleVersion = 8`）合入 `release/v1.1`（合并提交 `45ab335`），解决 20 个重叠文件的代码、工程与文档冲突，完整保留 `v1.0.6` 的后台串行采集、运行期定期清理、面板隐藏生命周期、预览图下采样缓存、正则回溯修复及沙盒重拉起能力，并与 V1.1 的 Pinned Slots（V5）、Tags & Smart Collections（V6）、Application Rules 和 FTS5 Search V2（V7）融合。
+- 新增合并边界回归测试（`tag:` 引号词元在字符串缩短时的安全移除、`ApplicationRule` 拦截与运行期定期清理保护 Pinned Slots、面板隐藏期间新增带标签记录后重开自动刷新激活的 Smart Collection），并修复 `TemporaryDatabase.remove()` 在缺失 `-wal/-shm` 文件上触发的不必要删除尝试；全量 757 项 XCTest（2 项按预期条件跳过）、Xcode 引用校验与隐私日志扫描全部通过。
+- 因 `v1.0.6` 已发布 Build `8`，按先 RED（`a0382b1`）后 GREEN 将 V1.1 候选及正式目标构建号统一升级为 `1.1.0 (9)`，并将 `release-readiness-report.sh` 的公开 `appcast.xml` 漂移检查与差分覆盖率基线对齐至 `v1.0.6` `main` 提交 `599d31f433d5ae5407c8d8b2f7ed19b891c9c617`（`v1.0.6` 无数据库与偏好 schema 变更，V4 迁移基线 fixture 保持不变）。
+
+### V1.0.6 热修复记录
+
+#### 新增
 
 - 将应用版本与构建号升级为 `1.0.6 (8)`，新增 `docs/release/V1.0.6-release-notes.md` 发布说明。
 - 新增 `PreviewImageCache`，基于 `ImageIO` 按显示像素尺寸下采样并结合 `NSCache`（条数与字节上限）缓存缩略图、详情大图及来源应用图标。

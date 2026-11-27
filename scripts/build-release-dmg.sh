@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
 EXPECTED_VERSION="1.1.0"
-EXPECTED_BUILD="8"
+EXPECTED_BUILD="9"
 
 app_path=""
 output_path=""
@@ -15,7 +15,7 @@ usage() {
     cat <<'EOF'
 Usage: scripts/build-release-dmg.sh \
   --app /absolute/path/to/粘易.app \
-  --output /absolute/path/to/MacPasteHistory-1.1.0-8-rc.<sha>.dmg
+  --output /absolute/path/to/MacPasteHistory-1.1.0-9-rc.<sha>.dmg
 
 Build and verify an immutable V1.1 DMG. The app and output parent must be
 physical paths. Neither the DMG nor its adjacent checksum may already exist.
@@ -174,7 +174,7 @@ printf '%s  %s\n' "$staged_dmg_digest" "$(basename "$staged_dmg")" >"$staged_che
 "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$staged_dmg" "$staged_checksum" >/dev/null
 
 output_name="$(basename "$output_path")"
-if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.0-8-(rc\.([0-9a-f]{12}))\.dmg$ ]]; then
+if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.0-9-(rc\.([0-9a-f]{12}))\.dmg$ ]]; then
     candidate_name="${BASH_REMATCH[1]}"
     expected_commit="${BASH_REMATCH[2]}"
     "$REPO_ROOT/scripts/verify-release-dmg.sh" \
@@ -182,7 +182,7 @@ if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.0-8-(rc\.([0-9a-f]{12}))\.dmg$ ]]
         --expected-commit "$expected_commit" \
         --expected-app-digest "$source_digest" \
         "$staged_dmg" >/dev/null
-elif [[ "$output_name" == "MacPasteHistory-1.1.0-8.dmg" ]]; then
+elif [[ "$output_name" == "MacPasteHistory-1.1.0-9.dmg" ]]; then
     "$REPO_ROOT/scripts/verify-release-dmg.sh" --formal "$staged_dmg" >/dev/null
 else
     fail "DMG output name must be a V1.1 commit-scoped candidate or final artifact name"

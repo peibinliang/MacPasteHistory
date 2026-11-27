@@ -179,7 +179,7 @@ def inspect_app(app, commit, run_id, receipt_digest, kind):
         raise EvidenceError("retained app Info.plist is malformed") from error
     require(type(info) is dict and info.get("CFBundleIdentifier") == "com.peibin.MacPasteHistory"
             and info.get("CFBundleShortVersionString") == "1.1.0"
-            and str(info.get("CFBundleVersion")) == "8"
+            and str(info.get("CFBundleVersion")) == "9"
             and info.get("CFBundlePackageType") == "APPL"
             and info.get("CFBundleExecutable") == "粘易"
             and info.get("MPCandidateSourceCommit") == commit

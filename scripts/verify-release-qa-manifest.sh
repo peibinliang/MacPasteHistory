@@ -388,8 +388,8 @@ if [[ -n "$candidate_name" ]]; then
     elif [[ "$candidate_package_verified" -eq 1 ]]; then
         add_violation "Candidate archive could not be extracted for app-tree verification."
     fi
-    [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "8" ]] \
-        || add_violation "Candidate manifest must identify as version 1.1.0 build 8."
+    [[ "$manifest_version" == "1.1.0" && "$manifest_build" == "9" ]] \
+        || add_violation "Candidate manifest must identify as version 1.1.0 build 9."
     [[ "$architectures" == *x86_64* && "$architectures" == *arm64* ]] \
         || add_violation "Candidate architectures must include x86_64 and arm64."
     [[ "$distribution_status" == "Internal RC only" ]] || add_violation "Distribution status must be Internal RC only."

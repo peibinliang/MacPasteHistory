@@ -2,7 +2,7 @@
 set -euo pipefail
 
 EXPECTED_VERSION="1.1.0"
-EXPECTED_BUILD="8"
+EXPECTED_BUILD="9"
 EXPECTED_SOURCE_VERSION="1.0.5"
 EXPECTED_SOURCE_BUILD="7"
 EXPECTED_SOURCE_TAG="v1.0.5"
@@ -216,5 +216,5 @@ require_bool_true "$reopen" collectionsPreserved "Reopen did not preserve collec
 require_bool_true "$reopen" rulesPreservedAfterReopen "Reopen did not preserve rules"
 require_bool_true "$reopen" searchPreserved "Reopen did not preserve search"
 
-echo "PASS: V1.0.5 (7) to V1.1.0 (8) database/settings/credential upgrade evidence"
+echo "PASS: V1.0.5 (7) to V1.1.0 (9) database/settings/credential upgrade evidence"
 echo "Scope: database migration, preferences, and local credential presence only; GUI and Sparkle are not claimed"

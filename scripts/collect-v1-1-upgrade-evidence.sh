@@ -210,7 +210,7 @@ cleanup_attachment="$test_evidence_dir/cleanup-race.plist"
 printf '%s  v1.0.5-v4-baseline\n' "$baseline" >"$stage/baseline.sha256"
 /usr/bin/plutil -create xml1 "$stage/upgrade-evidence.plist"
 meta="$stage/upgrade-evidence.plist"
-for entry in 'sourceVersion:string:1.0.5' 'sourceBuild:string:7' 'sourceTag:string:v1.0.5' "sourceCommit:string:$EXPECTED_SOURCE_COMMIT" 'candidateVersion:string:1.1.0' 'candidateBuild:string:8' "candidateCommit:string:$candidate_commit" "baselineSHA256Before:string:$baseline" "baselineSHA256After:string:$baseline" 'focusedXCResult:string:focused-upgrade-tests.xcresult' 'evidenceScope:string:Database migration, preferences, and local credential presence only' 'guiOrSparkleClaim:string:Not claimed by database tests'; do
+for entry in 'sourceVersion:string:1.0.5' 'sourceBuild:string:7' 'sourceTag:string:v1.0.5' "sourceCommit:string:$EXPECTED_SOURCE_COMMIT" 'candidateVersion:string:1.1.0' 'candidateBuild:string:9' "candidateCommit:string:$candidate_commit" "baselineSHA256Before:string:$baseline" "baselineSHA256After:string:$baseline" 'focusedXCResult:string:focused-upgrade-tests.xcresult' 'evidenceScope:string:Database migration, preferences, and local credential presence only' 'guiOrSparkleClaim:string:Not claimed by database tests'; do
     key="${entry%%:*}"; remainder="${entry#*:}"; type="${remainder%%:*}"; value="${remainder#*:}"
     /usr/bin/plutil -insert "$key" "-$type" "$value" "$meta"
 done
