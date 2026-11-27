@@ -610,6 +610,37 @@ migration, capability fallback/retry, restart, and controlled failure paths.
 All manual rows remain `Not run` until directly observed; internal RC evidence
 does not authorize public appcast changes, publication, or a final release.
 
+For a future isolated rehearsal with an actual publisher-signed V1.1.0 ZIP and
+protected Sparkle signing environment, generate a separate appcast as follows:
+
+```bash
+scripts/generate-sparkle-appcast.sh \
+  --release-directory /absolute/path/to/isolated-v1.1.0-update-input \
+  --sparkle-bin-directory /absolute/path/to/Sparkle/bin \
+  --expected-version 1.1.0 \
+  --expected-build 8 \
+  --download-url-prefix https://127.0.0.1:18443/updates/ \
+  --isolated-output-path /private/tmp/physical-new-qa-directory/appcast.xml
+```
+
+The input directory must contain `MacPasteHistory-1.1.0-8.zip` and its adjacent
+SHA-256 file; the output parent must already exist and the XML path must not.
+Isolated mode stages a copy, verifies the exact URL, archive identity and
+Ed25519 signature, then publishes only the new XML outside the repository and
+input directory. It neither reads a signing key from arguments nor changes
+`docs/appcast.xml`. An explicit `--allow-adhoc` can exercise internal artifact
+tooling, but does not satisfy Developer ID, notarization or final distribution
+gates. Without the publisher signing environment, no real V1.1 signed appcast
+can be generated here.
+
+This command does not start a HTTPS server, test certificate trust, or run an
+installed Sparkle client. Its loopback XML is not the `--candidate-appcast`
+input of readiness: that separate static gate currently expects a future
+GitHub Release URL. The production V1.0.5 app uses a fixed public `SUFeedURL`;
+whether a re-signed QA-only copy may be used to route an installed rehearsal
+to localhost is pending PD-027. Until that boundary and direct client evidence
+are resolved, task 4.4 and all manual update rows remain open.
+
 The V1.1 readiness public-feed drift gate uses the published V1.0.5 `main`
 commit `6675a9b5d345d8c119de03099f318784383ea4b0` as its fixed baseline.
 It requires the candidate commit to descend from that commit and compares both

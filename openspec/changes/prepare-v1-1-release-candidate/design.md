@@ -107,6 +107,11 @@ execution time.
 
 ## Open Questions
 
-None. PD-014 through PD-018, signing/notarization, and final publication
-authorization are explicit release gates rather than deferrable design
+PD-027 asks whether the isolated HTTPS installed-update rehearsal may route a
+re-signed V1.0.5 QA copy to localhost, with its code-identity limitation
+explicitly disclosed, or must preserve the original published app identity
+through another approved isolation method. Neither a generated loopback XML
+nor database-only migration tests settle this installed-client question.
+PD-014 through PD-018, signing/notarization, and final publication
+authorization remain explicit release gates rather than deferrable design
 questions.
