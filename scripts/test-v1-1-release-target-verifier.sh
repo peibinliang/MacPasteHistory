@@ -77,7 +77,7 @@ append_current_guide_archive() {
 
 append_current_qa_build_target() {
     local fixture="$1"
-    perl -0pi -e 's/(\| Version \/ build \| `1\.1\.0 \(8\)` \|)/$1\n| Prior current target | `1.0.5 (7)` |/' \
+    perl -0pi -e 's/(\| Version \/ build \| `1\.1\.0 \(9\)` \|)/$1\n| Prior current target | `1.0.5 (7)` |/' \
         "$fixture/docs/release/manual-qa-record.md"
 }
 
@@ -106,6 +106,8 @@ copy_fixture
 expect_success "current V1.1 target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 replace_current_bundle_version "$FIXTURE" 1.0.5 7
 expect_failure "stale current bundle target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
+replace_current_bundle_version "$FIXTURE" 1.1.0 8
+expect_failure "stale build 8 bundle target" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"
 restore_fixture
 append_historical_release_note "$FIXTURE" 'V1.0.5 (7)'
 expect_success "historical release note is allowed" "$FIXTURE/scripts/verify-v1-1-release-targets.sh"

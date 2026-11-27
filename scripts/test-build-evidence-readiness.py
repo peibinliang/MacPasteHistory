@@ -53,7 +53,7 @@ class BuildReadinessTests(unittest.TestCase):
                     "CFBundleExecutable": "Synthetic",
                     "CFBundleIdentifier": "com.peibin.MacPasteHistory",
                     "CFBundleShortVersionString": "1.1.0",
-                    "CFBundleVersion": "8",
+                    "CFBundleVersion": "9",
                 }
                 (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
                 digest = subprocess.check_output([str(TREE_DIGEST), str(app)], text=True).strip()
@@ -70,7 +70,7 @@ class BuildReadinessTests(unittest.TestCase):
                     "appTreeSha256": digest,
                     "bundleIdentifier": "com.peibin.MacPasteHistory",
                     "version": "1.1.0",
-                    "build": "8",
+                    "build": "9",
                     "architectures": arches,
                 }), encoding="utf-8")
                 inputs[kind] = evidence

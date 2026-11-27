@@ -31,7 +31,7 @@ class BuildEvidenceTests(unittest.TestCase):
         self.app = self.directory / "app" / "粘易.app"
         (self.app / "Contents" / "MacOS").mkdir(parents=True)
         info = {"CFBundleIdentifier": "com.peibin.MacPasteHistory",
-                "CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "8",
+                "CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "9",
                 "CFBundlePackageType": "APPL", "CFBundleExecutable": "粘易",
                 "MPCandidateSourceCommit": COMMIT, "MPEvidenceRunID": RUN_ID}
         (self.app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))

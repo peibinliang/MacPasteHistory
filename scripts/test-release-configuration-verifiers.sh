@@ -148,21 +148,21 @@ expect_failure \
     "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
 
 create_fixture
-perl -pi -e 's/MacPasteHistory-1\.1\.0-8\.zip/MacPasteHistory-1.0.5-7.zip/g' \
+perl -pi -e 's/MacPasteHistory-1\.1\.0-9\.zip/MacPasteHistory-1.0.5-7.zip/g' \
     "$CURRENT_FIXTURE/docs/release/RELEASE_PREP_GUIDE.md"
 expect_failure \
     "Version verifier rejects a stale current guide archive" \
     "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
 
 create_fixture
-perl -pi -e 's/MacPasteHistory-1\.1\.0-8\.zip/MacPasteHistory-1.0.5-7.zip/g' \
+perl -pi -e 's/MacPasteHistory-1\.1\.0-9\.zip/MacPasteHistory-1.0.5-7.zip/g' \
     "$CURRENT_FIXTURE/docs/release/manual-qa-record.md"
 expect_failure \
     "Version verifier rejects a stale current QA archive" \
     "$CURRENT_FIXTURE/scripts/verify-release-version-build.sh"
 
 create_fixture
-perl -pi -e 's/EXPECTED_VERSION="1\.1\.0"/EXPECTED_VERSION="1.0.5"/; s/EXPECTED_BUILD="8"/EXPECTED_BUILD="7"/' \
+perl -pi -e 's/EXPECTED_VERSION="1\.1\.0"/EXPECTED_VERSION="1.0.5"/; s/EXPECTED_BUILD="9"/EXPECTED_BUILD="7"/' \
     "$CURRENT_FIXTURE/scripts/verify-sparkle-configuration.sh"
 expect_failure \
     "Sparkle verifier rejects stale V1.0.5 constants" \

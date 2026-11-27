@@ -10,7 +10,7 @@ MANIFEST_VERIFIER="$TEST_REPO/scripts/verify-release-qa-manifest.sh"
 SOURCE_APP="$TEST_ROOT/fixtures/粘易.app"
 RELEASE_NOTES="$TEST_ROOT/fixtures/V1.1-release-notes.md"
 EXPECTED_VERSION="1.1.0"
-EXPECTED_BUILD="8"
+EXPECTED_BUILD="9"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
 
 case "$TEST_ROOT" in
@@ -198,8 +198,8 @@ assert_success_artifacts() {
     local output_dir="$1"
     local short_sha="$2"
     local candidate_name="rc.$short_sha"
-    local archive_name="MacPasteHistory-1.1.0-8-$candidate_name.zip"
-    local notes_name="MacPasteHistory-1.1.0-8-$candidate_name-release-notes.md"
+    local archive_name="MacPasteHistory-1.1.0-9-$candidate_name.zip"
+    local notes_name="MacPasteHistory-1.1.0-9-$candidate_name-release-notes.md"
     local archive_path="$output_dir/$archive_name"
     local checksum_path="$archive_path.sha256"
     local notes_path="$output_dir/$notes_name"
@@ -334,7 +334,7 @@ else
     existing_output="$TEST_ROOT/existing-output"
     mkdir "$existing_output"
     existing_short_sha="$(git -C "$TEST_REPO" rev-parse --short=12 HEAD)"
-    existing_zip="$existing_output/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    existing_zip="$existing_output/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     printf '%s\n' 'immutable existing archive' >"$existing_zip"
     existing_checksum="$(/usr/bin/shasum -a 256 "$existing_zip")"
     expect_failure "pre-existing candidate zip" run_packager "$SOURCE_APP" "$existing_output"
@@ -378,7 +378,7 @@ else
     wrong_checksum_dir="$TEST_ROOT/wrong-checksum-reference"
     mkdir "$wrong_checksum_dir"
     cp "$success_output"/* "$wrong_checksum_dir/"
-    cp "$wrong_checksum_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip.sha256" \
+    cp "$wrong_checksum_dir/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip.sha256" \
         "$wrong_checksum_dir/unrelated-valid.sha256"
     wrong_checksum_manifest="$wrong_checksum_dir/release-candidate-manifest.md"
     perl -pi -e 's/^\| SHA-256 file \| `[^`]+` \|$/| SHA-256 file | `unrelated-valid.sha256` |/' \
@@ -391,7 +391,7 @@ else
         "$wrong_checksum_manifest"
 
     multiple_apps_root="$TEST_ROOT/multiple-apps-root"
-    multiple_apps_archive="$TEST_ROOT/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    multiple_apps_archive="$TEST_ROOT/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     mkdir "$multiple_apps_root"
     /usr/bin/ditto "$SOURCE_APP" "$multiple_apps_root/粘易.app"
     /usr/bin/ditto "$SOURCE_APP" "$multiple_apps_root/Extra.app"
@@ -419,10 +419,10 @@ PY
         "$multiple_apps_archive"
 
     tampered_dir="$TEST_ROOT/tampered-manifest"
-    tampered_archive="$tampered_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    tampered_archive="$tampered_dir/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     tampered_extract="$TEST_ROOT/tampered-extract"
     mkdir "$tampered_dir" "$tampered_extract"
-    /usr/bin/ditto -x -k "$success_output/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip" "$tampered_extract"
+    /usr/bin/ditto -x -k "$success_output/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip" "$tampered_extract"
     /usr/libexec/PlistBuddy -c 'Add :FixtureTamperMarker string changed-after-packaging' \
         "$tampered_extract/粘易.app/Contents/Info.plist"
     /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$tampered_extract/粘易.app" "$tampered_archive"
@@ -443,7 +443,7 @@ PY
         "$tampered_manifest"
 
     broken_signature_app="$TEST_ROOT/fixtures/broken-signature/粘易.app"
-    broken_signature_archive="$TEST_ROOT/broken-signature/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    broken_signature_archive="$TEST_ROOT/broken-signature/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     create_fixture_app "$broken_signature_app"
     /usr/libexec/PlistBuddy -c 'Add :FixtureTamperMarker string breaks-signature' \
         "$broken_signature_app/Contents/Info.plist"
@@ -455,7 +455,7 @@ PY
         "$broken_signature_archive"
 
     missing_sandbox_app="$TEST_ROOT/fixtures/missing-sandbox/粘易.app"
-    missing_sandbox_archive="$TEST_ROOT/no-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    missing_sandbox_archive="$TEST_ROOT/no-sandbox/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     missing_sandbox_output="$TEST_ROOT/no-sandbox-output"
     create_fixture_app_without_sandbox "$missing_sandbox_app"
     create_candidate_archive "$missing_sandbox_app" "$missing_sandbox_archive"
@@ -470,7 +470,7 @@ PY
         run_packager "$missing_sandbox_app" "$missing_sandbox_output"
 
     disabled_sandbox_app="$TEST_ROOT/fixtures/disabled-sandbox/粘易.app"
-    disabled_sandbox_archive="$TEST_ROOT/disabled-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    disabled_sandbox_archive="$TEST_ROOT/disabled-sandbox/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     disabled_sandbox_output="$TEST_ROOT/disabled-sandbox-output"
     create_fixture_app_with_disabled_sandbox "$disabled_sandbox_app"
     create_candidate_archive "$disabled_sandbox_app" "$disabled_sandbox_archive"
@@ -485,7 +485,7 @@ PY
         run_packager "$disabled_sandbox_app" "$disabled_sandbox_output"
 
     string_sandbox_app="$TEST_ROOT/fixtures/string-sandbox/粘易.app"
-    string_sandbox_archive="$TEST_ROOT/string-sandbox/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    string_sandbox_archive="$TEST_ROOT/string-sandbox/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     string_sandbox_output="$TEST_ROOT/string-sandbox-output"
     create_fixture_app_with_string_sandbox "$string_sandbox_app"
     create_candidate_archive "$string_sandbox_app" "$string_sandbox_archive"
@@ -501,8 +501,8 @@ PY
 
     wrong_version_app="$TEST_ROOT/fixtures/wrong-version/粘易.app"
     wrong_version_dir="$TEST_ROOT/wrong-version"
-    wrong_version_archive="$wrong_version_dir/MacPasteHistory-1.1.1-9-rc.$existing_short_sha.zip"
-    create_fixture_app "$wrong_version_app" 1.1.1 9
+    wrong_version_archive="$wrong_version_dir/MacPasteHistory-1.1.1-10-rc.$existing_short_sha.zip"
+    create_fixture_app "$wrong_version_app" 1.1.1 10
     create_candidate_archive "$wrong_version_app" "$wrong_version_archive"
     expect_failure \
         "candidate package verifier rejects self-consistent wrong version and build" \
@@ -512,7 +512,7 @@ PY
     wrong_version_manifest="$wrong_version_dir/release-candidate-manifest.md"
     cp "$success_output/release-candidate-manifest.md" "$wrong_version_manifest"
     wrong_version_archive_digest="$(/usr/bin/shasum -a 256 "$wrong_version_archive" | awk '{print $1}')"
-    perl -pi -e 's/\| Version \/ build \| `1\.1\.0 \(8\)` \|/| Version \/ build | `1.1.1 (9)` |/; s/MacPasteHistory-1\.1\.0-8-/MacPasteHistory-1.1.1-9-/g; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$wrong_version_archive_digest'` |/' \
+    perl -pi -e 's/\| Version \/ build \| `1\.1\.0 \(9\)` \|/| Version \/ build | `1.1.1 (10)` |/; s/MacPasteHistory-1\.1\.0-9-/MacPasteHistory-1.1.1-10-/g; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$wrong_version_archive_digest'` |/' \
         "$wrong_version_manifest"
     expect_failure \
         "candidate manifest verifier rejects self-consistent wrong version and build" \
@@ -523,13 +523,13 @@ PY
 
     rejected_manifest_dir="$TEST_ROOT/rejected-manifest"
     rejected_manifest="$rejected_manifest_dir/release-candidate-manifest.md"
-    rejected_archive="$rejected_manifest_dir/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    rejected_archive="$rejected_manifest_dir/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     mkdir "$rejected_manifest_dir"
     cp "$multiple_apps_archive" "$rejected_archive"
     cp "$multiple_apps_archive.sha256" "$rejected_archive.sha256"
     cp "$success_output/release-candidate-manifest.md" "$rejected_manifest"
     rejected_archive_digest="$(/usr/bin/shasum -a 256 "$rejected_archive" | awk '{print $1}')"
-    perl -pi -e 's/^\| Zip \| `[^`]+` \|$/| Zip | `MacPasteHistory-1.1.0-8-rc.'"$existing_short_sha"'.zip` |/; s/^\| SHA-256 file \| `[^`]+` \|$/| SHA-256 file | `MacPasteHistory-1.1.0-8-rc.'"$existing_short_sha"'.zip.sha256` |/; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$rejected_archive_digest'` |/' \
+    perl -pi -e 's/^\| Zip \| `[^`]+` \|$/| Zip | `MacPasteHistory-1.1.0-9-rc.'"$existing_short_sha"'.zip` |/; s/^\| SHA-256 file \| `[^`]+` \|$/| SHA-256 file | `MacPasteHistory-1.1.0-9-rc.'"$existing_short_sha"'.zip.sha256` |/; s/^\| Archive SHA-256 \| `[^`]+` \|$/| Archive SHA-256 | `'$rejected_archive_digest'` |/' \
         "$rejected_manifest"
     assert_manifest_does_not_extract_rejected_archive \
         "$rejected_manifest" "rc.$existing_short_sha" "$(git -C "$TEST_REPO" rev-parse HEAD)"
@@ -539,7 +539,7 @@ PY
     expect_failure \
         "publish collision rolls back without overwriting" \
         run_packager_with_test_hook collision-before-publish "$SOURCE_APP" "$collision_output"
-    collision_archive="$collision_output/MacPasteHistory-1.1.0-8-rc.$existing_short_sha.zip"
+    collision_archive="$collision_output/MacPasteHistory-1.1.0-9-rc.$existing_short_sha.zip"
     [[ "$(cat "$collision_archive" 2>/dev/null || true)" == "test collision sentinel" ]] \
         || add_failure "publish collision: existing archive was not preserved."
     [[ -z "$(find "$collision_output" -mindepth 1 -maxdepth 1 ! -name "$(basename "$collision_archive")" -print -quit)" ]] \

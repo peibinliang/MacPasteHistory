@@ -87,7 +87,7 @@ create_fixture() {
     /usr/bin/plutil -insert sourceTag -string v1.0.5 "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert sourceCommit -string 6675a9b5d345d8c119de03099f318784383ea4b0 "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert candidateVersion -string 1.1.0 "$FIXTURE/upgrade-evidence.plist"
-    /usr/bin/plutil -insert candidateBuild -string 8 "$FIXTURE/upgrade-evidence.plist"
+    /usr/bin/plutil -insert candidateBuild -string 9 "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert candidateCommit -string "$EXPECTED_COMMIT" "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert baselineSHA256Before -string "$BASELINE_SHA" "$FIXTURE/upgrade-evidence.plist"
     /usr/bin/plutil -insert baselineSHA256After -string "$BASELINE_SHA" "$FIXTURE/upgrade-evidence.plist"

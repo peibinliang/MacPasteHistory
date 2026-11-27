@@ -1115,7 +1115,7 @@ expect_failure_containing \
     --formal-update \
     "$archive_path"
 
-candidate_archive="$TEST_ROOT/MacPasteHistory-1.1.0-8-rc.0123456789ab.zip"
+candidate_archive="$TEST_ROOT/MacPasteHistory-1.1.0-9-rc.0123456789ab.zip"
 candidate_root="$TEST_ROOT/candidate-root"
 candidate_app="$candidate_root/粘易.app"
 mkdir -p "$candidate_root"
@@ -1127,7 +1127,7 @@ mkdir -p "$candidate_root"
     --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
     "$candidate_app" >/dev/null
 /usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$candidate_app/Contents/Info.plist"
-/usr/bin/plutil -replace CFBundleVersion -string 8 "$candidate_app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string 9 "$candidate_app/Contents/Info.plist"
 /usr/bin/codesign --force --deep --sign - \
     --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
     "$candidate_app" >/dev/null

@@ -172,7 +172,7 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
             self.run_dirs[major] = run_dir
 
     def write_app_archive(self, path, commit, run_id, bundle_id="com.peibin.MacPasteHistory",
-                          version="1.1.0", build="8", include_info=True):
+                          version="1.1.0", build="9", include_info=True):
         info = {"MPCandidateSourceCommit": commit, "MPEvidenceRunID": run_id,
                 "CFBundleIdentifier": bundle_id,
                 "CFBundleShortVersionString": version, "CFBundleVersion": build,
@@ -366,7 +366,7 @@ class SupportedMacOSEvidencePipelineTests(unittest.TestCase):
     def test_produce_rejects_missing_plist_or_wrong_version_and_build(self):
         run_dir = self.run_dirs["14"]
         archive = run_dir / "release-app.zip"
-        for options in ({"include_info": False}, {"version": "1.0.5"}, {"build": "7"}):
+        for options in ({"include_info": False}, {"version": "1.0.5"}, {"build": "7"}, {"build": "8"}):
             with self.subTest(options=options):
                 self.write_app_archive(archive, self.commit, "run-id-14", **options)
                 with mock.patch.object(MODULE, "run_xcresult", side_effect=self.fake_xcresult):
