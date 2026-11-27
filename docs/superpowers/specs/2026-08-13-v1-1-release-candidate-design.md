@@ -1,5 +1,7 @@
 # V1.1 Release Candidate Design
 
+> **Historical design artifact (2026-08-13):** Written before `v1.0.6 (8)` was published on `main`. The canonical V1.1 bundle target is now `1.1.0 (9)` with `v1.0.6` (`599d31f433d5ae5407c8d8b2f7ed19b891c9c617`) as the public appcast baseline; see `openspec/changes/prepare-v1-1-release-candidate/`.
+
 **Date:** 2026-08-13
 
 **Branch:** `release/v1.1`

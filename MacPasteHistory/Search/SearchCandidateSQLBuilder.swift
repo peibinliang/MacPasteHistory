@@ -107,8 +107,13 @@ struct SearchCandidateSQLBuilder {
     ) {
         guard let cursor else { return }
         conditions.append("(last_captured_at < ? OR (last_captured_at = ? AND id < ?))")
-        bindings.append(.date(cursor.lastCapturedAt))
-        bindings.append(.date(cursor.lastCapturedAt))
+        if let rawLastCapturedAt = cursor.rawLastCapturedAt {
+            bindings.append(.text(rawLastCapturedAt))
+            bindings.append(.text(rawLastCapturedAt))
+        } else {
+            bindings.append(.date(cursor.lastCapturedAt))
+            bindings.append(.date(cursor.lastCapturedAt))
+        }
         bindings.append(.integer(Int(cursor.id)))
     }
 

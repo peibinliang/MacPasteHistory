@@ -57,40 +57,44 @@ final class SmartCollectionRepository {
     }
 
     func fetchCollections() throws -> [SmartCollection] {
-        let statement = try database.prepare(
-            """
-            SELECT id, name, normalized_name_key, query, query_version, sort_order, created_at, updated_at
-            FROM smart_collections
-            ORDER BY sort_order ASC;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
+        try database.synchronized {
+            let statement = try database.prepare(
+                """
+                SELECT id, name, normalized_name_key, query, query_version, sort_order, created_at, updated_at
+                FROM smart_collections
+                ORDER BY sort_order ASC;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
 
-        var collections: [SmartCollection] = []
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW:
-                collections.append(try decodeCollection(statement))
-            case SQLITE_DONE:
-                return collections
-            default:
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            var collections: [SmartCollection] = []
+            while true {
+                switch sqlite3_step(statement) {
+                case SQLITE_ROW:
+                    collections.append(try decodeCollection(statement))
+                case SQLITE_DONE:
+                    return collections
+                default:
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
             }
         }
     }
 
     func fetchCollection(id: Int64) throws -> SmartCollection? {
-        let statement = try database.prepare(
-            """
-            SELECT id, name, normalized_name_key, query, query_version, sort_order, created_at, updated_at
-            FROM smart_collections
-            WHERE id = ?
-            LIMIT 1;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-        try bindInt64(id, to: statement, index: 1)
-        return try optionalCollection(from: statement)
+        try database.synchronized {
+            let statement = try database.prepare(
+                """
+                SELECT id, name, normalized_name_key, query, query_version, sort_order, created_at, updated_at
+                FROM smart_collections
+                WHERE id = ?
+                LIMIT 1;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt64(id, to: statement, index: 1)
+            return try optionalCollection(from: statement)
+        }
     }
 
     func update(id: Int64, name: String, query: String) throws -> SmartCollection {

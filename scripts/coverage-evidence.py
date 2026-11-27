@@ -437,7 +437,7 @@ def produce(directory, candidate, base, full_path):
     return output
 
 
-def verify(evidence_path, candidate):
+def verify(evidence_path, candidate, expected_base=None):
     valid_commit(candidate)
     record = read_json(evidence_path)
     exact_keys(record, EVIDENCE_KEYS, "coverage evidence")
@@ -446,6 +446,9 @@ def verify(evidence_path, candidate):
             "coverage evidence identity differs from candidate")
     base = record["baseCommit"]
     valid_commit(base)
+    if expected_base is not None:
+        valid_commit(expected_base)
+        require(base == expected_base, "coverage evidence base commit differs from expected release baseline")
     full_path = pathlib.Path(record["fullXCTestEvidence"])
     full, full_digest = verified_full_xctest(full_path, candidate)
     require(record["fullXCTestEvidenceSha256"] == full_digest
@@ -497,6 +500,7 @@ def main():
     verifier = sub.add_parser("verify")
     verifier.add_argument("evidence_json", type=pathlib.Path)
     verifier.add_argument("candidate_commit")
+    verifier.add_argument("--expected-base-commit", default=None)
     args = parser.parse_args()
     try:
         if args.command == "produce":
@@ -504,7 +508,7 @@ def main():
                              args.base_commit, args.full_xctest_evidence)
             print(f"PASS: source-bound differential coverage evidence at {output}")
         else:
-            verify(args.evidence_json, args.candidate_commit)
+            verify(args.evidence_json, args.candidate_commit, args.expected_base_commit)
             print("PASS: differential coverage is source-bound and at least 80 percent")
     except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, subprocess.CalledProcessError,
             TypeError, KeyError, IndexError) as error:

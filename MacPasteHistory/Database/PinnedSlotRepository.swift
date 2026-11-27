@@ -14,59 +14,63 @@ final class PinnedSlotRepository: @unchecked Sendable {
     }
 
     func fetchSlots() throws -> [PinnedSlot] {
-        var populated: [PinnedSlotNumber: PinnedSlot] = [:]
-        let statement = try database.prepare(
-            """
-            SELECT slot_number, snapshot_kind, text_content, source_history_id,
-                   file_path, thumbnail_path, image_format, file_size,
-                   image_width, image_height, revision, reuse_copy_count, paste_count,
-                   last_reuse_copied_at, last_pasted_at, created_at, updated_at
-            FROM pinned_slots ORDER BY slot_number ASC;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW:
-                let slot = try decodeSlot(statement)
-                populated[slot.number] = slot
-            case SQLITE_DONE:
-                return try (1...9).map { rawValue in
-                    let number = try PinnedSlotNumber(validating: rawValue)
-                    return populated[number] ?? PinnedSlot(
-                        number: number,
-                        snapshot: nil,
-                        revision: 0,
-                        usage: .zero,
-                        createdAt: nil,
-                        updatedAt: nil
-                    )
+        try database.synchronized {
+            var populated: [PinnedSlotNumber: PinnedSlot] = [:]
+            let statement = try database.prepare(
+                """
+                SELECT slot_number, snapshot_kind, text_content, source_history_id,
+                       file_path, thumbnail_path, image_format, file_size,
+                       image_width, image_height, revision, reuse_copy_count, paste_count,
+                       last_reuse_copied_at, last_pasted_at, created_at, updated_at
+                FROM pinned_slots ORDER BY slot_number ASC;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
+            while true {
+                switch sqlite3_step(statement) {
+                case SQLITE_ROW:
+                    let slot = try decodeSlot(statement)
+                    populated[slot.number] = slot
+                case SQLITE_DONE:
+                    return try (1...9).map { rawValue in
+                        let number = try PinnedSlotNumber(validating: rawValue)
+                        return populated[number] ?? PinnedSlot(
+                            number: number,
+                            snapshot: nil,
+                            revision: 0,
+                            usage: .zero,
+                            createdAt: nil,
+                            updatedAt: nil
+                        )
+                    }
+                default:
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
                 }
-            default:
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
             }
         }
     }
 
     func fetchSlot(_ number: PinnedSlotNumber) throws -> PinnedSlot? {
-        let statement = try database.prepare(
-            """
-            SELECT slot_number, snapshot_kind, text_content, source_history_id,
-                   file_path, thumbnail_path, image_format, file_size,
-                   image_width, image_height, revision, reuse_copy_count, paste_count,
-                   last_reuse_copied_at, last_pasted_at, created_at, updated_at
-            FROM pinned_slots WHERE slot_number = ? LIMIT 1;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-        try bindInt(number.rawValue, to: statement, index: 1)
-        switch sqlite3_step(statement) {
-        case SQLITE_ROW:
-            return try decodeSlot(statement)
-        case SQLITE_DONE:
-            return nil
-        default:
-            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        try database.synchronized {
+            let statement = try database.prepare(
+                """
+                SELECT slot_number, snapshot_kind, text_content, source_history_id,
+                       file_path, thumbnail_path, image_format, file_size,
+                       image_width, image_height, revision, reuse_copy_count, paste_count,
+                       last_reuse_copied_at, last_pasted_at, created_at, updated_at
+                FROM pinned_slots WHERE slot_number = ? LIMIT 1;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt(number.rawValue, to: statement, index: 1)
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                return try decodeSlot(statement)
+            case SQLITE_DONE:
+                return nil
+            default:
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
         }
     }
 
@@ -112,11 +116,13 @@ final class PinnedSlotRepository: @unchecked Sendable {
     }
 
     func clear(_ number: PinnedSlotNumber) throws {
-        let statement = try database.prepare("DELETE FROM pinned_slots WHERE slot_number = ?;")
-        defer { sqlite3_finalize(statement) }
-        try bindInt(number.rawValue, to: statement, index: 1)
-        guard sqlite3_step(statement) == SQLITE_DONE else {
-            throw DatabaseError.stepFailed(database.lastErrorMessage)
+        try database.synchronized {
+            let statement = try database.prepare("DELETE FROM pinned_slots WHERE slot_number = ?;")
+            defer { sqlite3_finalize(statement) }
+            try bindInt(number.rawValue, to: statement, index: 1)
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
         }
     }
 
@@ -171,17 +177,22 @@ final class PinnedSlotRepository: @unchecked Sendable {
         dateColumn: String,
         at date: Date
     ) throws {
-        let statement = try database.prepare(
-            "UPDATE pinned_slots SET \(countColumn) = \(countColumn) + 1, \(dateColumn) = ? WHERE slot_number = ?;"
-        )
-        defer { sqlite3_finalize(statement) }
-        try bindText(dateCodec.string(from: date), to: statement, index: 1)
-        try bindInt(slotNumber.rawValue, to: statement, index: 2)
-        guard sqlite3_step(statement) == SQLITE_DONE else {
-            throw DatabaseError.stepFailed(database.lastErrorMessage)
-        }
-        guard sqlite3_changes(database.handle) == 1 else {
-            throw PinnedSlotRepositoryError.slotNotFound(slotNumber)
+        try database.synchronized {
+            let statement = try database.prepare(
+                "UPDATE pinned_slots SET \(countColumn) = \(countColumn) + 1, \(dateColumn) = ? WHERE slot_number = ?;"
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindText(dateCodec.string(from: date), to: statement, index: 1)
+            try bindInt(slotNumber.rawValue, to: statement, index: 2)
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw DatabaseError.stepFailed(database.lastErrorMessage)
+            }
+            guard let handle = database.handle else {
+                throw DatabaseError.stepFailed("Database is closed")
+            }
+            guard sqlite3_changes(handle) == 1 else {
+                throw PinnedSlotRepositoryError.slotNotFound(slotNumber)
+            }
         }
     }
 

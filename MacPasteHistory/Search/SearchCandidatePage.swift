@@ -3,6 +3,13 @@ import Foundation
 struct SearchCandidateCursor: Equatable {
     let lastCapturedAt: Date
     let id: Int64
+    let rawLastCapturedAt: String?
+
+    init(lastCapturedAt: Date, id: Int64, rawLastCapturedAt: String? = nil) {
+        self.lastCapturedAt = lastCapturedAt
+        self.id = id
+        self.rawLastCapturedAt = rawLastCapturedAt
+    }
 }
 
 struct SearchCandidatePage: Equatable {

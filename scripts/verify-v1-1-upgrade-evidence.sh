@@ -93,7 +93,7 @@ require_bool_true() {
 
 if /usr/bin/grep -REin \
     'TBD|TODO|PLACEHOLDER|clipboard[_ -]?payload|clipboard[_ -]?content|api[_ -]?key|credential[_ -]?value|private[_ -]?history' \
-    "$evidence_dir" --exclude='*.xcresult' >/dev/null 2>&1; then
+    "$evidence_dir" --exclude='*.xcresult' --exclude-dir='*.xcresult' >/dev/null 2>&1; then
     echo "Upgrade evidence contains a placeholder or payload-shaped log field." >&2
     exit 1
 fi

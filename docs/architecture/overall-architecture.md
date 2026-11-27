@@ -78,9 +78,11 @@ the quarantine if deletion fails.
 Source reads require regular, decodable files inside the canonical History image
 and thumbnail roots with matching byte counts. Managed deletes require canonical
 direct children of the slot asset root and reject symlink/path escapes. This P0
-boundary is local and adds no network access or macOS permission. Conservative
-startup reconciliation, owner-only directories, configured image limits, and
-separate original/thumbnail storage accounting are wired through app lifecycle.
+boundary is local and adds no network access or macOS permission. Owner-only
+directories and configured image limits are wired through app startup, while
+`PinnedSlotImageReconciliationService` and `PinnedSlotImageStorage.storageUsage()`
+provide conservative orphan reconciliation and separate original/thumbnail
+storage accounting boundaries.
 
 `PinnedSlotsViewModel` is the MainActor presentation boundary. It loads nine
 ordered slots, moves repository/image work off the main actor, assigns History

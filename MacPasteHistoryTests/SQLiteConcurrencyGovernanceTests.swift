@@ -223,6 +223,66 @@ final class SQLiteConcurrencyGovernanceTests: XCTestCase {
         XCTAssertEqual(persisted.usage.pasteCount, iterations)
     }
 
+    func testSharedConnection_whenHistoryCapturesAndTagMutationsOverlap_shouldNeverDeadlockTagRevisionLockOrder() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        let collectionRepository = SmartCollectionRepository(database: temporary.connection)
+        _ = try collectionRepository.create(name: "Concurrent Work", query: "tag:Work")
+        let seed = try historyRepository.saveText("seed item", sourceApp: "Editor", sourceBundleID: "com.example.editor")
+        let tag = try tagRepository.createOrReuseTag(named: "Work")
+
+        let iterations = 80
+        let group = DispatchGroup()
+        let errorLock = NSLock()
+        var recordedErrors: [Error] = []
+
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                do {
+                    _ = try historyRepository.saveText(
+                        "concurrent capture \(index)",
+                        sourceApp: "Editor",
+                        sourceBundleID: "com.example.editor"
+                    )
+                    _ = try historyRepository.fetchHistory(query: HistoryQuery(limit: 5, offset: 0))
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                do {
+                    _ = try tagRepository.attachTag(id: tag.id, toHistoryID: seed.id)
+                    _ = try tagRepository.fetchAllTags()
+                    _ = try tagRepository.fetchTags(forHistoryID: seed.id)
+                    _ = try tagRepository.fetchHistoryIDs(forTagID: tag.id)
+                    _ = try collectionRepository.fetchCollections()
+                    if index.isMultiple(of: 2) {
+                        _ = try tagRepository.detachTag(id: tag.id, fromHistoryID: seed.id)
+                    }
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(recordedErrors.isEmpty, "Unexpected concurrent tag/history errors: \(recordedErrors)")
+    }
+
     private enum ExpectedRollback: Error {
         case rollback
     }

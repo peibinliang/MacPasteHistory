@@ -6,7 +6,8 @@
 
 - 将已发布的 `v1.0.6`（commit `599d31f433d5ae5407c8d8b2f7ed19b891c9c617`，占用 `CFBundleVersion = 8`）合入 `release/v1.1`（合并提交 `45ab335`），解决 20 个重叠文件的代码、工程与文档冲突，完整保留 `v1.0.6` 的后台串行采集、运行期定期清理、面板隐藏生命周期、预览图下采样缓存、正则回溯修复及沙盒重拉起能力，并与 V1.1 的 Pinned Slots（V5）、Tags & Smart Collections（V6）、Application Rules 和 FTS5 Search V2（V7）融合。
 - 新增合并边界回归测试（`tag:` 引号词元在字符串缩短时的安全移除、`ApplicationRule` 拦截与运行期定期清理保护 Pinned Slots、面板隐藏期间新增带标签记录后重开自动刷新激活的 Smart Collection），并修复 `TemporaryDatabase.remove()` 在缺失 `-wal/-shm` 文件上触发的不必要删除尝试；全量 757 项 XCTest（2 项按预期条件跳过）、Xcode 引用校验与隐私日志扫描全部通过。
-- 因 `v1.0.6` 已发布 Build `8`，按先 RED（`a0382b1`）后 GREEN 将 V1.1 候选及正式目标构建号统一升级为 `1.1.0 (9)`，并将 `release-readiness-report.sh` 的公开 `appcast.xml` 漂移检查与差分覆盖率基线对齐至 `v1.0.6` `main` 提交 `599d31f433d5ae5407c8d8b2f7ed19b891c9c617`（`v1.0.6` 无数据库与偏好 schema 变更，V4 迁移基线 fixture 保持不变）。
+- 因 `v1.0.6` 已发布 Build `8`，按先 RED（`a0382b1`）后 GREEN（`a41452e`）将 V1.1 候选及正式目标构建号统一升级为 `1.1.0 (9)`，并将 `release-readiness-report.sh` 的公开 `appcast.xml` 漂移检查与差分覆盖率基线对齐至 `v1.0.6` `main` 提交 `599d31f433d5ae5407c8d8b2f7ed19b891c9c617`（`v1.0.6` 无数据库与偏好 schema 变更，V4 迁移基线 fixture 保持不变）。
+- 经独立只读代码复审与候选证据复验，按先 RED（`201adf2`）后 GREEN 闭环修复全部 `P1`/`P2` 边界问题：统一 `DatabaseConnection.operationLock` → `TagRevisionRegistry.shared.lock` 锁顺序消除后台采集与标签变更的 AB-BA 死锁风险；为共享主库连接的 `PinnedSlotRepository`、`HistoryTagRepository`、`SmartCollectionRepository` 补齐 `database.synchronized` 临界区保护；修复面板隐藏时取消在途搜索及裁剪超首页排序结果后重开丢失后续分页的状态回退；修复 `SearchCandidateCursor` 跨 19 字符旧版时间戳分页与 `saveDerivedText` 微秒时间戳一致性；修复 `verify-v1-1-upgrade-evidence.sh` 的 `--exclude-dir='*.xcresult'` 目录排除及 `coverage-evidence.py verify --expected-base-commit` 基线强校验，并清理 `.superpowers/sdd/` 临时复审产物。
 
 ### V1.0.6 热修复记录
 

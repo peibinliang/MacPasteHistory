@@ -1,5 +1,7 @@
 # V1.1 Release Candidate Implementation Plan
 
+> **Historical planning artifact (2026-08-13):** Written before `v1.0.6 (8)` was published on `main`. The active V1.1 target was subsequently bumped from `1.1.0 (8)` to `1.1.0 (9)` and the public appcast baseline aligned to `v1.0.6` (`599d31f433d5ae5407c8d8b2f7ed19b891c9c617`) in `openspec/changes/prepare-v1-1-release-candidate/` and `docs/release/RELEASE_PREP_GUIDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Prepare a traceable, locally verifiable `1.1.0 (8)` release candidate with commit-scoped DMG/ZIP artifacts, V1.0.5-to-V1.1.0 upgrade evidence, and release gates that cannot confuse an internal RC with a distributable release.

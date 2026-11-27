@@ -851,10 +851,12 @@ verify_supported_macos_evidence() {
     /usr/bin/python3 "$REPO_ROOT/scripts/supported-macos-evidence.py" verify "$1" "$candidate_commit"
 }
 
+RELEASE_BASELINE_COMMIT="599d31f433d5ae5407c8d8b2f7ed19b891c9c617"
+
 verify_coverage_evidence() {
     require_physical_absolute_input "$1" file || return 1
     [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
-    /usr/bin/python3 "$REPO_ROOT/scripts/coverage-evidence.py" verify "$1" "$candidate_commit"
+    /usr/bin/python3 "$REPO_ROOT/scripts/coverage-evidence.py" verify "$1" "$candidate_commit" --expected-base-commit "$RELEASE_BASELINE_COMMIT"
 }
 
 verify_scale_evidence() {
@@ -1000,7 +1002,7 @@ else
     fi
 fi
 
-public_appcast_baseline_commit="599d31f433d5ae5407c8d8b2f7ed19b891c9c617"
+public_appcast_baseline_commit="$RELEASE_BASELINE_COMMIT"
 public_appcast_candidate_commit="$(git rev-parse HEAD)"
 if [[ "$candidate_commit" =~ ^[0-9a-f]{40}$ ]]; then
     public_appcast_candidate_commit="$candidate_commit"

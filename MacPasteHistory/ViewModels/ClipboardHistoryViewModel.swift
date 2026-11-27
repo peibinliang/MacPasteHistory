@@ -96,6 +96,9 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
             }
         } else {
             isPanelVisible = false
+            if historyLoadTask != nil || isSearchLoading {
+                hasPendingHistoryRefresh = true
+            }
             historyLoadTask?.cancel()
             historyLoadTask = nil
             searchLifecycle.invalidate()
@@ -315,14 +318,14 @@ final class ClipboardHistoryViewModel: ObservableObject, ClipboardContentWriting
         guard let searchCoordinator else { loadHistory(); return }
         let filters = SearchUIFilters(selectedSourceOption: selectedSourceOption, selectedContentType: selectedContentType, isFavoritesOnly: isFavoritesOnly, selectedTimeRange: selectedTimeRange)
         let loadedItems = items
+        isSearchLoading = true
         let task = Task { [weak self] in
-            guard self?.isCurrentSearchRequest(requestID) == true else { return }
-            await searchCoordinator.cancelCurrentSearch()
-            guard self?.isCurrentSearchRequest(requestID) == true else { return }
-            self?.isSearchLoading = true
             defer {
                 self?.finishSearchRequest(requestID)
             }
+            guard self?.isCurrentSearchRequest(requestID) == true else { return }
+            await searchCoordinator.cancelCurrentSearch()
+            guard self?.isCurrentSearchRequest(requestID) == true else { return }
             let immediate = await searchCoordinator.immediateResults(
                 input: text,
                 loadedItems: loadedItems,

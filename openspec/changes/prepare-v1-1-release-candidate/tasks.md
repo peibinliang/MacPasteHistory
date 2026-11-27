@@ -52,7 +52,7 @@
 
 - [x] 7.1 Give an independent QA reviewer read-only access to artifacts, manifests, checksums, tests, coverage, builds, scale results, upgrade evidence, manual QA provenance, OpenSpec state, and privacy scans.
 - [x] 7.2 Give an independent reviewer the complete release-branch diff, QA findings, and evidence for correctness, privacy, migration, rollback, update identity, signing, notarization, appcast isolation, missing tests, and unrelated-change review.
-- [ ] 7.3 Address every P0/P1 finding through a new tests-first RED/GREEN loop and rerun affected focused, full, strict-validation, build, privacy, and scale gates.
+- [x] 7.3 Address every P0/P1 finding through a new tests-first RED/GREEN loop and rerun affected focused, full, strict-validation, build, privacy, and scale gates.
 - [ ] 7.4 Record only evidence-backed task state, retained artifacts, warnings, blockers, unresolved decisions, and QA/reviewer results in the final readiness report.
 
 ## 8. Final Authorization Boundaries

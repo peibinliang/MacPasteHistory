@@ -51,8 +51,8 @@ final class HistoryTagRepository {
 
     func renameTag(id: Int64, to name: String) throws -> HistoryTag {
         let identity = try UnicodeIdentityNormalizer.tagName(name)
-        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
-            try database.inTransaction {
+        return try database.synchronized {
+            let result = try database.inTransaction {
                 guard let existing = try fetchTag(id: id) else {
                     throw HistoryTagRepositoryError.tagNotFound
                 }
@@ -84,12 +84,15 @@ final class HistoryTagRepository {
                 }
                 return (value: renamed, changed: true)
             }
+            if result.changed {
+                _ = TagRevisionRegistry.shared.advance(for: database.databaseURL)
+            }
+            return result.value
         }
-        return mutation.value
     }
 
     func deleteTag(id: Int64) throws {
-        _ = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
+        try database.synchronized {
             try database.inTransaction {
                 guard try fetchTag(id: id) != nil else {
                     throw HistoryTagRepositoryError.tagNotFound
@@ -100,15 +103,15 @@ final class HistoryTagRepository {
                 guard sqlite3_step(statement) == SQLITE_DONE else {
                     throw DatabaseError.stepFailed(database.lastErrorMessage)
                 }
-                return (value: (), changed: true)
             }
+            _ = TagRevisionRegistry.shared.advance(for: database.databaseURL)
         }
     }
 
     @discardableResult
     func attachTag(id tagID: Int64, toHistoryID historyID: Int64) throws -> ClipboardHistoryItem {
-        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
-            try database.inTransaction {
+        try database.synchronized {
+            let result = try database.inTransaction {
                 guard try historyExists(id: historyID) else {
                     throw HistoryTagRepositoryError.historyNotFound
                 }
@@ -129,17 +132,20 @@ final class HistoryTagRepository {
                 }
                 return (value: try affectedHistoryItem(id: historyID), changed: changed)
             }
+            let revision = result.changed
+                ? TagRevisionRegistry.shared.advance(for: database.databaseURL)
+                : TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
+            return result.value.withTagSnapshot(
+                tags: result.value.tags,
+                revision: revision
+            )
         }
-        return mutation.value.withTagSnapshot(
-            tags: mutation.value.tags,
-            revision: mutation.revision
-        )
     }
 
     @discardableResult
     func detachTag(id tagID: Int64, fromHistoryID historyID: Int64) throws -> ClipboardHistoryItem {
-        let mutation = try TagRevisionRegistry.shared.performMutation(for: database.databaseURL) {
-            try database.inTransaction {
+        try database.synchronized {
+            let result = try database.inTransaction {
                 guard try historyExists(id: historyID) else {
                     throw HistoryTagRepositoryError.historyNotFound
                 }
@@ -156,61 +162,73 @@ final class HistoryTagRepository {
                 guard sqlite3_step(statement) == SQLITE_DONE else {
                     throw DatabaseError.stepFailed(database.lastErrorMessage)
                 }
-                let changed = sqlite3_changes(database.handle) > 0
+                guard let handle = database.handle else {
+                    throw DatabaseError.stepFailed("Database is closed")
+                }
+                let changed = sqlite3_changes(handle) > 0
                 return (value: try affectedHistoryItem(id: historyID), changed: changed)
             }
+            let revision = result.changed
+                ? TagRevisionRegistry.shared.advance(for: database.databaseURL)
+                : TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
+            return result.value.withTagSnapshot(
+                tags: result.value.tags,
+                revision: revision
+            )
         }
-        return mutation.value.withTagSnapshot(
-            tags: mutation.value.tags,
-            revision: mutation.revision
-        )
     }
 
     func fetchAllTags() throws -> [HistoryTag] {
-        let statement = try database.prepare(
-            """
-            SELECT id, name, normalized_key, created_at, updated_at
-            FROM tags
-            ORDER BY id ASC;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-        return try collectTags(from: statement)
+        try database.synchronized {
+            let statement = try database.prepare(
+                """
+                SELECT id, name, normalized_key, created_at, updated_at
+                FROM tags
+                ORDER BY id ASC;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
+            return try collectTags(from: statement)
+        }
     }
 
     func fetchTags(forHistoryID historyID: Int64) throws -> [HistoryTag] {
-        guard try historyExists(id: historyID) else {
-            throw HistoryTagRepositoryError.historyNotFound
+        try database.synchronized {
+            guard try historyExists(id: historyID) else {
+                throw HistoryTagRepositoryError.historyNotFound
+            }
+            let statement = try database.prepare(
+                """
+                SELECT t.id, t.name, t.normalized_key, t.created_at, t.updated_at
+                FROM tags t
+                INNER JOIN history_tags ht ON ht.tag_id = t.id
+                WHERE ht.history_id = ?
+                ORDER BY t.id ASC;
+                """
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt64(historyID, to: statement, index: 1)
+            return try collectTags(from: statement)
         }
-        let statement = try database.prepare(
-            """
-            SELECT t.id, t.name, t.normalized_key, t.created_at, t.updated_at
-            FROM tags t
-            INNER JOIN history_tags ht ON ht.tag_id = t.id
-            WHERE ht.history_id = ?
-            ORDER BY t.id ASC;
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-        try bindInt64(historyID, to: statement, index: 1)
-        return try collectTags(from: statement)
     }
 
     func fetchHistoryIDs(forTagID tagID: Int64) throws -> [Int64] {
-        let statement = try database.prepare(
-            "SELECT history_id FROM history_tags WHERE tag_id = ? ORDER BY history_id ASC;"
-        )
-        defer { sqlite3_finalize(statement) }
-        try bindInt64(tagID, to: statement, index: 1)
-        var historyIDs: [Int64] = []
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW:
-                historyIDs.append(sqlite3_column_int64(statement, 0))
-            case SQLITE_DONE:
-                return historyIDs
-            default:
-                throw DatabaseError.stepFailed(database.lastErrorMessage)
+        try database.synchronized {
+            let statement = try database.prepare(
+                "SELECT history_id FROM history_tags WHERE tag_id = ? ORDER BY history_id ASC;"
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt64(tagID, to: statement, index: 1)
+            var historyIDs: [Int64] = []
+            while true {
+                switch sqlite3_step(statement) {
+                case SQLITE_ROW:
+                    historyIDs.append(sqlite3_column_int64(statement, 0))
+                case SQLITE_DONE:
+                    return historyIDs
+                default:
+                    throw DatabaseError.stepFailed(database.lastErrorMessage)
+                }
             }
         }
     }

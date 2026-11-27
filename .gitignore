@@ -2,6 +2,7 @@
 DerivedData/
 build/
 .worktrees/
+.superpowers/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/

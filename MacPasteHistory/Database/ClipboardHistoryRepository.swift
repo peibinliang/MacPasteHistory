@@ -520,12 +520,13 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
                     derived_from_history_id, derived_action_id, derived_action_summary, derived_at,
                     derived_source_preview, derived_source_hash
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1,
-                        ?, ?, ?, CURRENT_TIMESTAMP, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1,
+                        ?, ?, ?, ?, ?, ?);
                 """
             )
             defer { sqlite3_finalize(statement) }
 
+            let derivedTimestamp = dateFormatter.string(from: Date())
             try bindText(ClipboardContentType.text.rawValue, to: statement, index: 1)
             try bindText(normalizedText, to: statement, index: 2)
             try bindText(AppBrand.displayName, to: statement, index: 3)
@@ -537,11 +538,14 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
             try bindDouble(request.detection.confidence, to: statement, index: 9)
             try bindInt(request.detection.version, to: statement, index: 10)
             try bindText(dateFormatter.string(from: request.detection.detectedAt), to: statement, index: 11)
-            try bindInt64(request.sourceHistoryID, to: statement, index: 12)
-            try bindText(request.actionID, to: statement, index: 13)
-            try bindText(request.actionSummary, to: statement, index: 14)
-            try bindText(request.sourcePreview, to: statement, index: 15)
-            try bindText(request.sourceHash, to: statement, index: 16)
+            try bindText(derivedTimestamp, to: statement, index: 12)
+            try bindText(derivedTimestamp, to: statement, index: 13)
+            try bindInt64(request.sourceHistoryID, to: statement, index: 14)
+            try bindText(request.actionID, to: statement, index: 15)
+            try bindText(request.actionSummary, to: statement, index: 16)
+            try bindText(derivedTimestamp, to: statement, index: 17)
+            try bindText(request.sourcePreview, to: statement, index: 18)
+            try bindText(request.sourceHash, to: statement, index: 19)
             try stepUpdate(statement)
 
             let itemID = database.lastInsertedRowID
@@ -651,9 +655,25 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
             items: pageItems,
             nextCursor: SearchCandidateCursor(
                 lastCapturedAt: lastItem.displayDate,
-                id: lastItem.id
+                id: lastItem.id,
+                rawLastCapturedAt: try rawLastCapturedAt(forHistoryID: lastItem.id)
             )
         )
+    }
+
+    private func rawLastCapturedAt(forHistoryID id: Int64) throws -> String? {
+        try database.synchronized {
+            let statement = try database.prepare(
+                "SELECT last_captured_at FROM clipboard_history WHERE id = ? LIMIT 1;"
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt64(id, to: statement, index: 1)
+            guard sqlite3_step(statement) == SQLITE_ROW,
+                  let text = sqlite3_column_text(statement, 0) else {
+                return nil
+            }
+            return String(cString: text)
+        }
     }
 
     private func fetchSearchCandidates(query: SearchCandidateSQL) throws -> [ClipboardHistoryItem] {
@@ -1360,7 +1380,7 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     private func bindInt(_ value: Int, to statement: OpaquePointer?, index: Int32) throws {
-        guard sqlite3_bind_int(statement, index, Int32(value)) == SQLITE_OK else {
+        guard sqlite3_bind_int64(statement, index, Int64(value)) == SQLITE_OK else {
             throw DatabaseError.bindFailed(database.lastErrorMessage)
         }
     }

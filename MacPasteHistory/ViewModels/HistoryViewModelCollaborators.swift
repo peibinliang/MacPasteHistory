@@ -94,8 +94,7 @@ final class HistoryListCoordinator: HistoryListCoordinating {
 
     func trimToFirstPage(retainedCount: Int, hasMore: Bool) {
         if isShowingRankedResults {
-            visibleCandidateCount = retainedCount
-            rankedCandidates = Array(rankedCandidates.prefix(retainedCount))
+            visibleCandidateCount = min(retainedCount, rankedCandidates.count)
         } else {
             currentOffset = retainedCount
             canLoadMore = hasMore
