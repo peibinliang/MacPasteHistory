@@ -66,6 +66,7 @@ create_fixture() {
     mkdir -p "$FIXTURE/focused-upgrade-tests.xcresult"
     : >"$FIXTURE/.upgrade-evidence-test-fixture"
     /usr/bin/plutil -create xml1 "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
+    /usr/bin/plutil -insert LinkedStub -string /usr/lib/libSystem.B.tbd "$FIXTURE/focused-upgrade-tests.xcresult/Info.plist"
     local cleanup_source="$FIXTURE/focused-upgrade-tests.xcresult/cleanup-race.plist"
     /usr/bin/plutil -create xml1 "$cleanup_source"
     /usr/bin/plutil -insert testIdentifier -string \

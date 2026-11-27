@@ -378,6 +378,72 @@ final class ClipboardHistoryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.items.first?.textContent, "captured while hidden")
     }
 
+    func testSetPanelVisible_whenHiddenDuringInFlightSearch_shouldResumeFullSearchOnReopen() async throws {
+        let seedItem = try repository.saveText("seed match", sourceApp: nil, sourceBundleID: nil)
+        let indexedItem = try repository.saveText("indexed deep match", sourceApp: nil, sourceBundleID: nil)
+        let coordinator = GateableSearchCoordinator(
+            immediateItems: [seedItem],
+            fullItems: [seedItem, indexedItem]
+        )
+        viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: ClipboardWriter(pasteboard: pasteboard, restorationState: ClipboardRestorationState()),
+            pageSize: 2,
+            searchCoordinator: coordinator
+        )
+
+        await coordinator.setBlockFullSearch(true)
+        viewModel.updateSearchText("match")
+        for _ in 0..<200 where viewModel.items.map(\.id) != [seedItem.id] {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(viewModel.items.map(\.id), [seedItem.id])
+        XCTAssertTrue(viewModel.isSearchLoading)
+
+        viewModel.setPanelVisible(false)
+        await coordinator.setBlockFullSearch(false)
+        viewModel.setPanelVisible(true)
+        for _ in 0..<200 where viewModel.items.count != 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        XCTAssertEqual(viewModel.items.map(\.id), [seedItem.id, indexedItem.id])
+    }
+
+    func testSetPanelVisible_whenHiddenAfterScrollingRankedResultsPastFirstPage_shouldRestorePaginationOnReopen() async throws {
+        let first = try repository.saveText("ranked one", sourceApp: nil, sourceBundleID: nil)
+        let second = try repository.saveText("ranked two", sourceApp: nil, sourceBundleID: nil)
+        let third = try repository.saveText("ranked three", sourceApp: nil, sourceBundleID: nil)
+        let coordinator = GateableSearchCoordinator(
+            immediateItems: [first, second, third],
+            fullItems: [first, second, third]
+        )
+        viewModel = ClipboardHistoryViewModel(
+            repository: repository,
+            writer: ClipboardWriter(pasteboard: pasteboard, restorationState: ClipboardRestorationState()),
+            pageSize: 2,
+            searchCoordinator: coordinator
+        )
+
+        viewModel.updateSearchText("ranked")
+        for _ in 0..<200 where viewModel.items.count != 2 || viewModel.isSearchLoading {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        viewModel.loadMoreIfNeeded(currentItem: viewModel.items.last)
+        XCTAssertEqual(viewModel.items.map(\.id), [first.id, second.id, third.id])
+
+        viewModel.setPanelVisible(false)
+        XCTAssertEqual(viewModel.items.count, 2)
+
+        viewModel.setPanelVisible(true)
+        for _ in 0..<200 where viewModel.isSearchLoading {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        viewModel.loadMoreIfNeeded(currentItem: viewModel.items.last)
+
+        XCTAssertEqual(viewModel.items.map(\.id), [first.id, second.id, third.id])
+    }
+
     func testHistoryTimelineView_shouldTriggerLoadMoreOnlyForLastItemInLastSection() {
         XCTAssertFalse(
             HistoryTimelineView.shouldTriggerLoadMore(
@@ -457,6 +523,52 @@ private struct NoopSearchCoordinator: SearchCoordinating {
     }
 
     func cancelCurrentSearch() async {}
+}
+
+private actor GateableSearchCoordinator: SearchCoordinating {
+    private let immediateItems: [ClipboardHistoryItem]
+    private let fullItems: [ClipboardHistoryItem]
+    private var blockFullSearch = false
+
+    init(immediateItems: [ClipboardHistoryItem], fullItems: [ClipboardHistoryItem]) {
+        self.immediateItems = immediateItems
+        self.fullItems = fullItems
+    }
+
+    func setBlockFullSearch(_ shouldBlock: Bool) {
+        blockFullSearch = shouldBlock
+    }
+
+    func immediateResults(input: String, loadedItems: [ClipboardHistoryItem], filters: SearchUIFilters) async -> SearchResponse {
+        makeResponse(input: input, items: immediateItems, isCurrent: true)
+    }
+
+    func search(input: String, loadedItems: [ClipboardHistoryItem], filters: SearchUIFilters) async -> SearchResponse {
+        while blockFullSearch {
+            if Task.isCancelled {
+                return makeResponse(input: input, items: [], isCurrent: false)
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        if Task.isCancelled {
+            return makeResponse(input: input, items: [], isCurrent: false)
+        }
+        return makeResponse(input: input, items: fullItems, isCurrent: true)
+    }
+
+    func cancelCurrentSearch() async {}
+
+    private func makeResponse(input: String, items: [ClipboardHistoryItem], isCurrent: Bool) -> SearchResponse {
+        let parsed = SearchQueryParser().parse(input)
+        let results = items.enumerated().map { offset, item in
+            RankedSearchResult(
+                item: item,
+                score: Double(100 - offset),
+                matchedTerms: parsed.terms
+            )
+        }
+        return SearchResponse(parsedQuery: parsed, results: results, isCurrent: isCurrent, errorDescription: nil)
+    }
 }
 
 private actor CancellationObservingHistorySnapshotLoader: HistoryListSnapshotLoading {

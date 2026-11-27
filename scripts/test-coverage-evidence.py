@@ -152,6 +152,24 @@ class FullXCTestBindingTests(unittest.TestCase):
             "xcodebuild test -enableCodeCoverage YES -enableCodeCoverage NO"
         ))
 
+    def test_verify_enforces_expected_base_commit_when_supplied(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence_path = pathlib.Path(temporary) / "coverage-evidence.json"
+            record = {
+                "schemaVersion": 1, "kind": "differential-coverage", "status": "PASS",
+                "candidateCommit": "a" * 40, "baseCommit": "b" * 40,
+                "evidenceRunID": "run-1", "fullXCTestEvidence": "/tmp/full.json",
+                "fullXCTestEvidenceSha256": "c" * 64, "xcresult": "/tmp/full.xcresult",
+                "xcresultTreeSha256": "d" * 64, "xccovReport": "/tmp/xccov.json",
+                "xccovReportSha256": "e" * 64, "changedLinesReport": "/tmp/changed.json",
+                "changedLinesReportSha256": "f" * 64, "coveredExecutableLines": 10,
+                "executableLines": 10, "percentage": 100.0,
+            }
+            evidence_path.write_bytes(coverage.json_bytes(record))
+            with mock.patch.object(coverage, "valid_commit"):
+                with self.assertRaises(coverage.EvidenceError):
+                    coverage.verify(evidence_path, "a" * 40, expected_base="9" * 40)
+
 
 if __name__ == "__main__":
     unittest.main()

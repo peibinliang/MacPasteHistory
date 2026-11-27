@@ -45,6 +45,40 @@ final class SearchCandidatePagingTests: XCTestCase {
         XCTAssertNil(pages.last?.nextCursor)
     }
 
+    func testIndexedCandidatePages_whenLegacy19CharTimestampRowsSpanPageBoundary_shouldAdvanceWithoutDuplicates() async throws {
+        for index in 0..<120 {
+            let text = "legacy nineteen literal \(index)"
+            try temporaryDatabase.connection.execute(
+                """
+                INSERT INTO clipboard_history (
+                    content_type, text_content, content_hash, text_length,
+                    searchable_text, first_captured_at, last_captured_at, capture_count
+                ) VALUES (
+                    'text', '\(text)', 'legacy-19-hash-\(index)', \(text.count),
+                    '\(text)', '2026-08-12 12:00:00', '2026-08-12 12:00:00', 1
+                );
+                """
+            )
+        }
+        let request = candidateRequest(query: "legacy nineteen literal")
+        let provider = SearchCandidateProvider(databaseURL: temporaryDatabase.url)
+
+        var pages: [SearchCandidatePage] = []
+        var cursor: SearchCandidateCursor?
+        for _ in 0..<5 {
+            let page = try await provider.indexedCandidatePage(for: request, after: cursor, pageSize: 100)
+            pages.append(page)
+            cursor = page.nextCursor
+            if cursor == nil {
+                break
+            }
+        }
+
+        XCTAssertNil(cursor, "Keyset cursor failed to terminate across 19-char legacy timestamps")
+        XCTAssertEqual(pages.map(\.items.count), [100, 20])
+        XCTAssertEqual(Set(pages.flatMap(\.items).map(\.id)).count, 120)
+    }
+
     func testIndexedCandidatePages_shouldApplyTagFilterBeforePageLimit() async throws {
         let baseDate = Date(timeIntervalSince1970: 1_710_000_000)
         let tagRepository = HistoryTagRepository(database: temporaryDatabase.connection)

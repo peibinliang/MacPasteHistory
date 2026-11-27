@@ -179,6 +179,50 @@ final class SQLiteConcurrencyGovernanceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: temporary.url.path + "-shm"))
     }
 
+    func testSharedConnection_whenPinnedSlotUsageRacesWithRolledBackTransactions_shouldPreserveEveryUsageIncrement() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let pinnedRepository = PinnedSlotRepository(database: temporary.connection)
+        let slotNumber = try PinnedSlotNumber(validating: 1)
+        _ = try pinnedRepository.assign(.customText("concurrent slot"), to: slotNumber, expecting: .empty)
+
+        let iterations = 120
+        let group = DispatchGroup()
+        let errorLock = NSLock()
+        var recordedErrors: [Error] = []
+
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                try? temporary.connection.inTransaction {
+                    try self.insertRawText("rollback-\(index)", hash: "rollback-hash-\(index)", into: temporary.connection)
+                    throw ExpectedRollback.rollback
+                }
+            }
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            for _ in 0..<iterations {
+                do {
+                    try pinnedRepository.recordPaste(slotNumber: slotNumber, at: Date())
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(recordedErrors.isEmpty, "Unexpected concurrent errors: \(recordedErrors)")
+        let persisted = try XCTUnwrap(pinnedRepository.fetchSlot(slotNumber))
+        XCTAssertEqual(persisted.usage.pasteCount, iterations)
+    }
+
     private enum ExpectedRollback: Error {
         case rollback
     }
