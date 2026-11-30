@@ -166,9 +166,23 @@ then
     add_failure "JSON escaping/injection fixture did not round-trip as inert data"
 fi
 
+missing_decisions="$TEST_ROOT/pending-decisions-unresolved.md"
+cat >"$missing_decisions" <<'EOF'
+| 编号 | 状态 | 阶段 |
+|---|---|---|
+| PD-014 | 待决策 | 阻断项 |
+| PD-015 | 待决策 | 阻断项 |
+| PD-016 | 待决策 | 阻断项 |
+| PD-017 | 待决策 | 阻断项 |
+| PD-018 | 待决策 | 阻断项 |
+| PD-019 | 待决策 | 阻断项 |
+| PD-020 | 待决策 | 阻断项 |
+EOF
 missing_json="$TEST_ROOT/missing.json"
 set +e
 env PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    MACPASTE_READINESS_TEST_MODE=1 \
+    MACPASTE_PENDING_DECISIONS_PATH="$missing_decisions" \
     "$REPORT" \
     --skip-xcodegen \
     --skip-release-smoke \
@@ -380,6 +394,104 @@ for expected in \
     grep -Fqi "$expected" "$manual_blank_output" \
         || add_failure "manual record did not reject missing attestation field: $expected"
 done
+
+# Non-strict-final (--allow-adhoc) readiness with a verified candidate ZIP and
+# isolated --candidate-appcast must not fail under bash 3.2 `set -u` when
+# `sparkle_signature_gate_args` is empty, and must mark `Candidate appcast artifact integrity` PASS.
+adhoc_rc_sha="0123456789ab"
+adhoc_rc_name="rc.$adhoc_rc_sha"
+adhoc_rc_commit="0123456789ab0123456789ab0123456789ab0123"
+adhoc_rc_dir="$TEST_ROOT/adhoc-rc-appcast"
+adhoc_rc_app="$adhoc_rc_dir/app-stage/粘易.app"
+mkdir -p "$adhoc_rc_app/Contents/MacOS" "$adhoc_rc_dir/isolated"
+cp "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string 9 "$adhoc_rc_app/Contents/Info.plist"
+cp /usr/bin/true "$adhoc_rc_app/Contents/MacOS/粘易"
+chmod +x "$adhoc_rc_app/Contents/MacOS/粘易"
+adhoc_entitlements="$adhoc_rc_dir/entitlements.plist"
+/usr/bin/plutil -create xml1 "$adhoc_entitlements"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' "$adhoc_entitlements"
+/usr/bin/codesign --force --deep --sign - --entitlements "$adhoc_entitlements" "$adhoc_rc_app" >/dev/null
+adhoc_zip_name="MacPasteHistory-1.1.0-9-$adhoc_rc_name.zip"
+adhoc_zip_path="$adhoc_rc_dir/$adhoc_zip_name"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$adhoc_rc_app" "$adhoc_zip_path"
+(
+    cd "$adhoc_rc_dir"
+    /usr/bin/shasum -a 256 "$adhoc_zip_name" >"$adhoc_zip_name.sha256"
+)
+adhoc_zip_sha="$(awk '{print $1}' "$adhoc_zip_path.sha256")"
+adhoc_app_sha="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$adhoc_rc_app")"
+adhoc_zip_len="$(/usr/bin/stat -f '%z' "$adhoc_zip_path")"
+adhoc_sig="$(/bin/dd if=/dev/zero bs=64 count=1 2>/dev/null | /usr/bin/base64 | /usr/bin/tr -d '\r\n')"
+adhoc_appcast_path="$adhoc_rc_dir/isolated/candidate-appcast.xml"
+cat >"$adhoc_appcast_path" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Candidate fixture</title>
+    <item>
+      <title>1.1.0</title>
+      <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+      <sparkle:version>9</sparkle:version>
+      <enclosure url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/$adhoc_zip_name" length="$adhoc_zip_len" type="application/octet-stream" sparkle:edSignature="$adhoc_sig" />
+    </item>
+  </channel>
+</rss>
+EOF
+adhoc_manifest_path="$adhoc_rc_dir/release-candidate-manifest.md"
+cat >"$adhoc_manifest_path" <<EOF
+# V1.1 Release Candidate
+
+| Field | Value |
+|---|---|
+| Git commit | \`$adhoc_rc_commit\` |
+| Candidate name | \`$adhoc_rc_name\` |
+| Version / build | \`1.1.0 (9)\` |
+| Bundle identifier | \`com.peibin.MacPasteHistory\` |
+| Zip | \`$adhoc_zip_name\` |
+| SHA-256 file | \`$adhoc_zip_name.sha256\` |
+| App SHA-256 | \`$adhoc_app_sha\` |
+| Source app SHA-256 | \`$adhoc_app_sha\` |
+| Archive SHA-256 | \`$adhoc_zip_sha\` |
+| DMG SHA-256 | \`$adhoc_zip_sha\` |
+| DMG app SHA-256 | \`$adhoc_app_sha\` |
+EOF
+adhoc_appcast_json="$TEST_ROOT/adhoc-candidate-appcast.json"
+set +e
+"$REPORT" \
+    --skip-xcodegen --skip-release-smoke --skip-install-preflight --allow-adhoc \
+    --candidate-manifest "$adhoc_manifest_path" \
+    --candidate-zip "$adhoc_zip_path" \
+    --candidate-appcast "$adhoc_appcast_path" \
+    --json-output "$adhoc_appcast_json" \
+    >"$TEST_ROOT/adhoc-candidate-appcast.out" 2>&1
+adhoc_appcast_status=$?
+set -e
+if grep -Fq 'unbound variable' "$TEST_ROOT/adhoc-candidate-appcast.out"; then
+    add_failure "non-strict-final --candidate-appcast crashed with unbound variable under bash 3.2 set -u"
+elif [[ "$adhoc_appcast_status" -eq 0 ]]; then
+    add_failure "non-strict-final partial-evidence run unexpectedly exited 0"
+elif [[ ! -s "$adhoc_appcast_json" ]]; then
+    add_failure "non-strict-final --candidate-appcast failed to emit JSON summary"
+elif ! /usr/bin/python3 - "$adhoc_appcast_json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+checks = {row["name"]: row for row in payload["checks"]}
+if checks.get("Candidate appcast artifact integrity", {}).get("status") != "PASS":
+    raise SystemExit(f"Candidate appcast artifact integrity did not pass: {checks.get('Candidate appcast artifact integrity')}")
+for pd in ("PD-014", "PD-015", "PD-016", "PD-017", "PD-018"):
+    row = checks.get(f"Product decision {pd}", {})
+    if row.get("status") != "PASS":
+        raise SystemExit(f"Expected {pd} PASS on live resolved/waived decisions, got: {row}")
+for pd in ("PD-019", "PD-020"):
+    row = checks.get(f"Product decision {pd}", {})
+    if row.get("status") != "FAIL":
+        raise SystemExit(f"Expected non-waivable {pd} FAIL without upgrade/XCTest evidence, got: {row}")
+PY
+then
+    add_failure "non-strict-final --candidate-appcast did not pass Candidate appcast artifact integrity and PD-014..PD-020 contract"
+fi
 
 echo "# V1.1 Release Readiness Self-Test"
 echo
