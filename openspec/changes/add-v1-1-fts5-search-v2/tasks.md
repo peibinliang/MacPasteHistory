@@ -7,7 +7,7 @@
 
 ## 2. TDD RED Checkpoint
 
-- [ ] 2.1 Add failing V7 tests for FTS5/trigram capability probing, external-content schema and three triggers, transactional backfill, integrity/coverage verification, schema-version advancement, and complete rollback on every migration-stage failure.
+- [x] 2.1 Add failing V7 tests for FTS5/trigram capability probing, external-content schema and three triggers, transactional backfill, integrity/coverage verification, schema-version advancement, and complete rollback on every migration-stage failure.
 - [x] 2.2 Add failing search tests for quoted literal `MATCH` encoding, embedded quotes and FTS metacharacters, bound parameters, old-record recall beyond 500, and rejection of raw user-controlled FTS syntax.
 - [x] 2.3 Add failing tests for application, content-type, favorite, date, and relational V6 tag filter intersections, including `tag:<name>` values that resemble SQL or FTS syntax.
 - [x] 2.4 Add failing compatibility tests for one- and two-tokenizer-character terms, Chinese, mixed-script boundaries, Emoji, normalization edge cases, fuzzy-only candidates, bounded fallback behavior, union deduplication, and final matcher/ranker equivalence.
@@ -30,7 +30,7 @@
 - [x] 4.2 Implement the private literal `MATCH` encoder so parsed non-empty keyword terms become quoted phrases, embedded quotes are doubled, operands are internally joined with `AND`, and the final expression is always passed as a bound value.
 - [x] 4.3 Replace the fixed 500-row keyword recall path with an FTS-to-history join for FTS-compatible terms while leaving user input, tags, and all structured filter values outside raw SQL and raw FTS syntax.
 - [x] 4.4 Apply application, content-type, favorite, date, and V6 relational tag predicates authoritatively to indexed recall, including multiple simultaneous filters and empty-result intersections.
-- [ ] 4.5 Stream or page common indexed candidate sets with cancellation checks and bounded memory, without restoring a silent age/count ceiling that can hide valid literal matches.
+- [x] 4.5 Stream or page common indexed candidate sets with cancellation checks and bounded memory, without restoring a silent age/count ceiling that can hide valid literal matches.
 - [x] 4.6 Route indexed candidates through the unchanged public `SearchTextMatcher` and `SearchRanker`, and prove FTS score never changes visible product ordering.
 - [x] 4.7 Map parser, prepare, bind, and FTS execution failures to existing safe search errors while logging only categories and counts, never queries, generated `MATCH`, clipboard content, tags, or index payloads.
 
@@ -56,7 +56,7 @@
 
 - [x] 7.1 Run all V7 migration, safe-query, indexed recall, structured-filter, compatibility, mutation, integrity, rebuild, cancellation, and ranking tests until the complete focused suite is GREEN.
 - [x] 7.2 Review production changes for main-actor database work, accidental WAL enablement, unbounded fallback, raw SQL/FTS interpolation, sensitive logging, destructive migration behavior, and unrelated refactors.
-- [ ] 7.3 Commit the GREEN implementation checkpoint only after the same focused tests used for the RED checkpoint pass and the test-to-requirement traceability matrix is complete.
+- [x] 7.3 Commit the GREEN implementation checkpoint only after the same focused tests used for the RED checkpoint pass and the test-to-requirement traceability matrix is complete.
 
 ## 8. Scale And Performance Gates
 
@@ -64,7 +64,7 @@
 - [x] 8.2 At each dataset tier, verify exact expected ID membership and SearchRanker ordering for indexed literals, every structured-filter intersection, compatibility queries, cancellation, migration/backfill, and rebuild.
 - [x] 8.3 After warm-up outside the main actor, measure end-to-end selective/common-query p95 latency and block release unless it is at most 100 ms for 10k, 250 ms for 50k, and 500 ms for 100k rows.
 - [x] 8.4 Record hardware, OS, SQLite capabilities, command, fixture seed, sample count, `DELETE` journal confirmation, latency distribution, rebuild/backfill duration, and peak memory so results are reproducible.
-- [ ] 8.5 Fail the release gate for any missed ID, unexpected ordering, stale publication, integrity failure, main-thread work, unbounded fallback, memory regression, or exceeded tier budget, and record any requested gate exception in the pending-decision list before proceeding.
+- [x] 8.5 Fail the release gate for any missed ID, unexpected ordering, stale publication, integrity failure, main-thread work, unbounded fallback, memory regression, or exceeded tier budget, and record any requested gate exception in the pending-decision list before proceeding.
 
 ## 9. Integration, Documentation, QA, And Review
 

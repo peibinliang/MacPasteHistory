@@ -1,5 +1,18 @@
 # Development Log
 
+## 2026-11-30
+
+### V1.1 阶段二待决策项裁定落盘与隔离 Ed25519 候选收口
+
+- 根据产品负责人明确裁定更新 `docs/planning/PENDING_DECISIONS.md` 与对应 OpenSpec 任务状态：
+  - `PD-014 = 已豁免（search-v2-memory-semantics）`（接受游标分页读取 + 完整候选集 `SearchRanker` 排序 + 100k Release 基准峰值 RSS 约 155MB 作为 V1.1 内存门禁）；
+  - `PD-015 = 已豁免（v1.1-feature-manual-qa）`（未实际人工执行的 GUI / VoiceOver / 外部粘贴 / 客户端升级行继续如实保持 `⬜ Not run`，绝不伪造通过）；
+  - `PD-016 = 已决策`（确认 Application Rules 即时移除语义）；
+  - `PD-017 = 已豁免（historical-tdd-chronology）`（前向闭环 Tags/FTS 历史分布式 TDD 检查点，不改写历史 Git 提交）；
+  - `PD-018 = 已豁免（supported-macos-14-15）`（本版本以 macOS 26.5.2 全量 XCTest 与 Universal Release 构建为准，不宣称已完成 14/15 实机运行）；
+  - `PD-019 / PD-020 = 已解决`（确认接受本机同 UID 限定威胁模型与描述符锚定清理，配合最新干净候选重采真实升级、清理所有权与全量 XCTest 证据）；
+  - 新增 `PD-028 = 已决策`，记录 V1.1（`1.1.0 (9)`）专属 ad-hoc 分发豁免（明确披露 Gatekeeper 首次打开拦截与跨更新辅助功能权限重授影响，同时保持 `--strict-final` 正式 Developer ID/公证校验器原样不弱化），并使用本机钥匙串 Sparkle Ed25519 私钥生成、验签文件系统隔离的候选 `appcast.xml`（公开 `docs/appcast.xml` 保持未改动）。
+
 ## 2026-11-27
 
 ### V1.1 分支合并 V1.0.6 热修复并对齐 `1.1.0 (9)` 基线

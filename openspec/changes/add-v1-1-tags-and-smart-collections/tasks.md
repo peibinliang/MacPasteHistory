@@ -2,7 +2,7 @@
 
 - [x] 1.1 Confirm `add-v1-1-pinned-slots` has landed migration V5 on `release/v1.1`, record the V1–V5 schema baseline, and reserve this change exclusively for immutable additive migration V6.
 - [x] 1.2 Inventory the existing structured-search parser, immediate loaded-item filter, database candidate provider, generation ownership, History hydration, cleanup, Clear All Data, localization, and repository transaction boundaries without changing production behavior.
-- [ ] 1.3 Run the current file-reference validation, focused search/database tests, complete test suite, Debug build, and privacy-log scan; record baseline failures separately from this change.
+- [x] 1.3 Run the current file-reference validation, focused search/database tests, complete test suite, Debug build, and privacy-log scan; record baseline failures separately from this change.
 - [x] 1.4 Prepare fresh, V1.0.5 V4, and Pinned Slots V5 database fixtures plus Unicode Tag/Collection fixtures covering composed/decomposed, compatibility, non-ASCII case, whitespace, Emoji, control characters, and length boundaries.
 
 ## 2. TDD RED Checkpoint
@@ -13,7 +13,7 @@
 - [x] 2.4 Add failing Tag-revision tests proving stale loaded snapshots are suppressed, association/rename/delete mutations re-execute active searches, and superseded asynchronous responses cannot replace newer Tag state.
 - [x] 2.5 Add failing Smart Collection tests for normalized unique names, definition bounds, the 100-item limit, original-query preservation, strict parser validation, query-version rejection, deterministic reorder, dynamic membership, deleted Tags, and provider-error fail-closed behavior.
 - [x] 2.6 Add failing lifecycle tests proving Tag/association/Collection deletion never deletes History payloads, ordinary retention/count cleanup ignores Tag protection, History deletion cascades associations only, and confirmed Clear All Data removes all organization data atomically.
-- [ ] 2.7 Run the new focused tests and verify every intended failure is caused by missing V1.1 behavior rather than broken fixtures; commit the tests and fixtures as the required TDD RED checkpoint before editing production implementation.
+- [x] 2.7 Run the new focused tests and verify every intended failure is caused by missing V1.1 behavior rather than broken fixtures; commit the tests and fixtures as the required TDD RED checkpoint before editing production implementation.
 
 ## 3. Shared Unicode Identity
 
@@ -82,7 +82,7 @@
 
 ## 11. GREEN Verification And Independent Review
 
-- [ ] 11.1 Run the focused Unicode, V6 migration, repository, parser, dual-path search, Tag revision, Smart Collection, cleanup, and localization tests until the complete RED matrix is GREEN; commit the production implementation as the required TDD GREEN checkpoint.
+- [x] 11.1 Run the focused Unicode, V6 migration, repository, parser, dual-path search, Tag revision, Smart Collection, cleanup, and localization tests until the complete RED matrix is GREEN; commit the production implementation as the required TDD GREEN checkpoint.
 - [x] 11.2 Run Xcode file-reference validation, `git diff --check`, Debug and Release builds, the complete unit/integration test suite with relevant new-code coverage of at least 80%, migration fixture upgrades, and the privacy/log scans.
 - [ ] 11.3 Execute manual macOS QA for text/image Tag assignment, Unicode-equivalent reuse, 20-Tag rejection, `tag:` search/suggestions, active-search mutation, Collection create/edit/reorder/delete/relaunch, dynamic membership, fail-closed errors, cleanup, and Clear All Data.
 - [x] 11.4 Have an independent QA subagent verify acceptance evidence and an independent reviewer subagent audit Unicode correctness, SQL safety, migration immutability/cascade direction, transaction races, search consistency, fail-closed behavior, privacy, accessibility, and documentation.

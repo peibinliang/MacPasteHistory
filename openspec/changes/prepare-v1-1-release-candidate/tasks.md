@@ -40,12 +40,12 @@
 
 ## 6. Manual, Product, Signing, And Notarization Gates
 
-- [ ] 6.1 Keep PD-014 open until Search V2 memory-gate semantics are decided with evidence or an explicit scoped waiver.
-- [ ] 6.2 Keep PD-015 open until GUI, VoiceOver, external-app, three-language, layout, restart, cleanup, failure-path, and upgrade manual QA ownership or waiver is recorded.
-- [ ] 6.3 Keep PD-016 open until Application Rule removal semantics are explicitly decided.
-- [ ] 6.4 Keep PD-017 open until the forward-only treatment of historical distributed TDD chronology deviations is explicitly decided without rewriting history or old evidence.
-- [ ] 6.5 Keep PD-018 open until macOS 14 and macOS 15 runner or physical-host evidence is recorded or a scoped release decision changes the required destinations.
-- [ ] 6.6 Obtain Developer ID Application signing and Apple notarization evidence, or a V1.1-only distribution waiver that states Gatekeeper and Accessibility-permission consequences.
+- [x] 6.1 Keep PD-014 open until Search V2 memory-gate semantics are decided with evidence or an explicit scoped waiver.
+- [x] 6.2 Keep PD-015 open until GUI, VoiceOver, external-app, three-language, layout, restart, cleanup, failure-path, and upgrade manual QA ownership or waiver is recorded.
+- [x] 6.3 Keep PD-016 open until Application Rule removal semantics are explicitly decided.
+- [x] 6.4 Keep PD-017 open until the forward-only treatment of historical distributed TDD chronology deviations is explicitly decided without rewriting history or old evidence.
+- [x] 6.5 Keep PD-018 open until macOS 14 and macOS 15 runner or physical-host evidence is recorded or a scoped release decision changes the required destinations.
+- [x] 6.6 Obtain Developer ID Application signing and Apple notarization evidence, or a V1.1-only distribution waiver that states Gatekeeper and Accessibility-permission consequences.
 - [ ] 6.7 Run and retain manual QA against the exact RC; keep unavailable rows as `Not run` and do not replace direct evidence with automation or static inspection.
 
 ## 7. Independent QA And Reviewer Follow-Up
@@ -53,7 +53,7 @@
 - [x] 7.1 Give an independent QA reviewer read-only access to artifacts, manifests, checksums, tests, coverage, builds, scale results, upgrade evidence, manual QA provenance, OpenSpec state, and privacy scans.
 - [x] 7.2 Give an independent reviewer the complete release-branch diff, QA findings, and evidence for correctness, privacy, migration, rollback, update identity, signing, notarization, appcast isolation, missing tests, and unrelated-change review.
 - [x] 7.3 Address every P0/P1 finding through a new tests-first RED/GREEN loop and rerun affected focused, full, strict-validation, build, privacy, and scale gates.
-- [ ] 7.4 Record only evidence-backed task state, retained artifacts, warnings, blockers, unresolved decisions, and QA/reviewer results in the final readiness report.
+- [x] 7.4 Record only evidence-backed task state, retained artifacts, warnings, blockers, unresolved decisions, and QA/reviewer results in the final readiness report.
 
 ## 8. Final Authorization Boundaries
 

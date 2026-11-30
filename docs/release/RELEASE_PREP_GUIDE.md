@@ -26,7 +26,7 @@
 
 已可在本地自动复核的内容包括版本 `1.1.0 (9)`、V1.1 功能自动化矩阵、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) / V1.0.6 (8) 历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
 
-以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、官方 `generate_appcast` 产生的真实 EdDSA 更新产物、本地 HTTPS V1.0.5 → V1.1.0 演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免，绝不继承到 V1.1。
+以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、本地 HTTPS V1.0.5 → V1.1.0 客户端演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免；2026-11-30 产品负责人单独批准了仅适用于 `1.1.0 (9)` 的 V1.1 ad-hoc 分发豁免（`PD-028`，须使用真实 Sparkle Ed25519 私钥签署更新包，并明确告知用户未公证 Gatekeeper 首次打开提示及跨更新辅助功能权限可能需重新授权的影响）与 `PD-014`/`PD-015`/`PD-017`/`PD-018` 精确范围豁免，所有未实际执行的人工行与 `--strict-final` 正式签名门禁均保持原样不伪造通过。
 
 Readiness 的 `Candidate appcast artifact integrity` 只检查文件系统中隔离的 XML 与本地 ZIP、未来 GitHub Release URL 的静态一致性。它不启动本地 HTTPS 服务、不抓取该 URL，也不运行 Sparkle 客户端；即使显示 PASS，也不能关闭本地 HTTPS 升级与失败路径任务 4.4。
 
