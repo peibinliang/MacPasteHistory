@@ -398,30 +398,34 @@ done
 # Non-strict-final (--allow-adhoc) readiness with a verified candidate ZIP and
 # isolated --candidate-appcast must not fail under bash 3.2 `set -u` when
 # `sparkle_signature_gate_args` is empty, and must mark `Candidate appcast artifact integrity` PASS.
-adhoc_rc_sha="0123456789ab"
+adhoc_rc_sha="$(git -C "$REPO_ROOT" rev-parse --short=12 HEAD)"
 adhoc_rc_name="rc.$adhoc_rc_sha"
-adhoc_rc_commit="0123456789ab0123456789ab0123456789ab0123"
 adhoc_rc_dir="$TEST_ROOT/adhoc-rc-appcast"
 adhoc_rc_app="$adhoc_rc_dir/app-stage/粘易.app"
-mkdir -p "$adhoc_rc_app/Contents/MacOS" "$adhoc_rc_dir/isolated"
-cp "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" "$adhoc_rc_app/Contents/Info.plist"
-/usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$adhoc_rc_app/Contents/Info.plist"
-/usr/bin/plutil -replace CFBundleVersion -string 9 "$adhoc_rc_app/Contents/Info.plist"
+adhoc_rc_out="$adhoc_rc_dir/rc-out"
+mkdir -p "$adhoc_rc_app/Contents/MacOS" "$adhoc_rc_dir/isolated" "$adhoc_rc_out"
+adhoc_public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$REPO_ROOT/MacPasteHistory/Resources/Info.plist")"
+/usr/bin/plutil -create xml1 "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -insert CFBundleExecutable -string 粘易 "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -insert CFBundleIdentifier -string com.peibin.MacPasteHistory "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -insert CFBundleShortVersionString -string 1.1.0 "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -insert CFBundleVersion -string 9 "$adhoc_rc_app/Contents/Info.plist"
+/usr/bin/plutil -insert SUPublicEDKey -string "$adhoc_public_key" "$adhoc_rc_app/Contents/Info.plist"
 cp /usr/bin/true "$adhoc_rc_app/Contents/MacOS/粘易"
 chmod +x "$adhoc_rc_app/Contents/MacOS/粘易"
 adhoc_entitlements="$adhoc_rc_dir/entitlements.plist"
 /usr/bin/plutil -create xml1 "$adhoc_entitlements"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' "$adhoc_entitlements"
 /usr/bin/codesign --force --deep --sign - --entitlements "$adhoc_entitlements" "$adhoc_rc_app" >/dev/null
+"$REPO_ROOT/scripts/package-v1-1-release-candidate.sh" \
+    --app "$adhoc_rc_app" \
+    --output-dir "$adhoc_rc_out" \
+    --release-notes "$REPO_ROOT/docs/release/V1.1-release-notes.md" >/dev/null
 adhoc_zip_name="MacPasteHistory-1.1.0-9-$adhoc_rc_name.zip"
-adhoc_zip_path="$adhoc_rc_dir/$adhoc_zip_name"
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$adhoc_rc_app" "$adhoc_zip_path"
-(
-    cd "$adhoc_rc_dir"
-    /usr/bin/shasum -a 256 "$adhoc_zip_name" >"$adhoc_zip_name.sha256"
-)
-adhoc_zip_sha="$(awk '{print $1}' "$adhoc_zip_path.sha256")"
-adhoc_app_sha="$("$REPO_ROOT/scripts/release-candidate-app-tree-digest.py" "$adhoc_rc_app")"
+adhoc_dmg_name="MacPasteHistory-1.1.0-9-$adhoc_rc_name.dmg"
+adhoc_zip_path="$adhoc_rc_out/$adhoc_zip_name"
+adhoc_dmg_path="$adhoc_rc_out/$adhoc_dmg_name"
+adhoc_manifest_path="$adhoc_rc_out/release-candidate-manifest.md"
 adhoc_zip_len="$(/usr/bin/stat -f '%z' "$adhoc_zip_path")"
 adhoc_sig="$(/bin/dd if=/dev/zero bs=64 count=1 2>/dev/null | /usr/bin/base64 | /usr/bin/tr -d '\r\n')"
 adhoc_appcast_path="$adhoc_rc_dir/isolated/candidate-appcast.xml"
@@ -439,29 +443,12 @@ cat >"$adhoc_appcast_path" <<EOF
   </channel>
 </rss>
 EOF
-adhoc_manifest_path="$adhoc_rc_dir/release-candidate-manifest.md"
-cat >"$adhoc_manifest_path" <<EOF
-# V1.1 Release Candidate
-
-| Field | Value |
-|---|---|
-| Git commit | \`$adhoc_rc_commit\` |
-| Candidate name | \`$adhoc_rc_name\` |
-| Version / build | \`1.1.0 (9)\` |
-| Bundle identifier | \`com.peibin.MacPasteHistory\` |
-| Zip | \`$adhoc_zip_name\` |
-| SHA-256 file | \`$adhoc_zip_name.sha256\` |
-| App SHA-256 | \`$adhoc_app_sha\` |
-| Source app SHA-256 | \`$adhoc_app_sha\` |
-| Archive SHA-256 | \`$adhoc_zip_sha\` |
-| DMG SHA-256 | \`$adhoc_zip_sha\` |
-| DMG app SHA-256 | \`$adhoc_app_sha\` |
-EOF
 adhoc_appcast_json="$TEST_ROOT/adhoc-candidate-appcast.json"
 set +e
 "$REPORT" \
     --skip-xcodegen --skip-release-smoke --skip-install-preflight --allow-adhoc \
     --candidate-manifest "$adhoc_manifest_path" \
+    --candidate-dmg "$adhoc_dmg_path" \
     --candidate-zip "$adhoc_zip_path" \
     --candidate-appcast "$adhoc_appcast_path" \
     --json-output "$adhoc_appcast_json" \

@@ -123,11 +123,13 @@ add_warning() {
 }
 
 cleanup() {
+    local exit_status=$?
     if [[ -n "$readiness_extract_dir" && -d "$readiness_extract_dir" ]]; then
         rm -rf "$readiness_extract_dir"
     fi
     [[ -z "$report_stage_path" || ! -e "$report_stage_path" ]] || rm -f "$report_stage_path"
     [[ -z "$json_stage_path" || ! -e "$json_stage_path" ]] || rm -f "$json_stage_path"
+    exit "$exit_status"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -499,10 +501,14 @@ PY
 
 decision_status() {
     local decision_id="$1"
+    local decisions_file="$REPO_ROOT/docs/planning/PENDING_DECISIONS.md"
+    if [[ "${MACPASTE_READINESS_TEST_MODE:-0}" == "1" && -n "${MACPASTE_PENDING_DECISIONS_PATH:-}" ]]; then
+        decisions_file="$MACPASTE_PENDING_DECISIONS_PATH"
+    fi
     awk -F'|' -v id="$decision_id" '
             function trim(v) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); return v }
             trim($2) == id { print trim($3); exit }
-        ' "$REPO_ROOT/docs/planning/PENDING_DECISIONS.md"
+        ' "$decisions_file"
 }
 
 verify_decision_scope() {
@@ -520,7 +526,7 @@ verify_decision_scope() {
     esac
     [[ "$requested_scope" == "$expected_scope" ]] || return 1
     status="$(decision_status "$decision_id")"
-    [[ "$status" == "已豁免（$expected_scope）" ]]
+    [[ "$status" == "已豁免（${expected_scope}）" ]]
 }
 
 collect_product_decision_gates() {
@@ -995,7 +1001,7 @@ else
         --expected-version 1.1.0 \
         --expected-build 9 \
         --expected-url "$expected_candidate_url" \
-        "${sparkle_signature_gate_args[@]}"; then
+        ${sparkle_signature_gate_args[@]+"${sparkle_signature_gate_args[@]}"}; then
         :
     else
         add_blocker "Candidate appcast artifact integrity failed local XML/archive verification; live HTTPS and Sparkle update behavior remain untested."
@@ -1250,7 +1256,7 @@ else
         --expected-version 1.1.0 \
         --expected-build 9 \
         --expected-url "$expected_formal_url" \
-        "${sparkle_signature_gate_args[@]}"; then
+        ${sparkle_signature_gate_args[@]+"${sparkle_signature_gate_args[@]}"}; then
         add_blocker "Sparkle appcast failed URL, length, signature, checksum, version, bundle ID, or public-key validation."
     fi
 fi
@@ -1522,7 +1528,7 @@ EOF
 
 EOF
 
-    for row in "${detailed_sections[@]}"; do
+    for row in ${detailed_sections[@]+"${detailed_sections[@]}"}; do
         printf "%s\n\n" "$row"
     done
 }

@@ -12,6 +12,10 @@
   - `PD-018 = 已豁免（supported-macos-14-15）`（本版本以 macOS 26.5.2 全量 XCTest 与 Universal Release 构建为准，不宣称已完成 14/15 实机运行）；
   - `PD-019 / PD-020 = 已解决`（确认接受本机同 UID 限定威胁模型与描述符锚定清理，配合最新干净候选重采真实升级、清理所有权与全量 XCTest 证据）；
   - 新增 `PD-028 = 已决策`，记录 V1.1（`1.1.0 (9)`）专属 ad-hoc 分发豁免（明确披露 Gatekeeper 首次打开拦截与跨更新辅助功能权限重授影响，同时保持 `--strict-final` 正式 Developer ID/公证校验器原样不弱化），并使用本机钥匙串 Sparkle Ed25519 私钥生成、验签文件系统隔离的候选 `appcast.xml`（公开 `docs/appcast.xml` 保持未改动）。
+- 修复 `scripts/release-readiness-report.sh` 在 macOS `/bin/bash` 3.2 `set -euo pipefail` 下的三处潜伏脚本缺陷（先 RED `fe2867a` 后 GREEN）：
+  1. 非 `--strict-final` 模式下传入 `--candidate-appcast` 或 `--appcast` 时，空数组 `"${sparkle_signature_gate_args[@]}"` 触发 `unbound variable`（改为 `${sparkle_signature_gate_args[@]+"${sparkle_signature_gate_args[@]}"}` 安全展开）；
+  2. `verify_decision_scope` 中 `"已豁免（$expected_scope）"` 未加花括号导致 Bash 3.2 将紧随其后的 UTF-8 全角右括号字节并入变量名触发 `unbound variable`（改为 `"已豁免（${expected_scope}）"`）；
+  3. `cleanup()` 的 `EXIT` trap 未保留入口退出码 `local exit_status=$?`，在 `set -u` 异常中断时会将进程退出码掩盖为 `0`（改为保留并透传原始退出码，同时在 `test-release-readiness-openspec-progress.sh` 中补齐回归用例）。
 
 ## 2026-11-27
 
