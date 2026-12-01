@@ -2,6 +2,13 @@
 
 ## 2026-12-01
 
+### 接入 Developer ID Application 签名（Team `RB6HGK3K8S`）
+
+- 将产品负责人提供的 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 证书与私钥导入登录钥匙串，并从证书 AIA 地址 `http://certs.apple.com/devidg2.der` 补装中间证书 `Developer ID Certification Authority (G2)`，签名身份变为有效。
+- `project.yml` Release 配置改为手动 Developer ID 签名（Team `RB6HGK3K8S`、Hardened Runtime、安全时间戳，关闭用户脚本沙盒以允许构建后重签）；Debug 配置不变。
+- 新增构建后脚本 `scripts/sign-embedded-sparkle.sh`，在 Developer ID 构建中重签 Sparkle 内部 XPC / Autoupdate / Updater.app，消除公证拒绝的 ad-hoc 嵌套签名；非 Developer ID 构建直接跳过。
+- 验证：Release 构建成功；应用与全部 Sparkle 嵌套组件均为 `TeamIdentifier=RB6HGK3K8S` 且带 `runtime` 标志；`codesign --verify --deep --strict` 通过；`scripts/verify-signing-identities.sh` 与 `scripts/verify-release-app-signature.sh` 为 PASS。`spctl` 仍为 `Unnotarized Developer ID`，Apple 公证待提供 notarytool 凭据后执行。
+
 ### V1.1.0（Build 9）授权合入 `main`、正式产物构建与发布准备
 
 - 产品负责人明确分步授权执行 OpenSpec `prepare-v1-1-release-candidate` 的 `8.1`–`8.4` 外部发布流程（合入 `main` 重打并校验无 `-rc` 后缀 `MacPasteHistory-1.1.0-9.{dmg,zip}`、创建并推送不可变标签 `v1.1.0`、上传资产创建 GitHub Release、使用钥匙串 Ed25519 私钥更新公开 `docs/appcast.xml` 并执行线上抽检）。

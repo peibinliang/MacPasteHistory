@@ -210,7 +210,14 @@ scripts/verify-release-qa-manifest.sh build/manual-release-qa-session/<timestamp
 - Apple Developer Program 会员（$99/年）
 - 本机已安装开发证书或分发证书
 
-**当前机器状态（2026-07-02）**:
+**当前签名配置（2026-12-01 起）**:
+
+- 本机登录钥匙串已安装 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)`（有效期至 2027-12-31）及中间证书 `Developer ID Certification Authority (G2)`；`security find-identity -p codesigning -v` 显示 1 个有效身份。
+- `project.yml` 的 **Release** 配置使用 `DEVELOPMENT_TEAM = RB6HGK3K8S`、`CODE_SIGN_STYLE = Manual`、`CODE_SIGN_IDENTITY = Developer ID Application`、`ENABLE_HARDENED_RUNTIME = YES` 与 `--timestamp`；**Debug** 保持原有本机签名，本地开发与单元测试不依赖分发证书。
+- 构建后脚本 `scripts/sign-embedded-sparkle.sh` 仅在 Developer ID 构建时，按 Sparkle 官方顺序用同一身份重签 `Sparkle.framework` 内的 `Installer.xpc`、`Downloader.xpc`、`Autoupdate`、`Updater.app` 和 framework 本身（SwiftPM 嵌入时这些辅助程序默认是 ad-hoc 签名，公证会拒绝）。
+- Release 产物已通过 `codesign --verify --deep --strict` 与 `scripts/verify-release-app-signature.sh`；`spctl` 当前报告 `source=Unnotarized Developer ID`，**公证尚未完成**，需要提供 notarytool 凭据后提交公证并 staple。
+
+**历史机器状态（2026-07-02）**:
 
 - `xcode-select -p` 已指向 `/Applications/Xcode.app/Contents/Developer`。
 - `xcodebuild -checkFirstLaunchStatus` 和 `xcodebuild -license check` 已通过。
