@@ -8,7 +8,7 @@
 
 - Signed the Release app with the `Developer ID Application` identity of team `RB6HGK3K8S`, enabling Hardened Runtime and secure timestamps.
 - Re-signed the embedded Sparkle helpers (`Autoupdate`, `Updater.app`, `Installer.xpc`, `Downloader.xpc`) with the same Developer ID identity through the new post-build `scripts/sign-embedded-sparkle.sh`.
-- Distributed notarized and stapled DMG/ZIP artifacts. Functionality is unchanged from 1.1.0; users upgrading from an ad-hoc build re-grant Accessibility one final time.
+- Distributed Developer ID-signed DMG/ZIP artifacts (Apple notarization skipped for this release). Functionality is unchanged from 1.1.0; users upgrading from an ad-hoc build re-grant Accessibility one final time, and future Developer ID updates keep that permission.
 
 ## 1.1.0 - 2026-12-01
 
