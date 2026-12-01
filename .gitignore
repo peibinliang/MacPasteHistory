@@ -12,3 +12,14 @@ build/
 *.xcscmblueprint
 *.swp
 *.log
+
+# 签名证书与私钥：严禁提交（Developer ID .p12、notarytool/App Store Connect API Key 等）
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
