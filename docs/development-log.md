@@ -6,6 +6,7 @@
 
 - 产品负责人明确分步授权执行 OpenSpec `prepare-v1-1-release-candidate` 的 `8.1`–`8.4` 外部发布流程（合入 `main` 重打并校验无 `-rc` 后缀 `MacPasteHistory-1.1.0-9.{dmg,zip}`、创建并推送不可变标签 `v1.1.0`、上传资产创建 GitHub Release、使用钥匙串 Ed25519 私钥更新公开 `docs/appcast.xml` 并执行线上抽检）。
 - 在 `docs/changelog/CHANGELOG.md` 落盘 `## 1.1.0 - 2026-12-01` 正式变更记录；在不弱化 `--formal` 严格 Developer ID + 公证门禁的前提下，按先 RED 后 GREEN 为 `scripts/build-release-dmg.sh` 与 `scripts/verify-release-dmg.sh` 补充与 `generate-sparkle-appcast.sh --allow-adhoc` 对齐的显式 `--allow-adhoc` 豁免校验模式（覆盖 `PD-028` 下的正式文件名 `MacPasteHistory-1.1.0-9.dmg`、布局、`.sha256`、Universal 架构、App Sandbox 与应用树摘要一致性验证）。
+- 完成 `release/v1.1` 合入 `main`（合并提交 `9254af39514aec138ebfdeadb50f50d31ed839f5`），从干净 `main` 重新构建 Universal Release `1.1.0 (9)` 并产出/校验 `MacPasteHistory-1.1.0-9.dmg`（SHA-256 `80d3804c0792591fa37628f69b2ba0d5cde1ff26e7c9243d3945b9ee6ada02e2`）与 `MacPasteHistory-1.1.0-9.zip`（SHA-256 `3f773b9d8419807b6ba4a853f043264165af2b8db3a03e39ebb7b6b494480b1a`，源 App / DMG / ZIP 应用树摘要均为 `b753ffc4a0dcf6deb1e9c16357f5a0e58f5f31e3ced99ac0e7a5e31b07fc32b8`）；创建并推送不可变标签 `v1.1.0`，发布 GitHub Release `v1.1.0` 五项资产，并通过 `generate-sparkle-appcast.sh --allow-adhoc` 使用钥匙串 Ed25519 私钥签署、密码学验签更新公开 `docs/appcast.xml`。
 
 ## 2026-11-30
 

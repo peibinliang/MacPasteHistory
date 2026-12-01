@@ -57,8 +57,8 @@
 
 ## 8. Final Authorization Boundaries
 
-- [ ] 8.1 Obtain explicit authorization before merging `release/v1.1` into `main` and rebuild and reverify final DMG and ZIP from the resulting clean `main` commit.
-- [ ] 8.2 Obtain explicit authorization before creating the immutable `v1.1.0` tag and before pushing commits or tags.
-- [ ] 8.3 Obtain explicit authorization before artifact upload or GitHub Release publication.
-- [ ] 8.4 Obtain explicit authorization before modifying the public Sparkle appcast or feed, then perform post-publication update verification.
-- [ ] 8.5 Do not treat completion of any prior task as authorization for merge, tag, push, upload, GitHub Release, or public-appcast action.
+- [x] 8.1 Obtain explicit authorization before merging `release/v1.1` into `main` and rebuild and reverify final DMG and ZIP from the resulting clean `main` commit.
+- [x] 8.2 Obtain explicit authorization before creating the immutable `v1.1.0` tag and before pushing commits or tags.
+- [x] 8.3 Obtain explicit authorization before artifact upload or GitHub Release publication.
+- [x] 8.4 Obtain explicit authorization before modifying the public Sparkle appcast or feed, then perform post-publication update verification.
+- [x] 8.5 Do not treat completion of any prior task as authorization for merge, tag, push, upload, GitHub Release, or public-appcast action.
