@@ -1,5 +1,12 @@
 # Development Log
 
+## 2026-12-01
+
+### V1.1.0（Build 9）授权合入 `main`、正式产物构建与发布准备
+
+- 产品负责人明确分步授权执行 OpenSpec `prepare-v1-1-release-candidate` 的 `8.1`–`8.4` 外部发布流程（合入 `main` 重打并校验无 `-rc` 后缀 `MacPasteHistory-1.1.0-9.{dmg,zip}`、创建并推送不可变标签 `v1.1.0`、上传资产创建 GitHub Release、使用钥匙串 Ed25519 私钥更新公开 `docs/appcast.xml` 并执行线上抽检）。
+- 在 `docs/changelog/CHANGELOG.md` 落盘 `## 1.1.0 - 2026-12-01` 正式变更记录；在不弱化 `--formal` 严格 Developer ID + 公证门禁的前提下，按先 RED 后 GREEN 为 `scripts/build-release-dmg.sh` 与 `scripts/verify-release-dmg.sh` 补充与 `generate-sparkle-appcast.sh --allow-adhoc` 对齐的显式 `--allow-adhoc` 豁免校验模式（覆盖 `PD-028` 下的正式文件名 `MacPasteHistory-1.1.0-9.dmg`、布局、`.sha256`、Universal 架构、App Sandbox 与应用树摘要一致性验证）。
+
 ## 2026-11-30
 
 ### V1.1 阶段二待决策项裁定落盘与隔离 Ed25519 候选收口

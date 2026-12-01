@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-01
+
 ### Added
 
 - Added local FTS5 Search V2 with append-only migration V7, trigram indexed recall beyond the former newest-500 window for stable literal terms, and a bounded compatibility path for short or Unicode-uncertain queries.
@@ -25,6 +27,11 @@
 - Reused one foreground-application snapshot for each clipboard change's rule lookup and stored metadata; attribution remains best-effort because the pasteboard does not identify its producer.
 - Kept Pinned Slots independent from ordinary History deletion and cleanup, while confirmed Clear All Data removes slot rows and proven slot-owned assets. Copy needs no Accessibility permission; Automatic Paste continues to use the existing permission gate and manual fallback.
 - Kept Tags from protecting History during ordinary retention/count/storage cleanup, while confirmed Clear All Data now deletes Smart Collections, associations, Tags, and History atomically before existing best-effort file cleanup.
+
+### Fixed
+
+- Unified `DatabaseConnection.operationLock` and `TagRevisionRegistry` lock ordering plus `database.synchronized` guards across V5/V6 repositories to prevent background-capture deadlocks and concurrent SQLite statement races.
+- Restored cancelled in-flight searches and multi-page ranked search pagination when hiding and reopening the single-instance History panel, and preserved subsecond cursor fidelity across legacy 19-character and microsecond SQLite timestamps.
 
 ### Security
 

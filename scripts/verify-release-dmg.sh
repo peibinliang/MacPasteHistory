@@ -11,6 +11,7 @@ candidate_name=""
 expected_commit=""
 expected_app_digest=""
 formal=0
+allow_adhoc=0
 mount_dir=""
 attached_devices=()
 attach_plist=""
@@ -25,10 +26,14 @@ Usage:
   scripts/verify-release-dmg.sh --candidate-name rc.<sha> \
     --expected-commit <sha> --expected-app-digest <sha256> <candidate.dmg>
   scripts/verify-release-dmg.sh --formal <final.dmg>
+  scripts/verify-release-dmg.sh --allow-adhoc \
+    --expected-app-digest <sha256> <final.dmg>
 
 Candidate mode proves commit-scoped naming and app-tree identity but remains
 Internal RC only. Formal mode requires Developer ID Application signing and
-notarized Gatekeeper acceptance.
+notarized Gatekeeper acceptance. Explicit --allow-adhoc mode verifies a waived
+final DMG layout, checksum, sandbox, universal binary, and app-tree digest
+without weakening --formal.
 EOF
 }
 
@@ -84,6 +89,9 @@ while [[ $# -gt 0 ]]; do
         --formal)
             formal=1
             ;;
+        --allow-adhoc)
+            allow_adhoc=1
+            ;;
         -h|--help)
             usage
             exit 0
@@ -103,9 +111,17 @@ done
 
 [[ -n "$dmg_path" ]] || { usage >&2; exit 2; }
 [[ "$dmg_path" = /* ]] || fail "DMG path must be absolute"
+if [[ "$formal" -eq 1 && "$allow_adhoc" -eq 1 ]]; then
+    fail "Formal mode cannot be combined with --allow-adhoc"
+fi
 if [[ "$formal" -eq 1 ]]; then
     [[ -z "$candidate_name" && -z "$expected_commit" && -z "$expected_app_digest" ]] \
         || fail "Formal mode cannot be combined with candidate arguments"
+elif [[ "$allow_adhoc" -eq 1 ]]; then
+    [[ -z "$candidate_name" && -z "$expected_commit" ]] \
+        || fail "--allow-adhoc cannot be combined with candidate arguments"
+    [[ "$expected_app_digest" =~ ^[0-9a-f]{64}$ ]] \
+        || fail "Expected app digest must be a lowercase SHA-256 digest"
 else
     [[ "$candidate_name" =~ ^rc\.([0-9a-f]{12})$ ]] \
         || fail "Candidate name must be rc.<12 lowercase hexadecimal characters>"
@@ -128,9 +144,9 @@ checksum_path="$dmg_path.sha256"
 "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$dmg_path" "$checksum_path" >/dev/null \
     || fail "DMG checksum file is not canonical or does not match the disk image"
 
-if [[ "$formal" -eq 1 ]]; then
+if [[ "$formal" -eq 1 || "$allow_adhoc" -eq 1 ]]; then
     [[ "$(basename "$dmg_path")" == "MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD.dmg" ]] \
-        || fail "Formal DMG filename does not match $EXPECTED_VERSION ($EXPECTED_BUILD)"
+        || fail "Final DMG filename does not match $EXPECTED_VERSION ($EXPECTED_BUILD)"
 else
     [[ "$(basename "$dmg_path")" == "MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD-$candidate_name.dmg" ]] \
         || fail "Candidate DMG filename does not match version, build, and commit"
@@ -318,6 +334,9 @@ if [[ "$formal" -eq 1 ]]; then
         || fail "Formal DMG is not accepted as a notarized Developer ID application"
     notarization="accepted (Notarized Developer ID)"
     distribution_status="Formal distribution checks passed"
+elif [[ "$allow_adhoc" -eq 1 ]]; then
+    notarization="not checked; V1.1 ad-hoc release waiver (PD-028)"
+    distribution_status="Ad-hoc release waiver (PD-028); not Developer ID notarized"
 fi
 
 verified_device="$attached_device"
