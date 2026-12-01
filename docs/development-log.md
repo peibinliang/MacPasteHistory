@@ -2,6 +2,12 @@
 
 ## 2026-12-01
 
+### V1.1.1（Build 10）Developer ID 签名版正式构建与发布
+
+- 产品负责人确认保留 `.gitignore` 现有证书/私钥忽略规则，并在本次发布跳过 Apple 公证直接发布 Developer ID 签名版 `v1.1.1 (10)`。
+- 修正 `CHANGELOG.md`、`docs/release/V1.1.1-release-notes.md` 与 `docs/release/RELEASE_PREP_GUIDE.md`，如实披露本次发布采用 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 正式签名（含 Hardened Runtime、安全时间戳及 Sparkle 嵌套辅助程序统一签名），暂未执行 Apple 公证。
+- 基于提交 `b1e47d8` 重新构建 Universal Release `1.1.1 (10)`，产出并校验 `MacPasteHistory-1.1.1-10.dmg`（SHA-256 `2e1922764c4db4e05770e935de8e2ebed6ff355cf739170a6ac1970d87829454`，应用树摘要 `9386e6148569261c9cd15232ed2f34e2aec0688805809c0c30346fd11554f29f`）与 `MacPasteHistory-1.1.1-10.zip`（SHA-256 `13f006103315560ccd188e07f4b10bfce464f165336edaae751be46fb0370b35`），创建并推送标签 `v1.1.1`，发布 GitHub Release 五项资产并使用钥匙串 Ed25519 私钥签署更新公开 `docs/appcast.xml`。
+
 ### 接入 Developer ID Application 签名（Team `RB6HGK3K8S`）
 
 - 将产品负责人提供的 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 证书与私钥导入登录钥匙串，并从证书 AIA 地址 `http://certs.apple.com/devidg2.der` 补装中间证书 `Developer ID Certification Authority (G2)`，签名身份变为有效。
