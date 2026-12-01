@@ -230,6 +230,99 @@ final class ClipboardMonitorTests: XCTestCase {
         XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
     }
 
+    func testPollOnce_whenRecordingPausedAndRecordRuleMatches_shouldStopBeforeSourceSnapshot() throws {
+        let suiteName = "ClipboardMonitorTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        var config = UserDefaultsConfig(defaults: defaults)
+        config.recordingPaused = true
+        config.applicationRules = [
+            try ApplicationRule(
+                bundleID: "com.example.editor",
+                displayName: "Editor",
+                action: .record
+            )
+        ]
+        let sourceProvider = SequencedSourceApplicationProvider(sources: [
+            SourceApplication(name: "Editor", bundleID: "com.example.editor")
+        ])
+        let monitor = makeMonitor(
+            privacyService: PrivacyService(config: config),
+            sourceApplicationProvider: sourceProvider
+        )
+        _ = pasteboard.setString("paused text", forType: .string)
+
+        monitor.pollOnce()
+
+        XCTAssertEqual(sourceProvider.callCount, 0)
+        XCTAssertEqual(pasteboard.stringReadCount, 0)
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+    }
+
+    func testPollOnce_whenDontRecordRuleMatches_shouldRejectBeforeReadingClipboardPayload() throws {
+        let (config, cleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "COM.PEIBIN.TESTS",
+                displayName: "Unit Test Host",
+                action: .dontRecord
+            )
+        ])
+        defer { cleanup() }
+        let monitor = makeMonitor(privacyService: PrivacyService(config: config))
+        _ = pasteboard.setData(try makePNGData(), forType: .png)
+        _ = pasteboard.setString("must not be inspected", forType: .string)
+
+        monitor.pollOnce()
+
+        XCTAssertEqual(pasteboard.dataReadCount, 0)
+        XCTAssertEqual(pasteboard.stringReadCount, 0)
+        XCTAssertEqual(pasteboard.imageReadCount, 0)
+        XCTAssertTrue(try repository.fetchHistory(query: HistoryQuery()).isEmpty)
+    }
+
+    func testPollOnce_whenRecordRuleMatchesSensitiveText_shouldStillApplySensitiveFilter() throws {
+        let (config, cleanup) = try makeApplicationRulesConfig(
+            [
+                ApplicationRule(
+                    bundleID: "com.peibin.tests",
+                    displayName: "Unit Test Host",
+                    action: .record
+                )
+            ],
+            filterSensitiveContent: true
+        )
+        defer { cleanup() }
+        let monitor = makeMonitor(privacyService: PrivacyService(config: config))
+        _ = pasteboard.setString(
+            "Authorization: Bearer TESTTOKEN0123456789ABCDEF0123456789",
+            forType: .string
+        )
+
+        monitor.pollOnce()
+
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+    }
+
+    func testPollOnce_whenRecordRuleMatchesButTextRecordingIsDisabled_shouldApplyNormalCaptureGate() throws {
+        let (config, cleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "com.peibin.tests",
+                displayName: "Unit Test Host",
+                action: .record
+            )
+        ])
+        defer { cleanup() }
+        let monitor = makeMonitor(
+            recordingSettings: StubRecordingSettings(shouldRecordText: false, shouldRecordImage: false),
+            privacyService: PrivacyService(config: config)
+        )
+        _ = pasteboard.setString("record rule is not force-save", forType: .string)
+
+        monitor.pollOnce()
+
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+    }
+
     func testPollOnce_whenSensitiveFilteringEnabled_shouldSkipBearerText() throws {
         let (config, cleanup) = makePrivacyConfig(filterSensitiveContent: true)
         defer { cleanup() }
@@ -322,6 +415,71 @@ final class ClipboardMonitorTests: XCTestCase {
         XCTAssertEqual(counter.count, 1)
     }
 
+    func testPerformTimerPoll_whenApplicationRulesAndPeriodicCleanupAreActive_shouldEnforcePolicyAndPreservePinnedSlots() throws {
+        let (denyConfig, denyCleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "COM.PEIBIN.TESTS",
+                displayName: "Unit Test Host",
+                action: .dontRecord
+            )
+        ])
+        defer { denyCleanup() }
+
+        let denyMonitor = makeMonitor(privacyService: PrivacyService(config: denyConfig))
+        _ = pasteboard.setString("blocked timer payload", forType: .string)
+        denyMonitor.performTimerPollForTesting()
+        denyMonitor.flushPendingCapturesForTesting()
+
+        XCTAssertEqual(pasteboard.stringReadCount, 0)
+        XCTAssertTrue(try repository.fetchTextHistory(matching: nil).isEmpty)
+
+        let pinnedRepository = PinnedSlotRepository(database: database)
+        let slotNumber = try PinnedSlotNumber(validating: 1)
+        let assignedSlot = try pinnedRepository.assign(
+            .customText("durable slot snapshot"),
+            to: slotNumber,
+            expecting: .empty
+        )
+
+        let (allowConfig, allowCleanup) = try makeApplicationRulesConfig([
+            ApplicationRule(
+                bundleID: "com.peibin.tests",
+                displayName: "Unit Test Host",
+                action: .record
+            )
+        ])
+        defer { allowCleanup() }
+
+        let repository = try XCTUnwrap(self.repository)
+        let imageStorageService = try XCTUnwrap(self.imageStorageService)
+        let cleanupService = DataCleanupService(
+            repository: repository,
+            imageStorageService: imageStorageService
+        )
+        let allowMonitor = ClipboardMonitor(
+            pasteboard: pasteboard,
+            repository: repository,
+            imageStorageService: imageStorageService,
+            sourceApplicationProvider: StubSourceApplicationProvider(),
+            restorationState: restorationState,
+            recordingSettings: StubRecordingSettings(shouldRecordText: true, shouldRecordImage: true),
+            privacyService: PrivacyService(config: allowConfig),
+            logger: Logger(category: "ClipboardMonitorTests"),
+            periodicCleanupHandler: {
+                cleanupService.performStartupCleanup()
+            },
+            periodicCleanupCaptureThreshold: 1,
+            periodicCleanupInterval: 3_600
+        )
+
+        _ = pasteboard.setString("allowed timer payload", forType: .string)
+        allowMonitor.performTimerPollForTesting()
+        allowMonitor.flushPendingCapturesForTesting()
+
+        XCTAssertEqual(try repository.fetchTextHistory(matching: nil).map(\.textContent), ["allowed timer payload"])
+        XCTAssertEqual(try pinnedRepository.fetchSlot(slotNumber), assignedSlot)
+    }
+
     private func makeMonitor() -> ClipboardMonitor {
         makeMonitor(recordingSettings: StubRecordingSettings(shouldRecordText: true, shouldRecordImage: true))
     }
@@ -364,6 +522,20 @@ final class ClipboardMonitorTests: XCTestCase {
         var config = UserDefaultsConfig(defaults: defaults)
         config.filterSensitiveContent = filterSensitiveContent
 
+        return (config, { defaults.removePersistentDomain(forName: suiteName) })
+    }
+
+    private func makeApplicationRulesConfig(
+        _ rules: [ApplicationRule],
+        filterSensitiveContent: Bool = true
+    ) throws -> (UserDefaultsConfig, () -> Void) {
+        let suiteName = "ClipboardMonitorApplicationRulesTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+
+        var config = UserDefaultsConfig(defaults: defaults)
+        config.filterSensitiveContent = filterSensitiveContent
+        config.applicationRules = rules
         return (config, { defaults.removePersistentDomain(forName: suiteName) })
     }
 
@@ -431,13 +603,18 @@ private final class FakePasteboard: PasteboardProviding {
     private var values: [NSPasteboard.PasteboardType: String] = [:]
     private var dataValues: [NSPasteboard.PasteboardType: Data] = [:]
     private(set) var changeCount = 0
+    private(set) var dataReadCount = 0
+    private(set) var stringReadCount = 0
+    private(set) var imageReadCount = 0
 
     func data(forType dataType: NSPasteboard.PasteboardType) -> Data? {
-        dataValues[dataType]
+        dataReadCount += 1
+        return dataValues[dataType]
     }
 
     func string(forType dataType: NSPasteboard.PasteboardType) -> String? {
-        values[dataType]
+        stringReadCount += 1
+        return values[dataType]
     }
 
     func fileURLs() -> [URL] {
@@ -461,7 +638,8 @@ private final class FakePasteboard: PasteboardProviding {
     }
 
     func image() -> NSImage? {
-        nil
+        imageReadCount += 1
+        return nil
     }
 
     func setString(_ string: String, forType dataType: NSPasteboard.PasteboardType) -> Bool {

@@ -1,6 +1,6 @@
 # 粘易发布准备操作指引
 
-> **版本**: v1.0.6 | **目标**: Apple Silicon / Intel macOS 14.0+ | **最后更新**: 2026-11-27
+> **版本**: v1.1.0 | **目标**: Apple Silicon / Intel macOS 14.0+ | **最后更新**: 2026-11-27
 
 本手册覆盖从代码冻结到 App Store 提交之前的全部发布准备步骤，按阶段顺序执行。每个阶段末尾有验收检查清单（✅ 全部打勾才能进入下一阶段）。
 
@@ -22,11 +22,13 @@
 
 ---
 
-## V1.0.6 当前交接边界
+## V1.1 当前交接边界
 
-已可在本地自动复核的内容包括版本 `1.0.6 (8)`、V1.0.3 核心稳定自动化矩阵、V1.0.4 跨版本代码身份门禁、V1.0.5 本地 AI 凭据与 AI 翻译自动化、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。真实 V1.0.2 build 4 应用生成并脱敏的数据库 fixture 已纳入仓库，checksum 与升级完整性门禁通过；来源和后处理边界见 fixture README 与 PD-006。
+已可在本地自动复核的内容包括版本 `1.1.0 (9)`、V1.1 功能自动化矩阵、V1.0.6 崩溃与卡顿热修复回归测试、Bundle 版本显示、共享 updater、Sparkle 配置、沙盒 entitlement、Release framework/XPC 嵌入，以及 release/appcast 工具的正反向脚本测试。V1.0.5 (7) / V1.0.6 (8) 历史 release notes、appcast 条目、fixture 与 changelog 仅作为历史证据保留。
 
-以下项目没有真实证据时必须保持未完成：GUI 过滤开关回归、Developer ID Application 签名、Apple 公证、官方 `generate_appcast` 产生的真实 EdDSA 更新产物、本地 HTTPS V1.0.4 → V1.0.5 演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅批准本版本以 ad-hoc 制品发布，不改变这些门禁的失败状态。
+以下项目没有真实证据时必须保持未完成：GUI 回归、Developer ID Application 签名、Apple 公证、本地 HTTPS V1.0.5 → V1.1.0 客户端演练、无效签名安装拒绝、公共 feed 升级、Intel/多 macOS 版本验证和 GitHub 发布。`--strict-final` 在这些证据缺失时应退出非零，这是正确门禁结果。PD-011 仅为 V1.0.5 的历史 ad-hoc 豁免；2026-11-30 产品负责人单独批准了仅适用于 `1.1.0 (9)` 的 V1.1 ad-hoc 分发豁免（`PD-028`，须使用真实 Sparkle Ed25519 私钥签署更新包，并明确告知用户未公证 Gatekeeper 首次打开提示及跨更新辅助功能权限可能需重新授权的影响）与 `PD-014`/`PD-015`/`PD-017`/`PD-018` 精确范围豁免，所有未实际执行的人工行与 `--strict-final` 正式签名门禁均保持原样不伪造通过。
+
+Readiness 的 `Candidate appcast artifact integrity` 只检查文件系统中隔离的 XML 与本地 ZIP、未来 GitHub Release URL 的静态一致性。它不启动本地 HTTPS 服务、不抓取该 URL，也不运行 Sparkle 客户端；即使显示 PASS，也不能关闭本地 HTTPS 升级与失败路径任务 4.4。
 
 任何 GitHub Release、GitHub Pages、push 或其他远程修改都必须在用户批准确切资产与动作后单独执行。本地构建、fixture 或结构正确的合成签名不能替代正式发布证据。
 
@@ -307,8 +309,8 @@ scripts/verify-release-app-signature.sh --build --allow-adhoc
 | `COMPILE_SOURCES_WITH_NORMAL_ENTITLEMENTS` | `YES` | 使用普通 entitlements |
 
 3. **版本号确认**:
-   - `CFBundleShortVersionString`: `1.0.6`
-   - `CFBundleVersion`: `8`
+   - `CFBundleShortVersionString`: `1.1.0`
+   - `CFBundleVersion`: `9`
 
 4. 校验 Info.plist、发布指南和人工 QA 模板中的版本/构建号声明一致：
 
@@ -329,7 +331,7 @@ scripts/verify-release-version-build.sh
 - [x] Release 配置构建成功
 - [x] `SWIFT_OPTIMIZATION_LEVEL = -O`
 - [x] `ENABLE_DEBUG_DYLIB_SUPPORT = NO`
-- [x] 版本号为 `1.0.6 (8)`
+- [x] 版本号为 `1.1.0 (9)`
 - [x] `LSUIElement = true`
 
 ---
@@ -470,18 +472,17 @@ scripts/release-install-preflight.sh
 ### 1.5 生成并验证 Sparkle 正式更新产物
 
 **目标**: 从一个显式指定的 Developer ID 签名且已公证的 `粘易.app`
-生成唯一命名的 V1.0.5 更新 ZIP、相邻 SHA-256、发布说明和已验证 appcast。
+生成唯一命名的 V1.1.0 更新 ZIP、相邻 SHA-256、发布说明和已验证 appcast。
 
 内部 QA 包与正式更新包是两条不同路径。`scripts/package-release-qa-build.sh`
 默认模式可保留 ad-hoc 内部测试；`--formal-update` 会拒绝 ad-hoc、Apple
 Development、Apple Distribution 等非 `Developer ID Application` 身份，并要求
 `spctl` 报告 `Notarized Developer ID`。不得把隔离 fixture 的正例当成正式发布证据。
 
-V1.0.5 的 PD-011 例外明确允许发布 ad-hoc 制品，但不允许伪造正式门禁通过：
-`--formal-update`、`--strict-final`、Developer ID、公证与跨版本身份检查必须继续失败或保持
-未完成。该版本的更新 ZIP 由发布者显式打包并使用非 `--formal-update` 模式校验归档、
-checksum、沙盒 entitlement 与代码签名完整性；appcast 仍必须由 Sparkle 官方
-`generate_appcast` 签名，并由仓库 verifier 核对版本、URL、长度、公钥和签名结构。
+V1.0.5 的 PD-011 例外是历史记录，不能授权 V1.1 ad-hoc 分发或伪造正式门禁通过。
+V1.1 的 `--formal-update`、`--strict-final`、Developer ID、公证与跨版本身份检查必须
+实际通过；appcast 仍必须由 Sparkle 官方 `generate_appcast` 签名，并由仓库 verifier
+核对版本、URL、长度、公钥和签名结构。
 
 辅助功能权限能否跨更新保留，取决于连续版本是否具有兼容的代码身份，而不只取决于
 Bundle ID。ad-hoc 签名的 designated requirement 会绑定构建特定的 CDHash；二进制
@@ -502,98 +503,198 @@ scripts/verify-release-update-identity.sh \
 Developer ID 签名版本时，用户仍可能需要最后一次辅助功能授权。后续版本只有在保持
 兼容 Developer ID designated requirement 并通过真实升级 smoke 后，才可宣称无需重授。
 
-1. V1.0.6 按 PD-011 使用显式应用与输出目录打包 ad-hoc 更新包：
+1. 内部 RC 使用显式应用与新的输出目录打包。RC 名称添加提交范围后缀，最终产物从
+批准的 clean `main` 重新构建且不含该后缀：
 
 ```bash
-mkdir -p /absolute/path/to/v1.0.6-release
-ditto -c -k --sequesterRsrc --keepParent \
-  /absolute/path/to/粘易.app \
-  /absolute/path/to/v1.0.6-release/MacPasteHistory-1.0.6-8.zip
-cd /absolute/path/to/v1.0.6-release
-shasum -a 256 MacPasteHistory-1.0.6-8.zip >MacPasteHistory-1.0.6-8.zip.sha256
-cp /absolute/path/to/V1.0.6-release-notes.md \
-  MacPasteHistory-1.0.6-8-release-notes.md
+mkdir -p /absolute/path/to/v1.1.0-rc-<short-sha>
+scripts/package-v1-1-release-candidate.sh \
+  --app /absolute/path/to/粘易.app \
+  --output-dir /absolute/path/to/v1.1.0-rc-<short-sha> \
+  --release-notes /absolute/path/to/V1.1-release-notes.md
 ```
 
-上述路径必须由发布者逐项确认，且目标文件必须预先不存在。Developer ID 正式路径仍为
-`scripts/package-release-qa-build.sh --formal-update ...`；对本次 ad-hoc app 执行它应当
-失败，并作为 PD-011 没有放宽正式签名与公证门禁的预期失败证据。
+上述路径必须由发布者逐项确认，输出目录必须预先存在且为空，源分支必须是干净的
+`release/v1.1`。打包器同时校验 ZIP、DMG 和 manifest，manifest 的
+`Entitlements SHA-256` 必须与源应用及 ZIP 内应用的实际签名权限摘要一致；打包过程不得
+修改公开 `docs/appcast.xml`。RC 只能作为内部证据，不得
+改名为最终制品。最终 Developer ID 路径为 `scripts/package-release-qa-build.sh --formal-update ...`。
 输出必须包括：
 
-- `MacPasteHistory-1.0.6-8.zip`
-- `MacPasteHistory-1.0.6-8.zip.sha256`
-- `MacPasteHistory-1.0.6-8-release-notes.md`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.zip`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.zip.sha256`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>.dmg` 及相邻 `.sha256`
+- `MacPasteHistory-1.1.0-9-rc.<short-sha>-release-notes.md`
+- `release-candidate-manifest.md`
 
 2. 在传递给 Sparkle 前按本次豁免路径独立验证 ZIP：
 
 ```bash
 scripts/verify-release-qa-package.sh \
-  /absolute/path/to/v1.0.6-release/MacPasteHistory-1.0.6-8.zip
+  /absolute/path/to/v1.1.0-rc-<short-sha>/MacPasteHistory-1.1.0-9-rc.<short-sha>.zip
 ```
 
-另行执行带 `--formal-update` 的同一命令并记录其因缺少 Developer ID/公证而预期失败；
-不得将该失败改写为正式门禁通过。
+最终版本须对从 clean `main` 重新构建的 `MacPasteHistory-1.1.0-9.zip` 执行
+`--formal-update` 并取得 Developer ID 与公证的通过证据；不得把 RC 或缺失正式证据改写为通过。
 
 3. 找到 Sparkle 2.9.2 的 `bin` 目录（其中必须有可执行的
 `generate_appcast`），生成并验证 appcast：
 
 ```bash
 scripts/generate-sparkle-appcast.sh \
-  --release-directory /absolute/path/to/v1.0.6-release \
+  --release-directory /absolute/path/to/v1.1.0-final-release \
   --sparkle-bin-directory /absolute/path/to/Sparkle/bin \
-  --expected-version 1.0.6 \
-  --expected-build 8 \
-  --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.6/ \
-  --allow-adhoc
+  --expected-version 1.1.0 \
+  --expected-build 9 \
+  --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/
 ```
 
 生成脚本接受显式目录、版本、构建号、下载 URL 与豁免开关，但不接受、读取或打印任何私钥参数。EdDSA 私钥必须
 仅保存在发布者钥匙串或受保护的发布环境中。脚本运行 Sparkle 官方工具后，会严格
-验证 XML、Sparkle namespace URI、`1.0.5 (7)`、固定 URL、ZIP 字节长度、
+验证 XML、Sparkle namespace URI、`1.1.0 (9)`、固定 URL、ZIP 字节长度、
 64-byte Ed25519 签名的严格 Base64 结构、相邻 SHA-256、Bundle ID 和仓库内
 `SUPublicEDKey`，全部通过后才更新 `docs/appcast.xml`。两个 ZIP verifier 都会在
 解压前拒绝绝对路径与 `..` traversal 条目，解压后拒绝顶层 app symlink、逃出 app
 bundle 的内嵌 symlink，以及不在隔离解压根目录内的规范化 app 路径。
 
-本地 `verify-sparkle-appcast.sh` 的签名字段检查是 fail-closed 的类型/长度/编码检查，
-不是密码学真实性证明。Sparkle 2.9.2 的官方 `sign_update --verify` 不能仅接收
-`SUPublicEDKey` 完成验证，还会读取钥匙串或私钥输入；因此本项目的 verifier 不调用它，
-也绝不接收私钥。正式签名必须来自上述官方 `generate_appcast` 流程，最终下载的密码学
-真实性由 Sparkle 客户端使用 app 内 `SUPublicEDKey` 验证。隔离测试中的 64-byte
-Base64 fixture 只证明结构校验，不得作为正式签名或发布证据。
+本地 `verify-sparkle-appcast.sh` 默认只对签名字段做 fail-closed 的类型、长度与编码检查；
+单独使用默认模式不能证明密码学真实性。传入 `--require-cryptographic-signature` 后，
+校验器使用仓库内 `SUPublicEDKey` 对本地 ZIP 字节和 appcast 签名执行 Ed25519 验证；
+正式生成脚本和 readiness `--strict-final` 均启用此模式。校验器不读取私钥，
+也不调用可能访问钥匙串的 Sparkle `sign_update --verify`。正式签名仍须来自上述
+官方 `generate_appcast` 流程；本地验证也不证明公开 URL 可下载或 Sparkle 安装路径通过。
+隔离测试中的 64-byte Base64 fixture 只证明默认模式的结构校验，不得作为正式签名或发布证据。
 
 也可手动重复验证：
 
 ```bash
 scripts/verify-sparkle-appcast.sh \
   --appcast docs/appcast.xml \
-  --archive /absolute/path/to/v1.0.6-release/MacPasteHistory-1.0.6-8.zip \
+  --archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-9.zip \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
-  --expected-version 1.0.6 \
-  --expected-build 8 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.6/MacPasteHistory-1.0.6-8.zip
+  --expected-version 1.1.0 \
+  --expected-build 9 \
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.0/MacPasteHistory-1.1.0-9.zip \
+  --require-cryptographic-signature
 ```
 
-校验器为兼容既有流程默认检查 `1.0.2 (4)`。发布 V1.0.5 时必须显式传入
+校验器为兼容既有流程默认检查 `1.0.2 (4)`。发布 V1.1.0 时必须显式传入
 `--expected-version`、`--expected-build` 和 `--expected-url`；archive 文件名会从该 URL
 推导并与本地 ZIP 严格匹配，避免旧版本常量导致误报或误验。
 
-4. 发布顺序必须是先在获得用户明确授权后创建 GitHub Release `v1.0.5` 并上传
+4. 发布顺序必须是先在获得用户明确授权后创建 GitHub Release `v1.1.0` 并上传
 ZIP、SHA-256 和发布说明，确认固定 enclosure URL 已可下载，再在另一次明确授权下
 发布 `docs/appcast.xml` 到 GitHub Pages。仅执行本地脚本不授权 push、Release、Pages
 或任何远程修改。
 
-5. 从真实安装的 V1.0.4 分别完成手动检查和自动提示，下载、安装、重启后确认
-V1.0.5 (7)，并把历史、收藏、设置和快捷键保留证据填写到
+5. 从真实安装的 V1.0.5 分别完成手动检查和自动提示，下载、安装、重启后确认
+V1.1.0 (9)，并把历史、收藏、设置和快捷键保留证据填写到
 `docs/release/manual-qa-record.md` 的升级章节。
 
 #### ✅ 验收清单
 
 - [ ] 正式 ZIP 由 Developer ID Application 签名并通过 `spctl` 公证检查
-- [ ] `MacPasteHistory-1.0.5-7.zip.sha256` 与 ZIP 一致
+- [ ] `MacPasteHistory-1.1.0-9.zip.sha256` 与 ZIP 一致
 - [ ] appcast 由官方 `generate_appcast` 生成，并通过固定 URL、长度、签名结构、版本、Bundle ID 和公钥校验
-- [ ] V1.0.4 → V1.0.5 手动与自动升级证据完整
+- [ ] V1.0.5 → V1.1.0 手动与自动升级证据完整
 - [ ] 私钥、令牌和凭据未进入参数、日志、文档或 Git
+
+---
+
+## V1.0.5 → V1.1.0 Upgrade Evidence
+
+Use a real V1.0.5 (7) baseline (`v1.0.6 (8)` introduced no SQLite or UserDefaults schema changes beyond V4) and the exact V1.1.0 (9) candidate or final
+artifact under test. Record only payload-free evidence for preserved History,
+favorites, settings, shortcuts, V5/V6/V7 convergence, Application Rules
+migration, capability fallback/retry, restart, and controlled failure paths.
+All manual rows remain `Not run` until directly observed; internal RC evidence
+does not authorize public appcast changes, publication, or a final release.
+
+For a future isolated rehearsal with an actual publisher-signed V1.1.0 ZIP and
+protected Sparkle signing environment, generate a separate appcast as follows:
+
+```bash
+scripts/generate-sparkle-appcast.sh \
+  --release-directory /absolute/path/to/isolated-v1.1.0-update-input \
+  --sparkle-bin-directory /absolute/path/to/Sparkle/bin \
+  --expected-version 1.1.0 \
+  --expected-build 9 \
+  --download-url-prefix https://127.0.0.1:18443/updates/ \
+  --isolated-output-path /private/tmp/physical-new-qa-directory/appcast.xml
+```
+
+The input directory must contain `MacPasteHistory-1.1.0-9.zip` and its adjacent
+SHA-256 file; the output parent must already exist and the XML path must not.
+Isolated mode stages a copy, verifies the exact URL, archive identity and
+Ed25519 signature, then publishes only the new XML outside the repository and
+input directory. It neither reads a signing key from arguments nor changes
+`docs/appcast.xml`. An explicit `--allow-adhoc` can exercise internal artifact
+tooling, but does not satisfy Developer ID, notarization or final distribution
+gates. Without the publisher signing environment, no real V1.1 signed appcast
+can be generated here.
+
+This command does not start a HTTPS server, test certificate trust, or run an
+installed Sparkle client. Its loopback XML is not the `--candidate-appcast`
+input of readiness: that separate static gate currently expects a future
+GitHub Release URL. The production V1.0.5 app uses a fixed public `SUFeedURL`;
+whether a re-signed QA-only copy may be used to route an installed rehearsal
+to localhost is pending PD-027. Until that boundary and direct client evidence
+are resolved, task 4.4 and all manual update rows remain open.
+
+The V1.1 readiness public-feed drift gate uses the published V1.0.6 `main`
+commit `599d31f433d5ae5407c8d8b2f7ed19b891c9c617` as its fixed baseline.
+It requires the candidate commit to descend from that commit and compares both
+the candidate and working-tree `docs/appcast.xml` against the baseline blob.
+An RC commit that already changes the public feed therefore fails the gate.
+
+The readiness command also binds the manual QA record to the same twelve
+candidate and evidence paths supplied on its command line. The QA validator
+requires those references as one complete context and checks the record's
+manifest, DMG, ZIP, isolated appcast, upgrade evidence, platform evidence,
+coverage, focused and complete XCTest, Debug and Universal builds, and Search
+V2 scale evidence against it. A record from an older candidate cannot satisfy the
+current candidate merely because its files still exist.
+
+Collect the pinned V1.1 focused XCTest cohort separately from the complete
+suite. The collector requires a clean checkout, retains the exact test result
+and source/run attachment, and writes an evidence JSON for the current commit:
+
+```bash
+scripts/collect-focused-xctest-evidence.sh \
+  --evidence-dir /absolute/new/focused-xctest-evidence
+/usr/bin/python3 scripts/focused-xctest-evidence.py verify \
+  /absolute/new/focused-xctest-evidence/focused-xctest-evidence.json \
+  <full-40-character-candidate-commit>
+```
+
+Pass that JSON to readiness as `--focused-xctest-evidence`. It verifies the
+four V1.1 feature areas and cross-change integration. The verifier requires
+all 212 pinned method identifiers in `scripts/v1-1-focused-test-ids.json` as
+well as the complete selected class cohort; additional methods in those classes
+may run, but a missing pinned method fails. It does not replace the
+unnarrowed full-suite, upgrade, scale, manual GUI, or platform gates.
+
+For differential coverage, collect a separate source-bound full-suite result
+with coverage enabled, then derive and independently verify changed production
+Swift lines against the published V1.0.6 baseline commit. Use new absolute
+evidence directories and a clean candidate checkout throughout:
+
+```bash
+scripts/collect-full-xctest-evidence.sh \
+  --evidence-dir /absolute/new/full-coverage-evidence --enable-coverage
+/usr/bin/python3 scripts/coverage-evidence.py produce \
+  --evidence-dir /absolute/new/differential-coverage-evidence \
+  --candidate-commit <full-40-character-candidate-commit> \
+  --base-commit 599d31f433d5ae5407c8d8b2f7ed19b891c9c617 \
+  --full-xctest-evidence /absolute/new/full-coverage-evidence/full-xctest-evidence.json
+/usr/bin/python3 scripts/coverage-evidence.py verify \
+  /absolute/new/differential-coverage-evidence/coverage-evidence.json \
+  <full-40-character-candidate-commit>
+```
+
+This checks modified executable app-source lines, not the whole-suite or test
+target summary percentage. A passing local coverage gate does not replace
+macOS 14/15, manual QA, signing, or notarization evidence.
 
 ---
 
@@ -671,6 +772,21 @@ scripts/verify-supported-macos-targets.sh
 ```
 
 该脚本只证明支持版本声明一致；不能替代 macOS 14.x、15.x 和当前系统上的真实安装、启动和核心功能 QA。
+
+仓库的手动 `v1-1-supported-macos` 工作流在 `macos-14` / `macos-15` arm64 runner 上运行完整 XCTest、Debug/Release build，并分别上传 `sw-vers.txt`、其 SHA-256、环境摘要、三项命令文本、`run-evidence.json`、从 xcresult 导出的 `host-attachment.json`、两种 App ZIP、日志和三个 xcresult。工作流核对 checkout HEAD 与候选提交，并在测试宿主及构建 App 的 Info.plist 嵌入该提交和唯一运行 ID；`SupportedMacOSEvidenceTests` 要求嵌入值与请求一致，再把 `sourceCommit`、候选提交、运行 ID、runner、主机原文及摘要保留在 XCTest 附件。未设置矩阵环境时该测试跳过。单机 producer 要求干净且与候选提交一致的 checkout，复验完整套件（至少 700 项、零失败/预期失败、至多一个 opt-in scale 跳过，不允许 `-only-testing:` / `-skip-testing:`）、原始 `sw_vers` 与 xcresult 设备版本/build/arm64、测试节点、附件内容及设备 ID；还复验 Debug/Release build 的成功状态、同一设备身份、准确配置、命令、结果树摘要，以及安全解包后的 App 身份、版本、提交/运行 ID 标记、ZIP 和 App 树摘要。正式矩阵尚未推送或执行，本地编译、macOS 26 探针和工作流结构检查均不能替代真实 14/15 运行。
+
+两次真实运行产物应分别解包到不经软链接的物理目录，再在同一候选提交下合并并复验：
+
+```bash
+/usr/bin/python3 scripts/supported-macos-evidence.py merge \
+  --macos-14 /absolute/path/to/macos-14/supported-macos-evidence \
+  --macos-15 /absolute/path/to/macos-15/supported-macos-evidence \
+  --output /absolute/path/to/supported-macos-evidence.json
+/usr/bin/python3 scripts/supported-macos-evidence.py verify \
+  /absolute/path/to/supported-macos-evidence.json CANDIDATE_COMMIT
+```
+
+最终把同一 JSON 的绝对物理路径传给 `release-readiness-report.sh --supported-macos-evidence`。readiness 会重新导出 xcresult 附件并核对原文、摘要、运行 ID、提交、设备、App ZIP 和结果树；手写摘要或重标其他系统的 xcresult 不构成通过。下载两份正式 artifact 时还须记录 GitHub Actions run URL、attempt、下载包 SHA-256、解包物理目录及合并 JSON 路径，供独立复核。当前校验保证提供的本地材料内部一致，但不替代 GitHub 来源的加密证明；该证据仍不能替代以下真实安装和 GUI 验证。取得并复验 macOS 14/15 两次运行前，PD-022 及 PD-018 保持开放。
 
 | macOS 版本 | 测试方式 | 已知问题 |
 |-----------|---------|---------|
@@ -1030,11 +1146,10 @@ scripts/release-readiness-report.sh --output build/release-readiness-report.md
 ```
 
 报告默认从
-`openspec/changes/add-local-ai-credentials-and-translation/tasks.md` 读取 V1.0.5
+`openspec/changes/prepare-v1-1-release-candidate/tasks.md` 读取 V1.1
 任务 checkbox，并在 Markdown 与 JSON 中输出同一个 change 名称、完成数、总数和
-剩余任务。诊断其他历史 change 时必须显式传入
-`--openspec-change prepare-release-testing-and-store-assets`；正式 V1.0.5 验收不要使用
-历史 change 代替默认值。即使本机缺少 `openspec` CLI，Markdown 统计仍会保留，
+剩余任务。诊断历史 change 时必须显式传入 `--openspec-change`；V1.1 验收不得使用
+历史 change 代替当前 release change。即使本机缺少 `openspec` CLI，Markdown 统计仍会保留，
 同时产生明确 warning；`--strict-final` 会把该 warning 和任何未完成任务阻断为失败。
 
 如需给 CI 或后续自动化读取阻断项，可同时输出 JSON 摘要：
@@ -1043,14 +1158,14 @@ scripts/release-readiness-report.sh --output build/release-readiness-report.md
 scripts/release-readiness-report.sh \
   --manual-record build/manual-release-qa-session/<timestamp>-<commit>/manual-qa-record.md \
   --qa-session build/manual-release-qa-session/<timestamp>-<commit> \
-  --formal-update-archive /absolute/path/to/v1.0.6-release/MacPasteHistory-1.0.6-8.zip \
+  --formal-update-archive /absolute/path/to/v1.1.0-final-release/MacPasteHistory-1.1.0-9.zip \
   --appcast docs/appcast.xml \
   --output build/release-readiness-report.md \
   --json-output build/release-readiness-report.json \
   --strict-final
 ```
 
-该报告会汇总 Xcode 文件引用、日志隐私扫描、Info.plist 用途说明、支持 macOS 版本声明一致性、版本/构建号一致性、Release entitlements 配置、Bundle ID 和菜单栏应用身份、Sparkle 配置、嵌入 framework/XPC、正式 ZIP、appcast、Developer ID、公证、V1.0.4 → V1.0.5 升级证据、App Icon 素材、截图 PNG 尺寸、人工 QA 样本生成校验、人工 QA 会话目录完整性、Release 冒烟测试、Release 安装副本预检、Xcode 授权、签名身份、Release app 实际签名、用户文档、隐私政策、人工 QA 记录、所选 OpenSpec change 的 Markdown 任务进度和 git 工作区状态。默认运行时会构建 Release 包，运行隔离数据的 synthetic smoke test（文本/图片捕获、重启持久化、大文本/大图、超限跳过、启动清理），再复制到临时安装目录、启动副本、验证隔离 SQLite 本地存储初始化并退出应用。正式分发前报告必须无 `Blockers`，并使用 `--strict-final`；该模式在缺少 appcast、正式 ZIP、Developer ID、公证、升级证据、OpenSpec CLI 或所选 change 尚有未完成任务时必定阻断，也会把所有其他 warning 视为阻断项。JSON 摘要会包含 `status`、`checks`、`blockers`、`warnings`、人工 QA 记录路径、人工 QA 会话路径、正式更新路径、appcast 路径、`openSpecProgress`、`openSpecRemainingTasks` 和仍需人工证据的列表。如果只是内部 QA、尚未安装分发证书，可临时加入 `--allow-adhoc`，但该模式只会把缺失签名身份和 ad-hoc app 签名降级为 `WARN`，不能作为最终分发验收依据。
+该报告会汇总 Xcode 文件引用、日志隐私扫描、Info.plist 用途说明、支持 macOS 版本声明一致性、版本/构建号一致性、Release entitlements 配置、Bundle ID 和菜单栏应用身份、Sparkle 配置、嵌入 framework/XPC、正式 ZIP、appcast、Developer ID、公证、V1.0.5 → V1.1.0 升级证据、App Icon 素材、截图 PNG 尺寸、人工 QA 样本生成校验、人工 QA 会话目录完整性、Release 冒烟测试、Release 安装副本预检、Xcode 授权、签名身份、Release app 实际签名、用户文档、隐私政策、人工 QA 记录、所选 OpenSpec change 的 Markdown 任务进度和 git 工作区状态。默认运行时会构建 Release 包，运行隔离数据的 synthetic smoke test（文本/图片捕获、重启持久化、大文本/大图、超限跳过、启动清理），再复制到临时安装目录、启动副本、验证隔离 SQLite 本地存储初始化并退出应用。正式分发前报告必须无 `Blockers`，并使用 `--strict-final`；该模式在缺少 appcast、正式 ZIP、Developer ID、公证、升级证据、OpenSpec CLI 或所选 change 尚有未完成任务时必定阻断，也会把所有其他 warning 视为阻断项。JSON 摘要会包含 `status`、`checks`、`blockers`、`warnings`、人工 QA 记录路径、人工 QA 会话路径、正式更新路径、appcast 路径、`openSpecProgress`、`openSpecRemainingTasks` 和仍需人工证据的列表。如果只是内部 QA、尚未安装分发证书，可临时加入 `--allow-adhoc`，但该模式只会把缺失签名身份和 ad-hoc app 签名降级为 `WARN`，不能作为最终分发验收依据。
 
 如果只需要临时检查静态材料，可使用 `--skip-release-smoke` 和 `--skip-install-preflight` 跳过启动类检查；最终发布验收不得跳过：
 
@@ -1104,7 +1219,7 @@ scripts/validate-manual-qa-record.sh --allow-adhoc docs/release/manual-qa-record
 | 17 | 最终 readiness report 默认安装副本预检通过 | 4.4 | ⬜ |
 | 18 | 最终 readiness report 默认 Release smoke test 通过 | 4.4 | ⬜ |
 | 19 | Developer ID 签名、公证、正式 ZIP 与 appcast 全部验证 | 1.5 | ⬜ |
-| 20 | V1.0.4 → V1.0.5 手动与自动升级证据完整 | 1.5 | ⬜ |
+| 20 | V1.0.5 → V1.1.0 手动与自动升级证据完整 | 1.5 | ⬜ |
 | 21 | V1.0.2 敏感过滤开启/关闭 GUI 回归完整 | 3.0 | ⬜ |
 
 ### 发布决策
@@ -1113,7 +1228,7 @@ scripts/validate-manual-qa-record.sh --allow-adhoc docs/release/manual-qa-record
 
 - **应用名称**: MacPasteHistory
 - **Bundle ID**: `com.peibin.MacPasteHistory`
-- **版本**: 1.0.6 (8)
+- **版本**: 1.1.0 (9)
 - **最低 macOS 版本**: 14.0 Sonoma
 - **分发渠道**: ☐ App Store  /  ⚩ 自有网站 + DMG
 - **截图规范**: 当前仓库提供 4 张 5760 × 3600 PNG 截图素材；最终上传前按目标渠道裁切或导出目标尺寸

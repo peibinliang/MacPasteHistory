@@ -42,6 +42,12 @@ final class ApplicationSupportService {
         }
     }
 
+    var pinnedSlotsURL: URL {
+        get throws {
+            try applicationSupportURL.appendingPathComponent("PinnedSlots", isDirectory: true)
+        }
+    }
+
     var reconciliationTemporaryURL: URL {
         get throws {
             try applicationSupportURL.appendingPathComponent("temporary", isDirectory: true)

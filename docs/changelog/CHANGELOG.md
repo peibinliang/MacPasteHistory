@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-01
+
+### Added
+
+- Added local FTS5 Search V2 with append-only migration V7, trigram indexed recall beyond the former newest-500 window for stable literal terms, and a bounded compatibility path for short or Unicode-uncertain queries.
+- Added payload-free FTS index health diagnosis and transactional rebuild from authoritative History, with failure and cancellation rollback.
+- Added fixed-seed Release scale evidence for Search V2 at 10k, 50k, and 100k rows, including exact membership, ranking, compatibility bounds, corruption/rebuild, p95 latency, journal mode, and peak RSS measurements.
+- Added local Application Rules with exactly **Record** and **Don't Record** actions, editable enabled state, normalized Bundle-ID matching, default-Record behavior, and a best-effort last-external-app setup shortcut.
+- Added exactly nine Pinned Slots for independent History text/image snapshots and custom text, with main-panel previews, History assignment, replacement confirmation, clear controls, and panel-local `1`–`9` reuse.
+- Added typed Pinned Slot copy/paste routing, exact-once usage attribution, and a Settings editor for disabled-by-default per-slot global shortcuts with inline isolated conflict feedback.
+- Added immutable SQLite migration V6, Unicode-normalized reusable Tags, batch-hydrated revisioned Tag snapshots, and safe quoted/repeated `tag:` search with identical immediate/database AND semantics.
+- Added ordered Smart Collection definitions and dynamic fail-closed execution through the existing parser, filter, candidate-provider, and ranker pipeline without membership rows or History payload copies.
+- Added user-visible **Manage Tags** entry points to text/image History rows and details, with create/reuse, attach/detach, rename, and confirmed delete flows.
+- Added the main-panel **Smart Collections** bar with create/open/edit, move-up/move-down ordering, confirmed deletion, and strict empty-result error presentation for invalid or failed saved queries.
+
+### Changed
+
+- Preserved the public structured-query parser, relational V6 Tag intersections, existing matcher/ranker ordering, immediate loaded-item filtering, and latest-generation publication while moving compatible literal recall to the local index.
+- Paged indexed recall with a composite newest-first cursor and 2,000-row database batches, checking cancellation/generation around every page while retaining the separate 500-candidate compatibility bound.
+- Batched FTS health diagnosis through a temporary trigram shadow index and streaming vocabulary comparison.
+- Replaced the Blocked Apps settings UI with an ordered capture policy: **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. A Record rule does not bypass sensitive or normal content gates.
+- Migrated valid legacy blocked-app entries idempotently into versioned UserDefaults rules while retaining the legacy key through V1.1 for downgrade compatibility and malformed-new-data deny fallback.
+- Reused one foreground-application snapshot for each clipboard change's rule lookup and stored metadata; attribution remains best-effort because the pasteboard does not identify its producer.
+- Kept Pinned Slots independent from ordinary History deletion and cleanup, while confirmed Clear All Data removes slot rows and proven slot-owned assets. Copy needs no Accessibility permission; Automatic Paste continues to use the existing permission gate and manual fallback.
+- Kept Tags from protecting History during ordinary retention/count/storage cleanup, while confirmed Clear All Data now deletes Smart Collections, associations, Tags, and History atomically before existing best-effort file cleanup.
+
+### Fixed
+
+- Unified `DatabaseConnection.operationLock` and `TagRevisionRegistry` lock ordering plus `database.synchronized` guards across V5/V6 repositories to prevent background-capture deadlocks and concurrent SQLite statement races.
+- Restored cancelled in-flight searches and multi-page ranked search pagination when hiding and reopening the single-instance History panel, and preserved subsecond cursor fidelity across legacy 19-character and microsecond SQLite timestamps.
+
+### Security
+
+- Kept generated `MATCH`, queries, Tag values, clipboard payloads, and indexed text out of public diagnostics. Search V2 stays inside the existing local unencrypted SQLite boundary, retains `DELETE` journal mode, and adds no network path or system permission.
+- Kept Application Rules and migration local and payload-free, with no new network access, system permission, entitlement, or SQLite migration. Future retention, preferred-content, temporary, encrypted, and other rule actions remain out of scope.
+- Kept Tag/Collection names, normalized keys, saved queries, and clipboard payloads out of public logs. V6 organization metadata stays in local Application Support SQLite and adds no network, Keychain, Accessibility, automation permission, entitlement, analytics, or external storage.
+
 ## 1.0.6 - 2026-11-27
 
 ### Added

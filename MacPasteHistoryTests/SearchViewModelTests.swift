@@ -232,6 +232,24 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.searchText, "")
     }
 
+    func testRemoveSearchToken_whenQuotedTagTokenDivergesFromShrunkInput_shouldRemoveSafelyWithoutTrapping() throws {
+        let viewModel = ClipboardHistoryViewModel(
+            repository: try testRepository(),
+            writer: ClipboardWriter(restorationState: ClipboardRestorationState())
+        )
+        viewModel.updateSearchText("long prefix query tag:\"Release Ready\" tag:Work")
+        let staleTagToken = try XCTUnwrap(viewModel.searchTokens.first)
+        XCTAssertEqual(staleTagToken.displayTitle(in: ""), "tag:\"Release Ready\"")
+
+        viewModel.searchText = "tag:\"Release Ready\" tail"
+        viewModel.removeSearchToken(staleTagToken)
+        XCTAssertEqual(viewModel.searchText, "tail")
+
+        let unterminatedParsed = SearchQueryParser().parse("prefix tag:\"unclosed")
+        let invalidTagToken = try XCTUnwrap(unterminatedParsed.tokens.first)
+        XCTAssertEqual(invalidTagToken.displayTitle(in: ""), "tag:\"unclosed")
+    }
+
     private func waitUntil(
         attempts: Int = 1_000,
         _ condition: @escaping @MainActor () -> Bool

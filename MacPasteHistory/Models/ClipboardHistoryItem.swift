@@ -41,6 +41,8 @@ struct ClipboardHistoryItem: Identifiable, Equatable, Sendable {
     let derivedAt: Date?
     let derivedSourcePreview: String?
     let derivedSourceHash: String?
+    let tags: [HistoryTag]
+    let tagRevision: UInt64
 
     init(
         id: Int64,
@@ -82,7 +84,9 @@ struct ClipboardHistoryItem: Identifiable, Equatable, Sendable {
         derivedActionSummary: String? = nil,
         derivedAt: Date? = nil,
         derivedSourcePreview: String? = nil,
-        derivedSourceHash: String? = nil
+        derivedSourceHash: String? = nil,
+        tags: [HistoryTag] = [],
+        tagRevision: UInt64 = 0
     ) {
         self.id = id
         self.contentType = contentType
@@ -124,6 +128,8 @@ struct ClipboardHistoryItem: Identifiable, Equatable, Sendable {
         self.derivedAt = derivedAt
         self.derivedSourcePreview = derivedSourcePreview
         self.derivedSourceHash = derivedSourceHash
+        self.tags = tags
+        self.tagRevision = tagRevision
     }
 
     var effectiveDetectedType: DetectedContentType {
@@ -136,5 +142,52 @@ struct ClipboardHistoryItem: Identifiable, Equatable, Sendable {
 
     var isDerived: Bool {
         derivedActionID != nil
+    }
+
+    func withTagSnapshot(tags: [HistoryTag], revision: UInt64) -> ClipboardHistoryItem {
+        ClipboardHistoryItem(
+            id: id,
+            contentType: contentType,
+            textContent: textContent,
+            filePath: filePath,
+            thumbnailPath: thumbnailPath,
+            sourceApp: sourceApp,
+            sourceBundleID: sourceBundleID,
+            contentHash: contentHash,
+            textLength: textLength,
+            fileSize: fileSize,
+            imageWidth: imageWidth,
+            imageHeight: imageHeight,
+            imageFormat: imageFormat,
+            isFavorite: isFavorite,
+            isSensitive: isSensitive,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            searchableText: searchableText,
+            detectedType: detectedType,
+            userOverrideType: userOverrideType,
+            detectionConfidence: detectionConfidence,
+            detectionVersion: detectionVersion,
+            detectedAt: detectedAt,
+            firstCapturedAt: firstCapturedAt,
+            lastCapturedAt: lastCapturedAt,
+            captureCount: captureCount,
+            reuseCopyCount: reuseCopyCount,
+            pasteCount: pasteCount,
+            lastReuseCopiedAt: lastReuseCopiedAt,
+            lastPastedAt: lastPastedAt,
+            ocrStatus: ocrStatus,
+            ocrText: ocrText,
+            ocrUpdatedAt: ocrUpdatedAt,
+            ocrErrorCode: ocrErrorCode,
+            derivedFromHistoryID: derivedFromHistoryID,
+            derivedActionID: derivedActionID,
+            derivedActionSummary: derivedActionSummary,
+            derivedAt: derivedAt,
+            derivedSourcePreview: derivedSourcePreview,
+            derivedSourceHash: derivedSourceHash,
+            tags: tags,
+            tagRevision: revision
+        )
     }
 }

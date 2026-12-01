@@ -57,6 +57,52 @@ final class SearchQueryParserTests: XCTestCase {
         XCTAssertTrue(unterminated.tokens.isEmpty)
     }
 
+    func testParse_tagSupportsQuotedEscapedUnicodeValuesAndPreservesDisplayForm() {
+        let parsed = makeParser().parse(#"tag:"繁體 Team \"A\"\\Docs""#)
+
+        XCTAssertEqual(parsed.tags.map(\.displayValue), [#"繁體 Team "A"\Docs"#])
+        XCTAssertEqual(parsed.tags.map(\.normalizedKey), [#"繁體 team "a"\docs"#])
+        XCTAssertEqual(parsed.tokens.map(\.kind), [.tag(parsed.tags[0])])
+        XCTAssertTrue(parsed.terms.isEmpty)
+        XCTAssertTrue(parsed.issues.isEmpty)
+    }
+
+    func testParse_repeatedTagsShouldDeduplicateEquivalentUnicodeAndKeepDistinctTagsWithANDSemantics() {
+        let parsed = makeParser().parse("tag:Cafe\u{301} tag:ＣＡＦÉ tag:中文 tag:繁體")
+
+        XCTAssertEqual(parsed.tags.map(\.displayValue), ["Café", "中文", "繁體"])
+        XCTAssertEqual(parsed.tags.map(\.normalizedKey), ["café", "中文", "繁體"])
+        XCTAssertEqual(parsed.tokens.compactMap { token -> UnicodeIdentity? in
+            guard case let .tag(identity) = token.kind else { return nil }
+            return identity
+        }, parsed.tags)
+    }
+
+    func testParse_invalidTagShouldBeRemovableIssueAndNeverBecomeKeywordOrMatchAll() {
+        for input in ["tag:", "tag:work\u{0000}secret", "tag:\(String(repeating: "標", count: 33))"] {
+            let parsed = makeParser().parse(input)
+
+            XCTAssertTrue(parsed.tags.isEmpty, input)
+            XCTAssertTrue(parsed.terms.isEmpty, input)
+            XCTAssertEqual(parsed.issues.map(\.kind), [.invalidValue], input)
+            XCTAssertEqual(parsed.tokens.count, 1, input)
+            guard case .invalid(prefix: "tag", value: _) = parsed.tokens[0].kind else {
+                return XCTFail("Expected invalid tag token for \(input)")
+            }
+        }
+    }
+
+    func testParse_unterminatedQuotedTagShouldRemainInvalidAndNeverBecomeKeyword() {
+        let parsed = makeParser().parse("tag:\"unterminated")
+
+        XCTAssertTrue(parsed.tags.isEmpty)
+        XCTAssertTrue(parsed.terms.isEmpty)
+        XCTAssertEqual(parsed.issues.map(\.kind), [.unterminatedQuote])
+        guard case .invalid(prefix: "tag", value: _) = parsed.tokens.first?.kind else {
+            return XCTFail("Expected malformed tag token")
+        }
+    }
+
     private func makeParser() -> SearchQueryParser {
         SearchQueryParser(calendar: .utc, now: { self.fixedNow })
     }

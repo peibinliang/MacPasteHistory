@@ -1,6 +1,6 @@
 # Database Schema
 
-`clipboard.db` is local SQLite storage. Migration V3 extends `clipboard_history` with searchable/classification metadata, capture and usage counters, OCR data, and derived-record lineage. Migration V4 adds `ai_token_usage` for provider-reported accounting metadata.
+`clipboard.db` is local SQLite storage. Migration V3 extends `clipboard_history` with searchable/classification metadata, capture and usage counters, OCR data, and derived-record lineage. Migration V4 adds `ai_token_usage` for provider-reported accounting metadata. Append-only migration V5 adds `pinned_slots`; immutable additive migration V6 adds local Tags, History associations, and Smart Collection definitions; additive migration V7 adds the derived FTS5 Search V2 index.
 
 | Group | Columns |
 |---|---|
@@ -13,8 +13,58 @@
 
 `ai_token_usage` stores a unique provider request ID, provider/model identifiers, non-negative input/output/total token counts, optional cached-input tokens, and insertion time. Model/time indexes support settings summaries. It deliberately has no history reference and stores no prompt, source text, response text, or API key. Clear All Data deletes these rows; the separately managed local AI credential file requires explicit removal.
 
+## Pinned Slots V5
+
+`pinned_slots.slot_number` is the primary key and is constrained to 1–9. Empty
+slots have no database row; the repository projects absent rows into a stable
+nine-slot logical result. `snapshot_kind` accepts `text`, `customText`, or
+`image`. Text snapshots store their own content. Image snapshots store paths and
+metadata for copies under the separate `PinnedSlots` Application Support root;
+image blobs are not stored in SQLite. `source_kind` and `source_history_id` are
+provenance only and intentionally have no foreign-key ownership, so ordinary
+History deletion does not delete or invalidate the snapshot.
+
+The positive `revision` column is the compare-and-swap token. Assignment runs in
+a transaction and requires either an absent row or the current revision; stale
+and unapproved replacement attempts preserve the old row. Reuse/paste counters
+and their timestamps are present for later consumer integration, but this P0
+slice does not claim that UI, copy/paste, or shortcuts are complete.
+
+Slot-owned image files use UUID directories under `PinnedSlots/assets`, with
+temporary copies under `PinnedSlots/staging` and deletion quarantine under
+`PinnedSlots/trash`. Canonical-root and symlink checks bound source reads and
+managed deletion. Image assignment removes staged/promoted files on failure and
+deletes a superseded asset only after its new row commits; clear restores a
+quarantined asset when the database delete rolls back. Conservative orphan
+reconciliation and independent promoted-asset storage accounting are included;
+UI and reuse commands remain pending.
+
 ## Image storage reconciliation
 
 Image rows retain absolute original and thumbnail paths for compatibility. Startup reconciliation treats those database values as untrusted: both paths must resolve inside their canonical managed roots before any repair is planned. Missing and corrupted originals, ordinary orphan files, symlinks, and paths with uncertain ownership are retained and summarized. A valid referenced original may regenerate only its missing managed thumbnail. The dedicated `temporary` directory uses the `mph-image-*.tmp` ownership contract; only unreferenced regular files older than 24 hours may be deleted. Reconciliation does not change schema or migration history.
 
-V1.0.3 retains SQLite's default `DELETE` journal mode with a 1,000 ms busy timeout and `BEGIN IMMEDIATE` write ownership. A deterministic matrix proved committed-snapshot search reads during an open capture write, bounded competing-writer failure, rollback, reopen, and clean sidecar shutdown. The same WAL experiment passed data-correctness and busy bounds but retained `-wal` and `-shm` sidecars after the tested close/reopen lifecycle, so WAL and checkpoint policy were not enabled. Existing V1–V4 migrations remain immutable. New application-written timestamps use fixed-width fractional seconds while the reader accepts both fractional and legacy second-only values.
+V1.0.3 retains SQLite's default `DELETE` journal mode with a 1,000 ms busy timeout and `BEGIN IMMEDIATE` write ownership. A deterministic matrix proved committed-snapshot search reads during an open capture write, bounded competing-writer failure, rollback, reopen, and clean sidecar shutdown. The same WAL experiment passed data-correctness and busy bounds but retained `-wal` and `-shm` sidecars after the tested close/reopen lifecycle, so WAL and checkpoint policy were not enabled. Existing V1–V4 migrations remain immutable, and V5 is append-only. New application-written timestamps use fixed-width fractional seconds while the reader accepts both fractional and legacy second-only values.
+
+## Tags And Smart Collections V6
+
+V6 creates `tags(id, name, normalized_key, created_at, updated_at)`, `history_tags(history_id, tag_id, created_at)`, and `smart_collections(id, name, normalized_name_key, query, query_version, sort_order, created_at, updated_at)`. Tag/Collection keys are generated by the shared Unicode normalizer in the application; SQLite `NOCASE` is not used.
+
+`history_tags` has primary key `(history_id, tag_id)` and foreign keys from the association to `clipboard_history` and `tags`, both `ON DELETE CASCADE`. Cascades can remove association rows when either parent is deleted, but deleting a Tag can never delete History. The primary key supplies the History-first index contract; `idx_history_tags_tag_history(tag_id, history_id)` supplies Tag-first lookup without a redundant duplicate index.
+
+`smart_collections.normalized_name_key` and `sort_order` are unique, query version is positive, and order remains contiguous and zero-based through collision-safe transactional reorder/compaction. Rows store definitions only—no History IDs, membership cache, payload, or image data.
+
+Fresh databases and tested V4/V5 upgrades converge on V6 without changing existing History or Pinned Slots. A failed V6 transaction records neither partial tables nor migration version and can retry. Rollback is non-destructive: an older compatible binary ignores additive V6 tables; it does not migrate down or remove organization data.
+
+## V7 FTS5 Search Index
+
+V7 creates `clipboard_history_fts` with FTS5 `content='clipboard_history'`, `content_rowid='id'`, and the trigram tokenizer. `clipboard_history.searchable_text` remains authoritative; the FTS table is rebuildable derived state. Three triggers synchronize insert, delete, and `AFTER UPDATE OF searchable_text`, with delete/update using the required external-content delete command and the old indexed value. Unrelated column updates do not dual-write the index.
+
+Before mutation, migration probes both FTS5 and trigram support. The V7 transaction creates the table and triggers, runs the external-content rebuild, verifies FTS integrity plus exact base/index row-ID coverage, records migration 7, and advances `user_version` only on success. A DDL conflict rolls the transaction back to V6 without rewriting History and can be retried. Fresh and V6-upgrade fixtures retain the existing `DELETE` journal mode.
+
+On a later launch, the V7 migration record alone does not make Search V2 ready. Initialization re-probes the current runtime and compares the installed external-content table definition and exact three-trigger set with the canonical V7 SQL. Unavailable FTS5/trigram support or a missing, stale, changed, or additional FTS trigger reports the capability as unavailable while preserving the recorded V7 schema and History. Initialization performs no automatic rebuild or schema rewrite. Search remains usable through the same newest-first relational candidate set capped at 500; if multiple provider pages are requested, they slice only that fixed bounded set by exact cursor identity and never broaden it.
+
+Release scale evidence on 2026-08-13 covered fixed-seed 10k, 50k, and 100k V6 fixtures upgraded through V7. The final matrix verified exact indexed memberships, every supported structured-filter intersection, compatibility bounds, cancellation/latest-generation ownership, SearchRanker ordering, controlled corruption detection, rebuild recovery, and `DELETE` journal mode. Search p95 latency was 7.146/40.872/92.390 ms for 10k/50k/100k, below the 100/250/500 ms release gates. Full results are recorded in [FTS5 Search V2 Scale Gate](../testing/fts5-search-v2-scale-gate.md).
+
+Health diagnosis builds a temporary trigram shadow index from authoritative History and streaming-compares expected and persistent `fts5vocab` instances to report missing, stale, extra, or corrupt categories without payload text. Diagnosis and launch never start repair automatically. Explicit rebuild and every app-owned `clipboard_history` mutation share one in-process persistence-maintenance coordinator. Rebuild takes exclusive ownership before its repair connection and transaction; a History mutation that arrives during repair waits synchronously until commit or rollback, then executes once. Rebuild derives only from `clipboard_history`, verifies before commit, is idempotent when healthy, and retains the last committed database state on failure or cancellation. This is a forward-only explicit repair path; deployed V7 is not edited or migrated down.
+
+Confirmed Clear All deletes Smart Collections, associations, Tags, and History atomically before best-effort file cleanup. Ordinary History cleanup ignores Tag membership and retains unused reusable Tags.

@@ -107,7 +107,7 @@ final class SQLiteConcurrencyGovernanceTests: XCTestCase {
         let repository = ClipboardHistoryRepository(database: reopened)
         let tokenUsage = AITokenUsageRepository(database: reopened)
 
-        XCTAssertEqual(try migrationVersions(in: reopened), [1, 2, 3, 4])
+        XCTAssertEqual(try migrationVersions(in: reopened), [1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(try integrityCheck(in: reopened), "ok")
         XCTAssertFalse(try foreignKeyCheckHasRows(in: reopened))
         XCTAssertEqual(try journalMode(in: reopened), "delete")
@@ -177,6 +177,110 @@ final class SQLiteConcurrencyGovernanceTests: XCTestCase {
         try reopened.close()
         XCTAssertTrue(FileManager.default.fileExists(atPath: temporary.url.path + "-wal"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: temporary.url.path + "-shm"))
+    }
+
+    func testSharedConnection_whenPinnedSlotUsageRacesWithRolledBackTransactions_shouldPreserveEveryUsageIncrement() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let pinnedRepository = PinnedSlotRepository(database: temporary.connection)
+        let slotNumber = try PinnedSlotNumber(validating: 1)
+        _ = try pinnedRepository.assign(.customText("concurrent slot"), to: slotNumber, expecting: .empty)
+
+        let iterations = 120
+        let group = DispatchGroup()
+        let errorLock = NSLock()
+        var recordedErrors: [Error] = []
+
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                try? temporary.connection.inTransaction {
+                    try self.insertRawText("rollback-\(index)", hash: "rollback-hash-\(index)", into: temporary.connection)
+                    throw ExpectedRollback.rollback
+                }
+            }
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            for _ in 0..<iterations {
+                do {
+                    try pinnedRepository.recordPaste(slotNumber: slotNumber, at: Date())
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(recordedErrors.isEmpty, "Unexpected concurrent errors: \(recordedErrors)")
+        let persisted = try XCTUnwrap(pinnedRepository.fetchSlot(slotNumber))
+        XCTAssertEqual(persisted.usage.pasteCount, iterations)
+    }
+
+    func testSharedConnection_whenHistoryCapturesAndTagMutationsOverlap_shouldNeverDeadlockTagRevisionLockOrder() throws {
+        let temporary = try TemporaryDatabase()
+        defer { temporary.remove() }
+        try MigrationManager(database: temporary.connection).migrate()
+        let historyRepository = ClipboardHistoryRepository(database: temporary.connection)
+        let tagRepository = HistoryTagRepository(database: temporary.connection)
+        let collectionRepository = SmartCollectionRepository(database: temporary.connection)
+        _ = try collectionRepository.create(name: "Concurrent Work", query: "tag:Work")
+        let seed = try historyRepository.saveText("seed item", sourceApp: "Editor", sourceBundleID: "com.example.editor")
+        let tag = try tagRepository.createOrReuseTag(named: "Work")
+
+        let iterations = 80
+        let group = DispatchGroup()
+        let errorLock = NSLock()
+        var recordedErrors: [Error] = []
+
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                do {
+                    _ = try historyRepository.saveText(
+                        "concurrent capture \(index)",
+                        sourceApp: "Editor",
+                        sourceBundleID: "com.example.editor"
+                    )
+                    _ = try historyRepository.fetchHistory(query: HistoryQuery(limit: 5, offset: 0))
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            for index in 0..<iterations {
+                do {
+                    _ = try tagRepository.attachTag(id: tag.id, toHistoryID: seed.id)
+                    _ = try tagRepository.fetchAllTags()
+                    _ = try tagRepository.fetchTags(forHistoryID: seed.id)
+                    _ = try tagRepository.fetchHistoryIDs(forTagID: tag.id)
+                    _ = try collectionRepository.fetchCollections()
+                    if index.isMultiple(of: 2) {
+                        _ = try tagRepository.detachTag(id: tag.id, fromHistoryID: seed.id)
+                    }
+                } catch {
+                    errorLock.lock()
+                    recordedErrors.append(error)
+                    errorLock.unlock()
+                }
+            }
+        }
+
+        XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(recordedErrors.isEmpty, "Unexpected concurrent tag/history errors: \(recordedErrors)")
     }
 
     private enum ExpectedRollback: Error {

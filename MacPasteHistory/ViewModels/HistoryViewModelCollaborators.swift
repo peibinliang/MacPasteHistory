@@ -30,7 +30,10 @@ struct DatabaseHistoryListSnapshotLoader: HistoryListSnapshotLoading {
             try Task.checkCancellation()
             let sourceOptions = try repository.fetchSourceOptions()
             try Task.checkCancellation()
-            return HistoryListSnapshot(items: items, sourceOptions: sourceOptions)
+            return HistoryListSnapshot(
+                items: items,
+                sourceOptions: sourceOptions
+            )
         }
         return try await withTaskCancellationHandler {
             try await task.value
@@ -91,8 +94,7 @@ final class HistoryListCoordinator: HistoryListCoordinating {
 
     func trimToFirstPage(retainedCount: Int, hasMore: Bool) {
         if isShowingRankedResults {
-            visibleCandidateCount = retainedCount
-            rankedCandidates = Array(rankedCandidates.prefix(retainedCount))
+            visibleCandidateCount = min(retainedCount, rankedCandidates.count)
         } else {
             currentOffset = retainedCount
             canLoadMore = hasMore

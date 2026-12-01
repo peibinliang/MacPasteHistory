@@ -48,4 +48,24 @@ final class SearchSuggestionProviderTests: XCTestCase {
         XCTAssertEqual(suggestions.count, 10)
         XCTAssertEqual(suggestions.first?.replacement, "app:\"App 1\"")
     }
+
+    func testSuggestions_offerTagPrefixAndPersistedUnicodeTagNamesWithSafeQuoting() throws {
+        let provider = SearchSuggestionProvider(
+            sourceOptions: [],
+            tagNames: ["繁體", "Team \"Alpha\"\\Docs", "ＣＡＦÉ"]
+        )
+
+        XCTAssertEqual(provider.suggestions(for: "t").map(\.replacement), ["tag:"])
+        XCTAssertEqual(provider.suggestions(for: "ta").map(\.replacement), ["tag:"])
+        XCTAssertEqual(provider.suggestions(for: "tag:繁").map(\.replacement), ["tag:繁體"])
+        XCTAssertEqual(
+            provider.suggestions(for: "tag:team").map(\.replacement),
+            [#"tag:"Team \"Alpha\"\\Docs""#]
+        )
+
+        let suggestion = try XCTUnwrap(provider.suggestions(for: "docker tag:team").first)
+        let accepted = suggestion.applying(to: "docker tag:team")
+        XCTAssertEqual(accepted.text, #"docker tag:"Team \"Alpha\"\\Docs""#)
+        XCTAssertEqual(SearchQueryParser().parse(accepted.text).tags.map(\.displayValue), ["Team \"Alpha\"\\Docs"])
+    }
 }

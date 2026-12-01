@@ -6,8 +6,8 @@ INFO_PLIST="$REPO_ROOT/MacPasteHistory/Resources/Info.plist"
 RELEASE_GUIDE="$REPO_ROOT/docs/release/RELEASE_PREP_GUIDE.md"
 MANUAL_QA_RECORD="$REPO_ROOT/docs/release/manual-qa-record.md"
 
-EXPECTED_VERSION="1.0.6"
-EXPECTED_BUILD="8"
+EXPECTED_VERSION="1.1.0"
+EXPECTED_BUILD="9"
 EXPECTED_VERSION_BUILD="$EXPECTED_VERSION ($EXPECTED_BUILD)"
 
 add_violation() {
@@ -48,7 +48,7 @@ if ! grep -Fq "版本号为 \`$EXPECTED_VERSION_BUILD\`" "$RELEASE_GUIDE"; then
     add_violation "Release guide acceptance checklist does not mention version $EXPECTED_VERSION_BUILD."
 fi
 
-if ! grep -Fq -- "--formal-update-archive /absolute/path/to/v$EXPECTED_VERSION-release/MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD.zip" "$RELEASE_GUIDE"; then
+if ! grep -Fq -- "--formal-update-archive /absolute/path/to/v$EXPECTED_VERSION-final-release/MacPasteHistory-$EXPECTED_VERSION-$EXPECTED_BUILD.zip" "$RELEASE_GUIDE"; then
     add_violation "Release guide readiness command does not use the current version/build archive."
 fi
 

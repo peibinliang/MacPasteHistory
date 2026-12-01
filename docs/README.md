@@ -12,7 +12,9 @@ Core development must keep these documents synchronized with code changes. See `
 ## User And Release Docs
 
 - `user-guide.md`: end-user usage guide for the current app.
+- `feature-list.md`: concise production-aligned feature and boundary list, including V1.1 Pinned Slots, Tags, and Smart Collections.
 - `privacy-policy.md`: local-first privacy policy draft for release review.
+- `release/V1.1-release-notes.md`: bilingual candidate release notes and explicit remaining manual-release gates for V1.1.
 - `release/RELEASE_PREP_GUIDE.md`: release build, QA, and store-preparation checklist.
 - `release/local-release-environment.md`: current machine, Xcode, signing, and common-app availability snapshot.
 

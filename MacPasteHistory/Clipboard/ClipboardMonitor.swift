@@ -10,6 +10,7 @@ final class ClipboardMonitor: NSObject {
     private let restorationState: ClipboardRestorationState
     private let recordingSettings: RecordingSettingsProviding
     private var privacyService: PrivacyService
+    private let capturePolicy: CapturePolicy
     private let logger: Logger
     private let contentClassifier: ContentClassifier
     private let captureQueue = DispatchQueue(
@@ -29,6 +30,7 @@ final class ClipboardMonitor: NSObject {
         restorationState: ClipboardRestorationState,
         recordingSettings: RecordingSettingsProviding = DefaultRecordingSettingsProvider(),
         privacyService: PrivacyService = PrivacyService(),
+        capturePolicy: CapturePolicy = CapturePolicy(),
         logger: Logger = Logger(category: "ClipboardMonitor"),
         contentClassifier: ContentClassifier = ContentClassifier(),
         periodicCleanupHandler: (@Sendable () -> Void)? = nil,
@@ -44,6 +46,7 @@ final class ClipboardMonitor: NSObject {
         self.restorationState = restorationState
         self.recordingSettings = recordingSettings
         self.privacyService = privacyService
+        self.capturePolicy = capturePolicy
         self.logger = logger
         self.contentClassifier = contentClassifier
         self.cleanupController = PeriodicCleanupController(
@@ -136,27 +139,37 @@ final class ClipboardMonitor: NSObject {
             return nil
         }
 
-        // Privacy: skip if recording is paused
-        guard privacyService.recordingPaused == false else {
+        let recordingDecision = capturePolicy.decide(
+            isRecordingPaused: privacyService.recordingPaused,
+            applicationAction: .record,
+            normalizedBundleID: nil,
+            sensitiveContentEvaluation: { false },
+            isNormalCaptureEnabled: true
+        )
+        guard recordingDecision == .allow else {
+            Self.logRejection(recordingDecision, logger: logger)
             return nil
         }
 
-        // Privacy: skip if the current foreground app is blocked
+        // Privacy: snapshot once and apply the matching application rule before reading payloads.
         let captureContext = ClipboardCaptureContext(
             sourceApplication: sourceApplicationProvider.currentSourceApplication(),
             capturedAt: Date()
         )
-        if privacyService.isAppBlocked(bundleID: captureContext.sourceApplication.bundleID) {
-            logger.info(
-                "Skipped clipboard change from blocked app: "
-                    + (captureContext.sourceApplication.bundleID ?? "unknown")
-            )
-            return nil
-        }
-
+        let applicationAction = privacyService.applicationAction(
+            for: captureContext.sourceApplication.bundleID
+        )
         let shouldRecordImage = recordingSettings.shouldRecordImage
         let shouldRecordText = recordingSettings.shouldRecordText
-        guard shouldRecordImage || shouldRecordText else {
+        let preReadDecision = capturePolicy.decide(
+            isRecordingPaused: false,
+            applicationAction: applicationAction,
+            normalizedBundleID: captureContext.sourceApplication.bundleID,
+            sensitiveContentEvaluation: { false },
+            isNormalCaptureEnabled: shouldRecordImage || shouldRecordText
+        )
+        guard preReadDecision == .allow else {
+            Self.logRejection(preReadDecision, logger: logger)
             return nil
         }
 
@@ -172,7 +185,8 @@ final class ClipboardMonitor: NSObject {
             snapshot: snapshot,
             context: captureContext,
             shouldRecordText: shouldRecordText,
-            isSensitiveFilteringEnabled: privacyService.isSensitiveFilteringEnabled
+            isSensitiveFilteringEnabled: privacyService.isSensitiveFilteringEnabled,
+            capturePolicy: capturePolicy
         )
     }
 
@@ -205,9 +219,20 @@ final class ClipboardMonitor: NSObject {
             return
         }
 
-        if capture.isSensitiveFilteringEnabled,
-           SensitiveContentDetector.detect(text).shouldBlockPersistence {
-            logger.info("Skipped sensitive clipboard content")
+        let textDecision = capture.capturePolicy.decide(
+            isRecordingPaused: false,
+            applicationAction: .record,
+            normalizedBundleID: capture.context.sourceApplication.bundleID,
+            sensitiveContentEvaluation: {
+                guard capture.isSensitiveFilteringEnabled else {
+                    return false
+                }
+                return SensitiveContentDetector.detect(text).shouldBlockPersistence
+            },
+            isNormalCaptureEnabled: true
+        )
+        guard textDecision == .allow else {
+            logRejection(textDecision, logger: logger)
             return
         }
 
@@ -274,6 +299,23 @@ final class ClipboardMonitor: NSObject {
         }
     }
 
+    private static func logRejection(_ decision: CapturePolicyDecision, logger: Logger) {
+        guard case let .reject(reason) = decision else {
+            return
+        }
+
+        switch reason {
+        case .recordingPaused:
+            logger.info("Capture policy rejected clipboard change: recording paused")
+        case let .applicationRuleDontRecord(bundleID):
+            logger.info("Capture policy rejected clipboard change: Don't Record rule for \(bundleID ?? "unknown")")
+        case .sensitiveContent:
+            logger.info("Capture policy rejected clipboard change: sensitive content")
+        case .normalCaptureDisabled:
+            logger.info("Capture policy rejected clipboard change: content type disabled")
+        }
+    }
+
     private static func postHistoryDidChange(asyncOnMain: Bool) {
         if asyncOnMain {
             DispatchQueue.main.async {
@@ -294,6 +336,7 @@ private struct PreparedClipboardCapture: Sendable {
     let context: ClipboardCaptureContext
     let shouldRecordText: Bool
     let isSensitiveFilteringEnabled: Bool
+    let capturePolicy: CapturePolicy
 }
 
 private final class PeriodicCleanupController: @unchecked Sendable {

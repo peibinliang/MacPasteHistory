@@ -9,11 +9,13 @@ struct HistoryTimelineView: View {
     let restoreAction: (ClipboardHistoryItem) -> Void
     let pasteAction: (ClipboardHistoryItem) -> Void
     let deleteAction: (ClipboardHistoryItem) -> Void
+    let manageTagsAction: (ClipboardHistoryItem) -> Void
     let recommendedActions: (ClipboardHistoryItem) -> [any ContentAction]
     let contentAction: (ClipboardHistoryItem, ContentActionID) -> Void
     let allActionsAction: (ClipboardHistoryItem) -> Void
     let recommendedActionsAction: (ClipboardHistoryItem) -> Void
     let loadMoreAction: (ClipboardHistoryItem) -> Void
+    let pinAction: (ClipboardHistoryItem, PinnedSlotNumber) -> Void
 
     static func shouldTriggerLoadMore(
         sectionIndex: Int,
@@ -34,7 +36,7 @@ struct HistoryTimelineView: View {
                     .foregroundStyle(.secondary)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
-                        HistoryRowView(item: item, isSelected: selectedItemID == item.id, highlightedTerms: highlightedTerms, detailAction: { detailAction(item) }, favoriteAction: { favoriteAction(item) }, restoreAction: { restoreAction(item) }, pasteAction: { selectedItemID = item.id; pasteAction(item) }, deleteAction: { deleteAction(item) }, recommendedActions: recommendedActions(item), contentAction: { contentAction(item, $0) }, allActionsAction: { allActionsAction(item) }, recommendedActionsAction: { recommendedActionsAction(item) })
+                        HistoryRowView(item: item, isSelected: selectedItemID == item.id, highlightedTerms: highlightedTerms, detailAction: { detailAction(item) }, favoriteAction: { favoriteAction(item) }, restoreAction: { restoreAction(item) }, pasteAction: { selectedItemID = item.id; pasteAction(item) }, deleteAction: { deleteAction(item) }, manageTagsAction: { manageTagsAction(item) }, recommendedActions: recommendedActions(item), contentAction: { contentAction(item, $0) }, allActionsAction: { allActionsAction(item) }, recommendedActionsAction: { recommendedActionsAction(item) }, pinAction: { pinAction(item, $0) })
                             .onHover { hovering in
                                 if hovering, selectedItemID != item.id {
                                     selectedItemID = item.id

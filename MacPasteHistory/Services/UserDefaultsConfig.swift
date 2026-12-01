@@ -46,8 +46,10 @@ struct UserDefaultsConfig: @unchecked Sendable {
         case filterSensitiveContent = "config.filterSensitiveContent"
         case hasAcknowledgedSensitiveContentRisk = "config.hasAcknowledgedSensitiveContentRisk"
         case blockedApps = "config.blockedApps"
+        case applicationRules = "config.applicationRules"
         case shortcutKeyCode = "config.shortcutKeyCode"
         case shortcutModifiers = "config.shortcutModifiers"
+        case pinnedSlotShortcuts = "config.pinnedSlotShortcuts"
         case automaticPasteEnabled = "config.automaticPasteEnabled"
         case aiModelIdentifier = "config.aiModelIdentifier"
         case hasAcknowledgedAIRemoteProcessing = "config.hasAcknowledgedAIRemoteProcessing"
@@ -190,6 +192,28 @@ struct UserDefaultsConfig: @unchecked Sendable {
         }
     }
 
+    var applicationRules: [ApplicationRule] {
+        get {
+            if let encoded = string(forKey: .applicationRules),
+               let data = encoded.data(using: .utf8) {
+                guard let envelope = try? JSONDecoder().decode(ApplicationRulesEnvelope.self, from: data),
+                      envelope.version == ApplicationRulesEnvelope.currentVersion else {
+                    return legacyRules(includeDisabled: false)
+                }
+                return Self.deduplicatedRules(envelope.rules)
+            }
+
+            let migrated = legacyRules(includeDisabled: true)
+            if migrated.isEmpty == false {
+                persistApplicationRules(migrated)
+            }
+            return migrated
+        }
+        set {
+            persistApplicationRules(Self.deduplicatedRules(newValue))
+        }
+    }
+
     var shortcutConfiguration: ShortcutConfiguration {
         get {
             guard defaults.object(forKey: Key.shortcutKeyCode.rawValue) != nil,
@@ -205,6 +229,39 @@ struct UserDefaultsConfig: @unchecked Sendable {
             setInteger(Int(newValue.keyCode), forKey: .shortcutKeyCode)
             setInteger(Int(newValue.modifiers), forKey: .shortcutModifiers)
         }
+    }
+
+    var pinnedSlotShortcutPreferences: [PinnedSlotShortcutPreference] {
+        get {
+            let saved: [PinnedSlotShortcutPreference]
+            if let data = string(forKey: .pinnedSlotShortcuts)?.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode([PinnedSlotShortcutPreference].self, from: data) {
+                saved = decoded
+            } else {
+                saved = []
+            }
+            let byNumber = Dictionary(saved.map { ($0.number.rawValue, $0) }, uniquingKeysWith: { first, _ in first })
+            return (1...9).compactMap { rawValue in
+                guard let number = PinnedSlotNumber(rawValue: rawValue) else { return nil }
+                return byNumber[rawValue] ?? PinnedSlotShortcutPreference(
+                    number: number,
+                    configuration: nil,
+                    isEnabled: false
+                )
+            }
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue),
+                  let encoded = String(data: data, encoding: .utf8) else { return }
+            setString(encoded, forKey: .pinnedSlotShortcuts)
+        }
+    }
+
+    var enabledPinnedSlotShortcutConfigurations: [PinnedSlotNumber: ShortcutConfiguration] {
+        Dictionary(uniqueKeysWithValues: pinnedSlotShortcutPreferences.compactMap { preference in
+            guard preference.isEnabled, let configuration = preference.configuration else { return nil }
+            return (preference.number, configuration)
+        })
     }
 
     var automaticPasteEnabled: Bool {
@@ -245,5 +302,34 @@ struct UserDefaultsConfig: @unchecked Sendable {
     private func positiveInteger(forKey key: Key, defaultValue: Int) -> Int {
         let value = integer(forKey: key, defaultValue: defaultValue)
         return value > 0 ? value : defaultValue
+    }
+
+    private func legacyRules(includeDisabled: Bool) -> [ApplicationRule] {
+        blockedApps.compactMap { entry in
+            guard includeDisabled || entry.isEnabled else { return nil }
+            return try? ApplicationRule(
+                bundleID: entry.bundleID,
+                displayName: entry.displayName,
+                action: .dontRecord,
+                isEnabled: entry.isEnabled,
+                createdAt: entry.createdAt,
+                updatedAt: entry.updatedAt
+            )
+        }
+    }
+
+    private func persistApplicationRules(_ rules: [ApplicationRule]) {
+        guard let data = try? JSONEncoder().encode(
+            ApplicationRulesEnvelope(rules: Self.deduplicatedRules(rules))
+        ) else {
+            return
+        }
+        guard let encoded = String(data: data, encoding: .utf8) else { return }
+        setString(encoded, forKey: .applicationRules)
+    }
+
+    private static func deduplicatedRules(_ rules: [ApplicationRule]) -> [ApplicationRule] {
+        var identities = Set<String>()
+        return rules.filter { identities.insert($0.bundleID).inserted }
     }
 }

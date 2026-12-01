@@ -4,8 +4,11 @@ import SwiftUI
 struct MainPanelView: View {
     @StateObject private var viewModel: ClipboardHistoryViewModel
     @StateObject private var actionViewModel: ContentActionPanelViewModel
+    @StateObject private var pinnedViewModel: PinnedSlotsViewModel
     private let pasteCoordinator: PasteCoordinator
     private let accessibilityPermissionService: AccessibilityPermissionService
+    private let historyRepository: ClipboardHistoryRepository?
+    private let tagRepository: HistoryTagRepository?
     private let dismissAction: (() -> Void)?
     private let openSettingsAction: (() -> Void)?
 
@@ -15,30 +18,85 @@ struct MainPanelView: View {
     @State private var showToast = false
     @State private var toastMessage = ""
     @State private var showAccessibilityPermissionReminder = false
+    @State private var editingPinnedSlot: PinnedSlotNumber?
+    @State private var customPinnedText = ""
+    @State private var tagManagementItem: ClipboardHistoryItem?
+    @State private var smartCollectionDraft: SmartCollectionDraft?
+    @State private var deletingSmartCollection: SmartCollection?
     @FocusState private var isListFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openSettings) private var openSettings
+
+    private static let sheetTransitionDelay = Duration.milliseconds(250)
 
     init(
         viewModel: ClipboardHistoryViewModel,
         accessibilityPermissionService: AccessibilityPermissionService = AccessibilityPermissionService(),
         actionViewModel: ContentActionPanelViewModel? = nil,
+        pinnedViewModel: PinnedSlotsViewModel,
         pasteCoordinator: PasteCoordinator,
+        historyRepository: ClipboardHistoryRepository? = nil,
+        tagRepository: HistoryTagRepository? = nil,
         dismissAction: (() -> Void)? = nil,
         openSettingsAction: (() -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _actionViewModel = StateObject(wrappedValue: actionViewModel ?? ContentActionPanelViewModel())
+        _pinnedViewModel = StateObject(wrappedValue: pinnedViewModel)
         self.pasteCoordinator = pasteCoordinator
         self.accessibilityPermissionService = accessibilityPermissionService
+        self.historyRepository = historyRepository
+        self.tagRepository = tagRepository
         self.dismissAction = dismissAction
         self.openSettingsAction = openSettingsAction
     }
 
     var body: some View {
+        AnyView(panelChrome)
+        .onAppear(perform: preparePanel)
+        .onChange(of: viewModel.items) { synchronizeKeyboardSelection() }
+        .onChange(of: pinnedViewModel.feedback) { _, feedback in presentPinnedFeedback(feedback) }
+        .modifier(StandardPanelAlerts(
+            actionViewModel: actionViewModel,
+            showAccessibilityPermissionReminder: $showAccessibilityPermissionReminder,
+            accessibilityPermissionService: accessibilityPermissionService
+        ))
+        .overlay(alignment: .bottom) { toastOverlay }
+        .sheet(item: $selectedItem, content: historyDetailSheet)
+        .sheet(item: $tagManagementItem, content: historyTagManagementSheet)
+        .sheet(item: $smartCollectionDraft, content: smartCollectionEditor)
+        .alert(
+            L10n.string("Delete Smart Collection?"),
+            isPresented: Binding(
+                get: { deletingSmartCollection != nil },
+                set: { if $0 == false { deletingSmartCollection = nil } }
+            )
+        ) {
+            Button(L10n.string("Delete Smart Collection"), role: .destructive) {
+                if let collection = deletingSmartCollection {
+                    _ = viewModel.deleteSmartCollection(id: collection.id)
+                }
+                deletingSmartCollection = nil
+            }
+            Button(L10n.string("Cancel"), role: .cancel) { deletingSmartCollection = nil }
+        } message: {
+            Text(L10n.string(
+                "Deleting this Smart Collection removes only its saved definition. History and Tags are unchanged."
+            ))
+        }
+        .modifier(PinnedPanelPresentation(
+            editingPinnedSlot: $editingPinnedSlot,
+            customPinnedText: $customPinnedText,
+            pinnedViewModel: pinnedViewModel
+        ))
+    }
+
+    private var panelChrome: some View {
         VStack(spacing: 0) {
             header
             searchField
+            smartCollectionsBar
+            pinnedSlotsBar
             sourceRibbon
             Divider().opacity(0.55)
             actionArea
@@ -59,72 +117,90 @@ struct MainPanelView: View {
             )
             .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         }
-        .onAppear {
-            if viewModel.items.isEmpty {
-                viewModel.loadHistoryAsync()
-            }
-            selectedKeyboardItem = viewModel.items.first?.id
-            isListFocused = true
+    }
+
+    private static let numberKeys = Set((1...9).map { KeyEquivalent(Character(String($0))) })
+
+    @ViewBuilder private var toastOverlay: some View {
+        if showToast {
+            Text(toastMessage)
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(.regularMaterial)
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+                .padding(.bottom, 42)
         }
-        .onChange(of: viewModel.items) {
-            guard let selectedKeyboardItem,
-                  viewModel.items.contains(where: { $0.id == selectedKeyboardItem }) else {
-                self.selectedKeyboardItem = viewModel.items.first?.id
-                return
-            }
+    }
+
+    private func preparePanel() {
+        if viewModel.items.isEmpty {
+            viewModel.loadHistoryAsync()
         }
-        .alert(
-            L10n.string("Accessibility Permission Required"),
-            isPresented: $showAccessibilityPermissionReminder
-        ) {
-            Button(L10n.string("Open System Settings")) {
-                accessibilityPermissionService.openSystemSettings()
-            }
-            Button(L10n.string("Later"), role: .cancel) {}
-        } message: {
-            Text(
-                L10n.string(
-                    "Allow 粘易 in System Settings → Privacy & Security → Accessibility, then try pasting again."
-                )
-            )
+        viewModel.loadSmartCollections()
+        Task { await pinnedViewModel.load() }
+        selectedKeyboardItem = viewModel.items.first?.id
+        isListFocused = true
+    }
+
+    private func synchronizeKeyboardSelection() {
+        guard let selectedKeyboardItem,
+              viewModel.items.contains(where: { $0.id == selectedKeyboardItem }) else {
+            self.selectedKeyboardItem = viewModel.items.first?.id
+            return
         }
-        .alert(
-            L10n.string("ai.consent.title"),
-            isPresented: Binding(
-                get: { actionViewModel.isAIRemoteProcessingConsentRequired },
-                set: { if $0 == false { actionViewModel.declineAIRemoteProcessing() } }
-            )
-        ) {
-            Button(L10n.string("ai.consent.continue")) {
-                actionViewModel.acceptAIRemoteProcessing()
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {
-                actionViewModel.declineAIRemoteProcessing()
-            }
-        } message: {
-            Text(L10n.string("ai.consent.message"))
-        }
-        .overlay(alignment: .bottom) {
-            if showToast {
-                Text(toastMessage)
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(.regularMaterial)
-                    .clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
-                    .padding(.bottom, 42)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .sheet(item: $selectedItem, content: historyDetailSheet)
-        .onKeyPress(keys: [KeyEquivalent("k")]) { keyPress in
-            if keyPress.modifiers.contains(.command), let item = selectedItemFromKeyboard {
-                openAllActions(for: item)
-                return .handled
-            }
+    }
+
+    private func handleCommandKey(_ keyPress: KeyPress) -> KeyPress.Result {
+        guard isListFocused,
+              keyPress.modifiers == [.command],
+              let item = selectedItemFromKeyboard else {
             return .ignored
         }
+        openAllActions(for: item)
+        return .handled
+    }
+
+    private func handleNumberKey(_ keyPress: KeyPress) -> KeyPress.Result {
+        guard isListFocused,
+              keyPress.modifiers.isEmpty,
+              let rawValue = Int(String(keyPress.characters)),
+              let number = PinnedSlotNumber(rawValue: rawValue) else {
+            return .ignored
+        }
+        reusePinnedSlot(number)
+        return .handled
+    }
+
+    private var pinnedSlotsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L10n.string("Pinned"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(L10n.string("Press 1–9 to reuse"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            HStack(spacing: 7) {
+                ForEach(pinnedViewModel.slots, id: \.number) { slot in
+                    PinnedSlotButton(
+                        slot: slot,
+                        copy: { copyPinnedSlot(slot.number) },
+                        paste: { reusePinnedSlot(slot.number) },
+                        edit: {
+                            customPinnedText = ""
+                            editingPinnedSlot = slot.number
+                        },
+                        clear: { Task { await pinnedViewModel.clear(slot.number) } }
+                    )
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
     }
 
     private var header: some View {
@@ -181,6 +257,82 @@ struct MainPanelView: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 12)
+    }
+
+    private var smartCollectionsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L10n.string("Smart Collections"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    smartCollectionDraft = SmartCollectionDraft(collection: nil)
+                } label: {
+                    Label(L10n.string("New Smart Collection"), systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.string("New Smart Collection"))
+                .help(L10n.string("New Smart Collection"))
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    Button {
+                        viewModel.clearActiveSmartCollection()
+                    } label: {
+                        Label(L10n.string("All"), systemImage: "tray.full")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(viewModel.activeSmartCollection == nil ? Color.accentColor : Color.secondary)
+                    .accessibilityLabel(L10n.string("All"))
+                    .help(L10n.string("All"))
+
+                    ForEach(viewModel.smartCollections, id: \.id) { collection in
+                        HStack(spacing: 2) {
+                            Button(collection.name) {
+                                viewModel.openSmartCollection(id: collection.id)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(viewModel.activeSmartCollection?.id == collection.id ? Color.accentColor : Color.secondary)
+                            .accessibilityLabel(collection.name)
+                            .help(String(format: L10n.string("Saved query: %@"), collection.query))
+
+                            Menu {
+                                Button(L10n.string("Edit Smart Collection")) {
+                                    smartCollectionDraft = SmartCollectionDraft(collection: collection)
+                                }
+                                Button(L10n.string("Move Smart Collection Up")) {
+                                    moveSmartCollection(collection, offset: -1)
+                                }
+                                .disabled(collection.sortOrder == 0)
+                                Button(L10n.string("Move Smart Collection Down")) {
+                                    moveSmartCollection(collection, offset: 1)
+                                }
+                                .disabled(collection.sortOrder >= viewModel.smartCollections.count - 1)
+                                Divider()
+                                Button(L10n.string("Delete Smart Collection"), role: .destructive) {
+                                    deletingSmartCollection = collection
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .accessibilityLabel(L10n.string("Edit Smart Collection"))
+                            .help(L10n.string("Edit Smart Collection"))
+                        }
+                    }
+                }
+            }
+            .accessibilityLabel(L10n.string("Smart Collection list"))
+
+            if let message = viewModel.smartCollectionErrorMessage {
+                Text(message).font(.caption2).foregroundStyle(.red).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
     }
 
     private var sourceRibbon: some View {
@@ -324,6 +476,10 @@ struct MainPanelView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.items.isEmpty {
             emptyState
+                .onKeyPress(keys: Self.numberKeys) { handleNumberKey($0) }
+                .focusable()
+                .focusEffectDisabled(HistoryPanelWindow.keyboardFocusEffectDisabled)
+                .focused($isListFocused)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -336,6 +492,7 @@ struct MainPanelView: View {
                         restoreAction: { restoreAndShowFeedback($0) },
                         pasteAction: { pasteIntoPreviousApplication($0) },
                         deleteAction: { viewModel.delete($0) },
+                        manageTagsAction: { tagManagementItem = $0 },
                         recommendedActions: { item in
                             actionViewModel.recommendedActions(for: item.effectiveDetectedType)
                         },
@@ -345,7 +502,10 @@ struct MainPanelView: View {
                         },
                         allActionsAction: { openAllActions(for: $0) },
                         recommendedActionsAction: { openRecommendedActions(for: $0) },
-                        loadMoreAction: { viewModel.loadMoreIfNeeded(currentItem: $0) }
+                        loadMoreAction: { viewModel.loadMoreIfNeeded(currentItem: $0) },
+                        pinAction: { item, number in
+                            Task { await pinnedViewModel.assign(historyItem: item, to: number) }
+                        }
                     )
                 }
                 .padding(.horizontal, 18)
@@ -365,6 +525,8 @@ struct MainPanelView: View {
                 }
                 return .handled
             }
+            .onKeyPress(keys: [KeyEquivalent("k")]) { handleCommandKey($0) }
+            .onKeyPress(keys: Self.numberKeys) { handleNumberKey($0) }
             .onKeyPress(.escape) {
                 if actionViewModel.state == .closed { closePanel() }
                 else { handleActionEscape() }
@@ -450,9 +612,69 @@ struct MainPanelView: View {
                 selectedItem = viewModel.items.first(where: { $0.id == item.id })
             },
             setTypeAction: { viewModel.setUserOverrideType($0, for: item) },
+            manageTagsAction: {
+                selectedItem = nil
+                Task { @MainActor in
+                    try? await Task.sleep(for: Self.sheetTransitionDelay)
+                    tagManagementItem = item
+                }
+            },
             sourceRecordExists: viewModel.sourceRecordExists(for: item),
             ocrViewModel: viewModel.makeOCRViewModel()
         )
+    }
+
+    @ViewBuilder
+    private func historyTagManagementSheet(_ item: ClipboardHistoryItem) -> some View {
+        if let historyRepository, let tagRepository {
+            HistoryTagManagementView(
+                viewModel: HistoryTagManagementViewModel(
+                    tagRepository: tagRepository,
+                    historyRepository: historyRepository,
+                    historyItem: item,
+                    didMutate: { items, revision in
+                        viewModel.applyTagMutation(
+                            affectedHistoryItems: items,
+                            revision: revision
+                        )
+                    }
+                )
+            )
+        } else {
+            ContentUnavailableView(
+                L10n.string("Tag operation failed. Please try again."),
+                systemImage: "exclamationmark.triangle"
+            )
+        }
+    }
+
+    private func smartCollectionEditor(_ draft: SmartCollectionDraft) -> some View {
+        SmartCollectionEditorView(draft: draft) { name, query in
+            let succeeded: Bool
+            if let collection = draft.collection {
+                succeeded = viewModel.editSmartCollection(
+                    id: collection.id,
+                    name: name,
+                    query: query
+                )
+            } else {
+                succeeded = viewModel.createSmartCollection(name: name, query: query)
+            }
+            if succeeded {
+                smartCollectionDraft = nil
+            }
+            return succeeded
+        }
+    }
+
+    private func moveSmartCollection(_ collection: SmartCollection, offset: Int) {
+        let collections = viewModel.smartCollections
+        guard let index = collections.firstIndex(where: { $0.id == collection.id }) else { return }
+        let destination = index + offset
+        guard collections.indices.contains(destination) else { return }
+        var reordered = collections.map(\.id)
+        reordered.swapAt(index, destination)
+        _ = viewModel.reorderSmartCollections(ids: reordered)
     }
 
     private func moveSelectionUp() {
@@ -499,6 +721,57 @@ struct MainPanelView: View {
             }
             handlePasteOutcome(outcome)
         }
+    }
+
+    private func reusePinnedSlot(_ number: PinnedSlotNumber) {
+        Task {
+            do {
+                let request = try await pinnedViewModel.pasteRequest(for: number)
+                let outcome = await pasteCoordinator.paste(request) { closePanel() }
+                handlePasteOutcome(outcome)
+            } catch {
+                toastMessage = L10n.string("Pinned slot is unavailable.")
+                showToast = true
+            }
+        }
+    }
+
+    private func copyPinnedSlot(_ number: PinnedSlotNumber) {
+        Task {
+            do {
+                let request = try await pinnedViewModel.pasteRequest(for: number)
+                _ = pasteCoordinator.copy(request)
+                showCopyToast()
+            } catch {
+                toastMessage = L10n.string("Pinned slot is unavailable.")
+                showToast = true
+            }
+        }
+    }
+
+    private func presentPinnedFeedback(_ feedback: PinnedSlotsFeedback?) {
+        guard let feedback else { return }
+        switch feedback {
+        case .assigned:
+            toastMessage = L10n.string("Pinned slot saved.")
+        case .cleared:
+            toastMessage = L10n.string("Pinned slot cleared.")
+        case .replacementCancelled:
+            return
+        case .failed(.invalidCustomText):
+            toastMessage = L10n.string("Enter non-empty text within the allowed limit.")
+        case .failed(.imageTooLarge):
+            toastMessage = L10n.string("pinned.error.image-too-large")
+        case .failed(.invalidImage):
+            toastMessage = L10n.string("pinned.error.invalid-image")
+        case .failed(.storageUnavailable):
+            toastMessage = L10n.string("pinned.error.storage-unavailable")
+        case .failed(.staleReplacement):
+            toastMessage = L10n.string("The pinned slot changed. Try again.")
+        case .failed:
+            toastMessage = L10n.string("Pinned slot operation failed.")
+        }
+        showToast = true
     }
 
     private func pasteActionOutput(_ output: String, source: ClipboardHistoryItem) {
@@ -557,6 +830,89 @@ struct MainPanelView: View {
     }
 }
 
+private struct StandardPanelAlerts: ViewModifier {
+    @ObservedObject var actionViewModel: ContentActionPanelViewModel
+    @Binding var showAccessibilityPermissionReminder: Bool
+    let accessibilityPermissionService: AccessibilityPermissionService
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                L10n.string("Accessibility Permission Required"),
+                isPresented: $showAccessibilityPermissionReminder
+            ) {
+                Button(L10n.string("Open System Settings")) {
+                    accessibilityPermissionService.openSystemSettings()
+                }
+                Button(L10n.string("Later"), role: .cancel) {}
+            } message: {
+                Text(L10n.string(
+                    "Allow 粘易 in System Settings → Privacy & Security → Accessibility, then try pasting again."
+                ))
+            }
+            .alert(
+                L10n.string("ai.consent.title"),
+                isPresented: Binding(
+                    get: { actionViewModel.isAIRemoteProcessingConsentRequired },
+                    set: { if $0 == false { actionViewModel.declineAIRemoteProcessing() } }
+                )
+            ) {
+                Button(L10n.string("ai.consent.continue")) {
+                    actionViewModel.acceptAIRemoteProcessing()
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    actionViewModel.declineAIRemoteProcessing()
+                }
+            } message: {
+                Text(L10n.string("ai.consent.message"))
+            }
+    }
+}
+
+private struct PinnedPanelPresentation: ViewModifier {
+    @Binding var editingPinnedSlot: PinnedSlotNumber?
+    @Binding var customPinnedText: String
+    @ObservedObject var pinnedViewModel: PinnedSlotsViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editingPinnedSlot) { number in
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(String(format: L10n.string("Edit Slot %lld"), number.rawValue))
+                        .font(.headline)
+                    TextEditor(text: $customPinnedText)
+                        .frame(minWidth: 360, minHeight: 120)
+                    HStack {
+                        Spacer()
+                        Button(L10n.string("Cancel")) { editingPinnedSlot = nil }
+                        Button(L10n.string("Save")) {
+                            Task { await pinnedViewModel.assignCustomText(customPinnedText, to: number) }
+                            editingPinnedSlot = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(20)
+            }
+            .alert(
+                L10n.string("Replace Pinned Slot?"),
+                isPresented: Binding(
+                    get: { pinnedViewModel.pendingReplacement != nil },
+                    set: { if $0 == false { pinnedViewModel.cancelPendingReplacement() } }
+                )
+            ) {
+                Button(L10n.string("Replace"), role: .destructive) {
+                    Task { await pinnedViewModel.confirmPendingReplacement() }
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    pinnedViewModel.cancelPendingReplacement()
+                }
+            } message: {
+                Text(L10n.string("The existing slot content will be replaced."))
+            }
+    }
+}
+
 private enum HistoryContentFilter: String, CaseIterable, Identifiable {
     case all
     case text
@@ -578,6 +934,57 @@ private enum HistoryContentFilter: String, CaseIterable, Identifiable {
         case .text: return .text
         case .image: return .image
         }
+    }
+}
+
+private struct SmartCollectionDraft: Identifiable {
+    let id = UUID()
+    let collection: SmartCollection?
+}
+
+private struct SmartCollectionEditorView: View {
+    let draft: SmartCollectionDraft
+    let save: (String, String) -> Bool
+
+    @State private var name: String
+    @State private var query: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(draft: SmartCollectionDraft, save: @escaping (String, String) -> Bool) {
+        self.draft = draft
+        self.save = save
+        _name = State(initialValue: draft.collection?.name ?? "")
+        _query = State(initialValue: draft.collection?.query ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L10n.string(draft.collection == nil ? "New Smart Collection" : "Edit Smart Collection"))
+                .font(.headline)
+            TextField(L10n.string("Enter a collection name"), text: $name)
+                .accessibilityLabel(L10n.string("Smart Collection Name"))
+            TextField(L10n.string("Enter a structured search query"), text: $query)
+                .accessibilityLabel(L10n.string("Search Query"))
+            Text(L10n.string(
+                "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag."
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(L10n.string("Cancel")) { dismiss() }
+                Button(L10n.string("Save")) {
+                    if save(name, query) { dismiss() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
     }
 }
 

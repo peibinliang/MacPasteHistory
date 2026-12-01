@@ -15,8 +15,8 @@ final class BrandAndInteractionTests: XCTestCase {
         XCTAssertTrue(HistoryPanelWindow.keyboardFocusEffectDisabled)
     }
 
-    func testPasteActivationPolicy_shouldForcePreviousApplicationToFront() {
-        XCTAssertTrue(PasteActivationPolicy.options.contains(.activateIgnoringOtherApps))
+    func testPasteActivationPolicy_onMacOS14OrLater_shouldUseModernActivationOptions() {
+        XCTAssertEqual(PasteActivationPolicy.options, [])
     }
 
     func testPasteTargetPolicy_whenZhanYiIsFrontmost_shouldKeepLastExternalApplication() {

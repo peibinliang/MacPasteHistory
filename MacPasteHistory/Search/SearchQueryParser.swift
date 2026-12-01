@@ -1,6 +1,10 @@
 import Foundation
 
-struct SearchQueryParser {
+protocol SearchQueryParsing: Sendable {
+    func parse(_ input: String) throws -> ParsedSearchQuery
+}
+
+struct SearchQueryParser: SearchQueryParsing, @unchecked Sendable {
     private let calendar: Calendar
     private let now: () -> Date
 
@@ -18,11 +22,20 @@ struct SearchQueryParser {
         var favorite: Bool?
         var before: Date?
         var after: Date?
+        var tags: [UnicodeIdentity] = []
         let referenceDate = now()
 
         for lexeme in tokenize(input) {
             if lexeme.hasUnterminatedQuote {
-                terms.append(lexeme.value)
+                if let prefixAndValue = knownPrefixAndValue(in: lexeme.value), prefixAndValue.prefix == "tag" {
+                    tokens.append(SearchToken(
+                        kind: .invalid(prefix: prefixAndValue.prefix, value: prefixAndValue.value),
+                        range: lexeme.range,
+                        rawText: String(input[lexeme.range])
+                    ))
+                } else {
+                    terms.append(lexeme.value)
+                }
                 issues.append(SearchParseIssue(kind: .unterminatedQuote, range: lexeme.range))
                 continue
             }
@@ -32,7 +45,13 @@ struct SearchQueryParser {
             }
 
             if let tokenKind = parsedToken(for: prefixAndValue, referenceDate: referenceDate) {
-                tokens.removeAll { $0.kind.dimension == tokenKind.dimension }
+                if case let .tag(identity) = tokenKind,
+                   tags.contains(where: { $0.normalizedKey == identity.normalizedKey }) {
+                    continue
+                }
+                if tokenKind.dimension != .tag {
+                    tokens.removeAll { $0.kind.dimension == tokenKind.dimension }
+                }
                 tokens.append(
                     SearchToken(
                         kind: tokenKind,
@@ -51,6 +70,8 @@ struct SearchQueryParser {
                     before = value
                 case let .after(value):
                     after = value
+                case let .tag(identity):
+                    tags.append(identity)
                 case .invalid:
                     break
                 }
@@ -73,6 +94,7 @@ struct SearchQueryParser {
             favorite: favorite,
             before: before,
             after: after,
+            tags: tags,
             tokens: tokens,
             issues: issues
         )
@@ -104,6 +126,9 @@ struct SearchQueryParser {
         case "after":
             guard let date = parseDate(prefixAndValue.value, referenceDate: referenceDate) else { return nil }
             return .after(date)
+        case "tag":
+            guard let identity = try? UnicodeIdentityNormalizer.tagName(prefixAndValue.value) else { return nil }
+            return .tag(identity)
         default:
             return nil
         }
@@ -134,7 +159,7 @@ struct SearchQueryParser {
             return nil
         }
         let prefix = String(value[..<separator]).lowercased()
-        guard ["app", "type", "fav", "before", "after"].contains(prefix) else {
+        guard ["app", "type", "fav", "before", "after", "tag"].contains(prefix) else {
             return nil
         }
         return PrefixAndValue(prefix: prefix, value: String(value[value.index(after: separator)...]))

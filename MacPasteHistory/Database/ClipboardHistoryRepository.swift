@@ -3,11 +3,25 @@ import SQLite3
 
 final class ClipboardHistoryRepository: @unchecked Sendable {
     private let database: DatabaseConnection
+    private let maintenanceCoordinator: PersistenceMaintenanceCoordinator
     private let hashService: TextHashService
     private let dateFormatter: SQLiteDateCodec
 
-    init(database: DatabaseConnection, hashService: TextHashService = TextHashService()) {
+    var databaseURL: URL {
+        database.databaseURL
+    }
+
+    var currentTagRevision: UInt64 {
+        TagRevisionRegistry.shared.currentRevision(for: database.databaseURL)
+    }
+
+    init(
+        database: DatabaseConnection,
+        hashService: TextHashService = TextHashService(),
+        maintenanceCoordinator: PersistenceMaintenanceCoordinator = PersistenceMaintenanceCoordinator()
+    ) {
         self.database = database
+        self.maintenanceCoordinator = maintenanceCoordinator
         self.hashService = hashService
         self.dateFormatter = SQLiteDateCodec()
     }
@@ -18,6 +32,24 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
         sourceBundleID: String?,
         detection: ContentDetectionResult? = nil,
         capturedAt: Date = Date()
+    ) throws -> ClipboardHistoryItem {
+        try maintenanceCoordinator.withCapturePersistence {
+            try saveTextWithoutMaintenanceCoordination(
+                text,
+                sourceApp: sourceApp,
+                sourceBundleID: sourceBundleID,
+                detection: detection,
+                capturedAt: capturedAt
+            )
+        }
+    }
+
+    private func saveTextWithoutMaintenanceCoordination(
+        _ text: String,
+        sourceApp: String?,
+        sourceBundleID: String?,
+        detection: ContentDetectionResult?,
+        capturedAt: Date
     ) throws -> ClipboardHistoryItem {
         let normalizedText = hashService.normalize(text)
         let contentHash = hashService.hash(for: normalizedText)
@@ -174,12 +206,14 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func aggregateCaptureEvents(before cutoff: Date) throws {
-        try database.inTransaction {
-            let aggregates = try captureEventAggregates(before: cutoff)
-            for aggregate in aggregates.values {
-                try upsertCaptureEventSummary(aggregate)
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.inTransaction {
+                let aggregates = try captureEventAggregates(before: cutoff)
+                for aggregate in aggregates.values {
+                    try upsertCaptureEventSummary(aggregate)
+                }
+                try deleteCaptureEvents(before: cutoff)
             }
-            try deleteCaptureEvents(before: cutoff)
         }
     }
 
@@ -188,6 +222,22 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
         sourceApp: String?,
         sourceBundleID: String?,
         capturedAt: Date = Date()
+    ) throws -> ClipboardHistoryItem {
+        try maintenanceCoordinator.withCapturePersistence {
+            try saveImageWithoutMaintenanceCoordination(
+                image,
+                sourceApp: sourceApp,
+                sourceBundleID: sourceBundleID,
+                capturedAt: capturedAt
+            )
+        }
+    }
+
+    private func saveImageWithoutMaintenanceCoordination(
+        _ image: StoredClipboardImage,
+        sourceApp: String?,
+        sourceBundleID: String?,
+        capturedAt: Date
     ) throws -> ClipboardHistoryItem {
         return try database.inTransaction {
             if let existingItem = try fetchItem(contentHash: image.contentHash) {
@@ -265,24 +315,37 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func recordReuseCopy(historyID: Int64, at date: Date) throws {
-        try updateUsage(
-            historyID: historyID,
-            countColumn: "reuse_copy_count",
-            timestampColumn: "last_reuse_copied_at",
-            at: date
-        )
+        try maintenanceCoordinator.withCapturePersistence {
+            try updateUsage(
+                historyID: historyID,
+                countColumn: "reuse_copy_count",
+                timestampColumn: "last_reuse_copied_at",
+                at: date
+            )
+        }
     }
 
     func recordPaste(historyID: Int64, at date: Date) throws {
-        try updateUsage(
-            historyID: historyID,
-            countColumn: "paste_count",
-            timestampColumn: "last_pasted_at",
-            at: date
-        )
+        try maintenanceCoordinator.withCapturePersistence {
+            try updateUsage(
+                historyID: historyID,
+                countColumn: "paste_count",
+                timestampColumn: "last_pasted_at",
+                at: date
+            )
+        }
     }
 
     func updateDetectedType(id: Int64, result: ContentDetectionResult) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try updateDetectedTypeWithoutMaintenanceCoordination(id: id, result: result)
+        }
+    }
+
+    private func updateDetectedTypeWithoutMaintenanceCoordination(
+        id: Int64,
+        result: ContentDetectionResult
+    ) throws {
         try database.synchronized {
             let statement = try database.prepare(
                 """
@@ -313,6 +376,15 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func updateUserOverrideType(id: Int64, type: DetectedContentType?) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try updateUserOverrideTypeWithoutMaintenanceCoordination(id: id, type: type)
+        }
+    }
+
+    private func updateUserOverrideTypeWithoutMaintenanceCoordination(
+        id: Int64,
+        type: DetectedContentType?
+    ) throws {
         try database.synchronized {
             let statement = try database.prepare(
                 """
@@ -331,6 +403,16 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func saveOCRResult(id: Int64, text: String, detection: ContentDetectionResult) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try saveOCRResultWithoutMaintenanceCoordination(id: id, text: text, detection: detection)
+        }
+    }
+
+    private func saveOCRResultWithoutMaintenanceCoordination(
+        id: Int64,
+        text: String,
+        detection: ContentDetectionResult
+    ) throws {
         try database.synchronized {
             let statement = try database.prepare(
                 """
@@ -364,6 +446,16 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func markOCRFailure(id: Int64, errorCode: String, at date: Date) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try markOCRFailureWithoutMaintenanceCoordination(id: id, errorCode: errorCode, at: date)
+        }
+    }
+
+    private func markOCRFailureWithoutMaintenanceCoordination(
+        id: Int64,
+        errorCode: String,
+        at date: Date
+    ) throws {
         try database.synchronized {
             let statement = try database.prepare(
                 """
@@ -386,6 +478,14 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func saveDerivedText(_ request: DerivedClipboardRecordRequest) throws -> ClipboardHistoryItem {
+        try maintenanceCoordinator.withCapturePersistence {
+            try saveDerivedTextWithoutMaintenanceCoordination(request)
+        }
+    }
+
+    private func saveDerivedTextWithoutMaintenanceCoordination(
+        _ request: DerivedClipboardRecordRequest
+    ) throws -> ClipboardHistoryItem {
         let normalizedText = hashService.normalize(request.text)
         guard normalizedText.isEmpty == false else {
             throw DatabaseError.invalidInput("Derived text must not be empty")
@@ -420,12 +520,13 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
                     derived_from_history_id, derived_action_id, derived_action_summary, derived_at,
                     derived_source_preview, derived_source_hash
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1,
-                        ?, ?, ?, CURRENT_TIMESTAMP, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1,
+                        ?, ?, ?, ?, ?, ?);
                 """
             )
             defer { sqlite3_finalize(statement) }
 
+            let derivedTimestamp = dateFormatter.string(from: Date())
             try bindText(ClipboardContentType.text.rawValue, to: statement, index: 1)
             try bindText(normalizedText, to: statement, index: 2)
             try bindText(AppBrand.displayName, to: statement, index: 3)
@@ -437,11 +538,14 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
             try bindDouble(request.detection.confidence, to: statement, index: 9)
             try bindInt(request.detection.version, to: statement, index: 10)
             try bindText(dateFormatter.string(from: request.detection.detectedAt), to: statement, index: 11)
-            try bindInt64(request.sourceHistoryID, to: statement, index: 12)
-            try bindText(request.actionID, to: statement, index: 13)
-            try bindText(request.actionSummary, to: statement, index: 14)
-            try bindText(request.sourcePreview, to: statement, index: 15)
-            try bindText(request.sourceHash, to: statement, index: 16)
+            try bindText(derivedTimestamp, to: statement, index: 12)
+            try bindText(derivedTimestamp, to: statement, index: 13)
+            try bindInt64(request.sourceHistoryID, to: statement, index: 14)
+            try bindText(request.actionID, to: statement, index: 15)
+            try bindText(request.actionSummary, to: statement, index: 16)
+            try bindText(derivedTimestamp, to: statement, index: 17)
+            try bindText(request.sourcePreview, to: statement, index: 18)
+            try bindText(request.sourceHash, to: statement, index: 19)
             try stepUpdate(statement)
 
             let itemID = database.lastInsertedRowID
@@ -497,8 +601,83 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func fetchSearchCandidates(request: SearchCandidateRequest) throws -> [ClipboardHistoryItem] {
+        let query = SearchCandidateSQLBuilder().build(request: request)
+        return try fetchSearchCandidates(query: query)
+    }
+
+    func fetchSearchCandidatePage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        let query = SearchCandidateSQLBuilder().buildPage(
+            request: request,
+            after: cursor,
+            pageSize: clampedPageSize
+        )
+        return try fetchSearchCandidatePage(query: query, pageSize: clampedPageSize)
+    }
+
+    func fetchIndexedSearchCandidates(request: SearchCandidateRequest) throws -> [ClipboardHistoryItem] {
+        guard request.parsedQuery.terms.isEmpty == false else {
+            return try fetchSearchCandidates(request: request)
+        }
+        let query = try SearchCandidateSQLBuilderV2().buildIndexed(request: request)
+        return try fetchSearchCandidates(query: query)
+    }
+
+    func fetchIndexedSearchCandidatePage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
+        let clampedPageSize = SearchCandidatePage.clampedPageSize(pageSize)
+        let query = try SearchCandidateSQLBuilderV2().buildIndexedPage(
+            request: request,
+            after: cursor,
+            pageSize: clampedPageSize
+        )
+        return try fetchSearchCandidatePage(query: query, pageSize: clampedPageSize)
+    }
+
+    private func fetchSearchCandidatePage(
+        query: SearchCandidateSQL,
+        pageSize: Int
+    ) throws -> SearchCandidatePage {
+        let fetchedItems = try fetchSearchCandidates(query: query)
+        let pageItems = Array(fetchedItems.prefix(pageSize))
+        guard fetchedItems.count > pageSize,
+              let lastItem = pageItems.last else {
+            return SearchCandidatePage(items: pageItems, nextCursor: nil)
+        }
+        return SearchCandidatePage(
+            items: pageItems,
+            nextCursor: SearchCandidateCursor(
+                lastCapturedAt: lastItem.displayDate,
+                id: lastItem.id,
+                rawLastCapturedAt: try rawLastCapturedAt(forHistoryID: lastItem.id)
+            )
+        )
+    }
+
+    private func rawLastCapturedAt(forHistoryID id: Int64) throws -> String? {
         try database.synchronized {
-            let query = SearchCandidateSQLBuilder().build(request: request)
+            let statement = try database.prepare(
+                "SELECT last_captured_at FROM clipboard_history WHERE id = ? LIMIT 1;"
+            )
+            defer { sqlite3_finalize(statement) }
+            try bindInt64(id, to: statement, index: 1)
+            guard sqlite3_step(statement) == SQLITE_ROW,
+                  let text = sqlite3_column_text(statement, 0) else {
+                return nil
+            }
+            return String(cString: text)
+        }
+    }
+
+    private func fetchSearchCandidates(query: SearchCandidateSQL) throws -> [ClipboardHistoryItem] {
+        try database.synchronized {
             let statement = try database.prepare(query.sql)
             defer { sqlite3_finalize(statement) }
 
@@ -544,6 +723,12 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func setFavorite(_ isFavorite: Bool, id: Int64) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try setFavoriteWithoutMaintenanceCoordination(isFavorite, id: id)
+        }
+    }
+
+    private func setFavoriteWithoutMaintenanceCoordination(_ isFavorite: Bool, id: Int64) throws {
         try database.synchronized {
             let statement = try database.prepare(
                 """
@@ -567,6 +752,12 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func deleteItem(id: Int64) throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try deleteItemWithoutMaintenanceCoordination(id: id)
+        }
+    }
+
+    private func deleteItemWithoutMaintenanceCoordination(id: Int64) throws {
         try database.synchronized {
             let statement = try database.prepare("DELETE FROM clipboard_history WHERE id = ?;")
             defer {
@@ -582,11 +773,26 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     func clearTextHistory() throws {
-        try database.execute("DELETE FROM clipboard_history WHERE content_type = 'text';")
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.execute("DELETE FROM clipboard_history WHERE content_type = 'text';")
+        }
     }
 
     func clearAllHistory() throws {
-        try database.execute("DELETE FROM clipboard_history;")
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.execute("DELETE FROM clipboard_history;")
+        }
+    }
+
+    func clearAllHistoryAndOrganizationData() throws {
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.inTransaction {
+                try database.execute("DELETE FROM smart_collections;")
+                try database.execute("DELETE FROM history_tags;")
+                try database.execute("DELETE FROM tags;")
+                try database.execute("DELETE FROM clipboard_history;")
+            }
+        }
     }
 
     // MARK: - Data Cleanup
@@ -599,7 +805,9 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
         WHERE is_favorite = 0
           AND datetime(created_at) < datetime('now', '\(-retentionDays) days');
         """
-        try database.execute(sql)
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.execute(sql)
+        }
     }
 
     /// Returns expired image records so callers can remove files before deleting database rows.
@@ -661,9 +869,11 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
 
     /// Deletes records by ID. Used after fetching records that exceed limits.
     func deleteItems(withIDs ids: [Int64]) throws {
-        try database.synchronized {
-            for id in ids {
-                try deleteItem(id: id)
+        try maintenanceCoordinator.withCapturePersistence {
+            try database.synchronized {
+                for id in ids {
+                    try deleteItemWithoutMaintenanceCoordination(id: id)
+                }
             }
         }
     }
@@ -1024,14 +1234,70 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
         while sqlite3_step(statement) == SQLITE_ROW {
             items.append(try item(from: statement))
         }
-        return items
+        return try hydrateTags(for: items)
     }
 
     private func nextItem(from statement: OpaquePointer?) throws -> ClipboardHistoryItem? {
         guard sqlite3_step(statement) == SQLITE_ROW else {
             return nil
         }
-        return try item(from: statement)
+        return try hydrateTags(for: [item(from: statement)]).first
+    }
+
+    private func hydrateTags(
+        for items: [ClipboardHistoryItem],
+        retryCount: Int = 0
+    ) throws -> [ClipboardHistoryItem] {
+        guard items.isEmpty == false else { return [] }
+        let revisionBeforeRead = currentTagRevision
+
+        let placeholders = Array(repeating: "?", count: items.count).joined(separator: ", ")
+        let statement = try database.prepare(
+            """
+            SELECT ht.history_id,
+                   t.id, t.name, t.normalized_key, t.created_at, t.updated_at
+            FROM history_tags ht
+            INNER JOIN tags t ON t.id = ht.tag_id
+            WHERE ht.history_id IN (\(placeholders))
+            ORDER BY ht.history_id ASC, t.id ASC;
+            """
+        )
+        defer { sqlite3_finalize(statement) }
+
+        for (offset, item) in items.enumerated() {
+            try bindInt64(item.id, to: statement, index: Int32(offset + 1))
+        }
+
+        var tagsByHistoryID: [Int64: [HistoryTag]] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let historyID = sqlite3_column_int64(statement, 0)
+            guard let name = nullableStringValue(statement, index: 2),
+                  let normalizedKey = nullableStringValue(statement, index: 3),
+                  let createdValue = nullableStringValue(statement, index: 4),
+                  let updatedValue = nullableStringValue(statement, index: 5),
+                  let createdAt = dateFormatter.date(from: createdValue),
+                  let updatedAt = dateFormatter.date(from: updatedValue) else {
+                throw DatabaseError.invalidInput("Tag row contains invalid persisted metadata")
+            }
+            tagsByHistoryID[historyID, default: []].append(HistoryTag(
+                id: sqlite3_column_int64(statement, 1),
+                name: name,
+                normalizedKey: normalizedKey,
+                createdAt: createdAt,
+                updatedAt: updatedAt
+            ))
+        }
+
+        let revisionAfterRead = currentTagRevision
+        if revisionAfterRead != revisionBeforeRead, retryCount < 3 {
+            return try hydrateTags(for: items, retryCount: retryCount + 1)
+        }
+        return items.map { item in
+            item.withTagSnapshot(
+                tags: tagsByHistoryID[item.id, default: []],
+                revision: revisionBeforeRead
+            )
+        }
     }
 
     private func item(from statement: OpaquePointer?) throws -> ClipboardHistoryItem {
@@ -1114,7 +1380,7 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
     }
 
     private func bindInt(_ value: Int, to statement: OpaquePointer?, index: Int32) throws {
-        guard sqlite3_bind_int(statement, index, Int32(value)) == SQLITE_OK else {
+        guard sqlite3_bind_int64(statement, index, Int64(value)) == SQLITE_OK else {
             throw DatabaseError.bindFailed(database.lastErrorMessage)
         }
     }
@@ -1304,10 +1570,14 @@ final class ClipboardHistoryRepository: @unchecked Sendable {
 struct SQLiteDateCodec {
     private let fractionalFormatter: DateFormatter
     private let legacyFormatter: DateFormatter
+    private let fractionalParser: Date.ISO8601FormatStyle
+    private let legacyParser: Date.ISO8601FormatStyle
 
     init() {
         fractionalFormatter = Self.makeFormatter(format: "yyyy-MM-dd HH:mm:ss.SSSSSS")
         legacyFormatter = Self.makeFormatter(format: "yyyy-MM-dd HH:mm:ss")
+        fractionalParser = Self.makeParser(includingFractionalSeconds: true)
+        legacyParser = Self.makeParser(includingFractionalSeconds: false)
     }
 
     func string(from date: Date) -> String {
@@ -1315,7 +1585,8 @@ struct SQLiteDateCodec {
     }
 
     func date(from value: String) -> Date? {
-        fractionalFormatter.date(from: value) ?? legacyFormatter.date(from: value)
+        let utcValue = value + "Z"
+        return (try? fractionalParser.parse(utcValue)) ?? (try? legacyParser.parse(utcValue))
     }
 
     private static func makeFormatter(format: String) -> DateFormatter {
@@ -1324,6 +1595,17 @@ struct SQLiteDateCodec {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = format
         return formatter
+    }
+
+    private static func makeParser(includingFractionalSeconds: Bool) -> Date.ISO8601FormatStyle {
+        Date.ISO8601FormatStyle(
+            dateSeparator: .dash,
+            dateTimeSeparator: .space,
+            timeSeparator: .colon,
+            timeZoneSeparator: .omitted,
+            includingFractionalSeconds: includingFractionalSeconds,
+            timeZone: TimeZone(secondsFromGMT: 0) ?? .gmt
+        )
     }
 }
 

@@ -25,6 +25,24 @@ Image files live under:
 
 File names use the normalized PNG content hash, for example `<sha256>.png`. Duplicate images reuse the same history record by hash instead of creating repeated rows.
 
+Pinned Slot image snapshots use a separate, independently owned local boundary:
+
+```text
+~/Library/Application Support/MacPasteHistory/PinnedSlots/staging/<UUID>/
+~/Library/Application Support/MacPasteHistory/PinnedSlots/assets/<UUID>/
+~/Library/Application Support/MacPasteHistory/PinnedSlots/trash/<UUID>/
+```
+
+The Pinned Slot assignment service accepts only regular, decodable original and
+thumbnail files inside the canonical History roots, rejects symlink/path escapes
+and mismatched declared sizes, and copies both files before saving the slot paths.
+History deletion therefore does not invalidate a slot-owned image. Failed
+assignment removes staged/promoted candidates; replacement deletes the old asset
+only after its row commits. Clear quarantines an asset and restores it when the
+database delete rolls back. Pinned Slots reports promoted original and thumbnail
+bytes separately and conservatively reconciles stale owned assets, staging, and
+trash while preserving uncertain or recoverable data.
+
 ## Finder File Copies
 
 Finder image copies are read from pasteboard file URLs. Supported file extensions are `png`, `jpg`, `jpeg`, `tif`, `tiff`, and `heic`; readable images are copied into app-managed storage as PNG data. Non-image file URLs are ignored and do not create history records.

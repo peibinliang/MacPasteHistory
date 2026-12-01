@@ -46,6 +46,26 @@ struct SearchCandidateSQLBuilder {
     }
 
     func build(request: SearchCandidateRequest) -> SearchCandidateSQL {
+        build(request: request, after: nil, fetchLimit: request.limit)
+    }
+
+    func buildPage(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        pageSize: Int
+    ) -> SearchCandidateSQL {
+        build(
+            request: request,
+            after: cursor,
+            fetchLimit: SearchCandidatePage.clampedPageSize(pageSize) + 1
+        )
+    }
+
+    private func build(
+        request: SearchCandidateRequest,
+        after cursor: SearchCandidateCursor?,
+        fetchLimit: Int
+    ) -> SearchCandidateSQL {
         var conditions: [String] = []
         var conditionBindings: [SearchCandidateSQLBinding] = []
 
@@ -55,12 +75,15 @@ struct SearchCandidateSQLBuilder {
         appendFavoriteCondition(for: request, to: &conditions)
         appendDateConditions(for: request, to: &conditions, bindings: &conditionBindings)
         appendSourceCondition(for: request, to: &conditions, bindings: &conditionBindings)
+        appendTagConditions(for: request.parsedQuery.tags, to: &conditions, bindings: &conditionBindings)
+        appendInvalidTagOnlyFailClosedCondition(for: request.parsedQuery, to: &conditions)
+        appendCursorCondition(cursor, to: &conditions, bindings: &conditionBindings)
 
         var keywordBindings: [SearchCandidateSQLBinding] = []
         let keywordBucketExpression = keywordBucketExpression(for: request.parsedQuery.terms, bindings: &keywordBindings)
         let whereClause = conditions.isEmpty ? "" : "WHERE \(conditions.joined(separator: " AND "))"
         var bindings = keywordBindings + conditionBindings
-        bindings.append(.integer(request.limit))
+        bindings.append(.integer(fetchLimit))
         let selectSQL = ClipboardHistoryRepository.selectHistorySQL.replacingOccurrences(
             of: "\nFROM clipboard_history",
             with: ",\n    \(keywordBucketExpression) AS keyword_bucket\nFROM clipboard_history"
@@ -75,6 +98,23 @@ struct SearchCandidateSQLBuilder {
             """,
             bindings: bindings
         )
+    }
+
+    private func appendCursorCondition(
+        _ cursor: SearchCandidateCursor?,
+        to conditions: inout [String],
+        bindings: inout [SearchCandidateSQLBinding]
+    ) {
+        guard let cursor else { return }
+        conditions.append("(last_captured_at < ? OR (last_captured_at = ? AND id < ?))")
+        if let rawLastCapturedAt = cursor.rawLastCapturedAt {
+            bindings.append(.text(rawLastCapturedAt))
+            bindings.append(.text(rawLastCapturedAt))
+        } else {
+            bindings.append(.date(cursor.lastCapturedAt))
+            bindings.append(.date(cursor.lastCapturedAt))
+        }
+        bindings.append(.integer(Int(cursor.id)))
     }
 
     private func appendStorageContentTypeCondition(
@@ -153,6 +193,47 @@ struct SearchCandidateSQLBuilder {
         }
         guard sourceConditions.isEmpty == false else { return }
         conditions.append("(\(sourceConditions.joined(separator: " OR ")))")
+    }
+
+    private func appendTagConditions(
+        for tags: [UnicodeIdentity],
+        to conditions: inout [String],
+        bindings: inout [SearchCandidateSQLBinding]
+    ) {
+        for tag in tags {
+            conditions.append(
+                """
+                EXISTS (
+                    SELECT 1
+                    FROM history_tags
+                    JOIN tags ON tags.id = history_tags.tag_id
+                    WHERE history_tags.history_id = clipboard_history.id
+                      AND tags.normalized_key = ?
+                )
+                """
+            )
+            bindings.append(.text(tag.normalizedKey))
+        }
+    }
+
+    private func appendInvalidTagOnlyFailClosedCondition(
+        for query: ParsedSearchQuery,
+        to conditions: inout [String]
+    ) {
+        let hasInvalidTag = query.tokens.contains { token in
+            guard case .invalid(prefix: "tag", value: _) = token.kind else { return false }
+            return true
+        }
+        let hasOtherEffectiveQuery = query.terms.isEmpty == false
+            || query.tags.isEmpty == false
+            || query.app != nil
+            || query.type != nil
+            || query.favorite != nil
+            || query.before != nil
+            || query.after != nil
+        if hasInvalidTag && hasOtherEffectiveQuery == false {
+            conditions.append("1 = 0")
+        }
     }
 
     private func keywordBucketExpression(

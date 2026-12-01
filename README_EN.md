@@ -39,9 +39,28 @@
 
 - Organizes history into **Just Now**, **Today**, and **Earlier**, with quick filters for recently used source apps
 - Supports text search, text/image filters, time-range filters, and a favorites-only view
-- Supports structured `app:`, `type:`, `fav:`, `before:`, and `after:` queries, with suggestions and removable filter tokens
+- Supports structured `app:`, `type:`, `fav:`, `before:`, `after:`, and `tag:` queries, with suggestions and removable filter tokens
+- V1.1 Search V2 uses a local SQLite FTS5 trigram index to recall stable three-or-more-character letter/digit literals beyond the former 500-candidate window. Indexed results use `(last capture time, ID)` keyset pages of at most 2,000 with cancellation checks between pages; short terms, Chinese or mixed scripts, Emoji, normalization-sensitive terms, and fuzzy matching retain a newest-500 compatibility path
+- Quotes Tag names containing spaces as `tag:"Design System"`; distinct repeated `tag:` conditions use AND semantics, Unicode-equivalent names share one identity, and invalid Tag conditions never broaden to all History
 - Ranks results using text relevance, fuzzy matching, recency, usage, favorites, and source application signals
 - Includes long-text details, image previews, pagination, favorites, and per-item deletion
+
+### Tags and Smart Collections
+
+- Opens **Manage Tags** from a text or image History row's More Actions menu or its detail view to create or reuse, attach, detach, rename, and confirm deletion of Tags; Tag names contain 1–32 user-perceived characters and each History item accepts at most 20 distinct Tags
+- Uses one Unicode trimming, normalization, and locale-independent case-folding contract; deleting a Tag removes only the Tag and its associations, never History payloads
+- Uses the main panel's **Smart Collections** bar to create, open, edit, move up or down, and confirm deletion of Collections. Each definition stores a unique name, original structured query, and stable order without membership rows or History payload copies; names contain 1–64 characters, queries 1–512, and the app permits at most 100 Collections
+- Dynamically executes every open or refresh through the same parser, filter, candidate-provider, and ranking pipeline as ordinary search; deleted referenced Tags produce zero matches and malformed queries, unknown query versions, or provider failures fail closed
+- These interfaces are connected on the current branch. Release readiness still requires the manual QA record for accessibility, all three languages, relaunch persistence, cleanup boundaries, and error feedback; automated tests are not presented as real GUI evidence
+
+### Pinned Slots
+
+- Provides exactly nine numbered slots, 1–9, for independent History text/image snapshots or directly edited, non-blank custom text of 1–100,000 characters
+- Assigns a History item to a chosen slot and requires confirmation before replacing occupied content; cancellation or stale state preserves the prior snapshot
+- Reuses slots with local number keys `1`–`9` while the History list owns keyboard focus; number entry in search and custom-text editors remains ordinary text input
+- **Copy Slot** writes only to the clipboard and needs no Accessibility permission; **Paste Slot** follows Automatic Paste and keeps a manual `Command-V` fallback when disabled or unauthorized
+- Keeps slots and their owned image copies independent from ordinary History deletion, retention, count, and storage cleanup; **Clear All Data** also removes all slots and proven app-owned slot assets
+- Configures each global slot shortcut independently in Settings, with all nine disabled by default and inline conflict feedback isolated to the affected slot
 
 ### Local content actions and OCR
 
@@ -72,7 +91,10 @@
 ### Privacy and security controls
 
 - Enables text and image recording independently, with an option to pause all recording
-- Blocks the current foreground app in one click, or manages blocked apps by name and bundle identifier
+- Manages per-application **Record** or **Don't Record** rules under **Settings → Privacy → Application Rules**, including add, edit, enable/disable, and remove controls; applications without an enabled matching rule default to **Record**
+- Evaluates capture in the fixed order **Global Pause → Application Rule → Sensitive Filter → Normal Capture**. **Record** only continues to later gates and never bypasses sensitive-content or text/image recording settings
+- Migrates legacy blocked apps once into **Don't Record** rules while retaining the V1.1 legacy preference as a downgrade and malformed-new-data deny fail-safe
+- Offers the last valid external foreground app for quick setup. Because macOS pasteboard data does not identify the process that copied it, attribution is best-effort and can be wrong around focus changes
 - Enables sensitive-content filtering by default, skipping common password, token, identity, and payment-card patterns
 - V1.0.3 uses structured categories, confidence, and safe reason codes to avoid treating developer IDs, hashes, and ordinary long text as secrets
 - Allows filtering to be disabled under **Settings → Privacy**; the first disable request warns that sensitive text may be written to the local unencrypted SQLite history database. Re-enable the same switch at any time for immediate protection
@@ -89,7 +111,8 @@
 - Configures retention days, text/image count limits, per-image size limits, and a total storage cap
 - Cleans up expired or excess records on startup and removes their local image files
 - Reconciles database/image storage asynchronously after startup, rebuilding only provably safe thumbnails and removing app-owned temporary files older than 24 hours
-- Clears text history separately or deletes all local history and image files at once
+- Clears text history separately or deletes all local history, Tags and associations, Smart Collections, images, token usage, Pinned Slots, and slot-owned images at once
+- Does not let Tags protect History from ordinary retention, count, or storage cleanup; deleting History cascades only its associations and leaves reusable Tags available
 - Supports launch at login and showing or hiding the Dock icon
 - Supports Follow System, Light, and Dark appearances with immediate updates
 - Provides Simplified Chinese, Traditional Chinese, and English interfaces
@@ -125,7 +148,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 
 ## Privacy
 
-Clipboard history, images, and preferences stay on the device by default. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing is an explicit remote feature that sends only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
+Clipboard history, images, Tags, Smart Collections, Application Rules, and preferences stay on the device by default. Tag and Collection definitions live in local SQLite, copy no History payload, and add no network request or system permission. Application Rules are stored in local UserDefaults and policy diagnostics exclude clipboard payloads. Update checks request GitHub-hosted appcast, release-note, and update-package resources, but those requests do not contain clipboard history. AI Polishing and AI Translation are explicit remote features that send only the current selected text to DeepSeek after first-use disclosure. The current release does not encrypt its local history database or app-managed image files; disabling sensitive-content filtering may store password- or token-like text in that database. Enable macOS account security and FileVault if you require device-level protection. See the [Privacy Policy](docs/privacy-policy.md) and [User Guide](docs/user-guide.md) for details.
 
 ## Documentation
 
@@ -134,4 +157,6 @@ Clipboard history, images, and preferences stay on the device by default. Update
 - [Architecture](docs/architecture/overall-architecture.md)
 - [Database Schema](docs/database/schema.md)
 - [Changelog](docs/changelog/CHANGELOG.md)
+- [Current Feature List](docs/feature-list.md)
+- [V1.1 Candidate Release Notes](docs/release/V1.1-release-notes.md)
 - [Release Preparation Guide](docs/release/RELEASE_PREP_GUIDE.md)

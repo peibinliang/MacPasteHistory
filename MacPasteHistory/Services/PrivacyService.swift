@@ -44,12 +44,20 @@ struct PrivacyService: Sendable {
     }
 
     func isAppBlocked(bundleID: String?) -> Bool {
-        guard let bundleID else { return false }
-        return config.blockedApps.contains { $0.bundleID == bundleID && $0.isEnabled }
+        applicationAction(for: bundleID) == .dontRecord
     }
 
     var blockedApps: Set<String> {
         Set(config.blockedApps.filter(\.isEnabled).map(\.bundleID))
+    }
+
+    func applicationAction(for bundleID: String?) -> ApplicationRuleAction {
+        guard let bundleID = ApplicationRule.normalizedBundleIdentifier(bundleID) else {
+            return .record
+        }
+        return config.applicationRules.first {
+            $0.bundleID == bundleID && $0.isEnabled
+        }?.action ?? .record
     }
 
     // MARK: - Sensitive Content Detection

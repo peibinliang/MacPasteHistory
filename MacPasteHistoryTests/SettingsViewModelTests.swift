@@ -246,24 +246,301 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testAddBlockedAppFromFields_shouldPersistBlockedAppEntry() {
+    func testLoadSettings_whenLegacyBlockedAppExists_shouldExposeMigratedApplicationRule() {
+        config.blockedApps = [
+            BlockedAppEntry(bundleID: "com.apple.Safari", displayName: "Safari", isEnabled: false)
+        ]
         let viewModel = makeViewModel()
-        viewModel.blockedAppBundleID = "com.apple.Safari"
-        viewModel.blockedAppDisplayName = "Safari"
 
-        viewModel.addBlockedAppFromFields()
+        viewModel.loadSettings()
 
-        XCTAssertEqual(config.blockedApps.map(\.bundleID), ["com.apple.Safari"])
-        XCTAssertEqual(viewModel.blockedApps.first?.displayName, "Safari")
+        XCTAssertEqual(viewModel.applicationRules.count, 1)
+        XCTAssertEqual(viewModel.applicationRules.first?.bundleID, "com.apple.safari")
+        XCTAssertEqual(viewModel.applicationRules.first?.displayName, "Safari")
+        XCTAssertEqual(viewModel.applicationRules.first?.action, .dontRecord)
+        XCTAssertEqual(viewModel.applicationRules.first?.isEnabled, false)
     }
 
     @MainActor
-    func testAddCurrentForegroundAppToBlockedApps_shouldUseSourceApplicationProvider() {
-        let viewModel = makeViewModel(sourceApplicationProvider: SettingsStubSourceApplicationProvider())
+    func testApplicationRules_shouldLoadPersistedRules() throws {
+        config.applicationRules = [
+            try ApplicationRule(
+                bundleID: "com.example.editor",
+                displayName: "Editor",
+                action: .record,
+                isEnabled: false
+            )
+        ]
+        let viewModel = makeViewModel()
 
-        viewModel.addCurrentForegroundAppToBlockedApps()
+        viewModel.loadSettings()
 
-        XCTAssertEqual(config.blockedApps.map(\.bundleID), ["com.example.Foreground"])
+        XCTAssertEqual(viewModel.applicationRules, config.applicationRules)
+    }
+
+    @MainActor
+    func testAddApplicationRuleFromFields_shouldPersistSelectedActionAndClearPresentationState() {
+        let viewModel = makeViewModel()
+        viewModel.applicationRuleBundleID = " COM.Example.Editor "
+        viewModel.applicationRuleDisplayName = " Editor "
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules.count, 1)
+        XCTAssertEqual(config.applicationRules.first?.bundleID, "com.example.editor")
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Editor")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertEqual(viewModel.applicationRules, config.applicationRules)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "")
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testUpdateApplicationRule_shouldEditIdentityNameAndAction() throws {
+        let original = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Old Editor",
+            action: .dontRecord
+        )
+        config.applicationRules = [original]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            original,
+            bundleID: " COM.Example.Writer ",
+            displayName: "Writer",
+            action: .record
+        )
+
+        XCTAssertEqual(config.applicationRules.count, 1)
+        XCTAssertEqual(config.applicationRules.first?.bundleID, "com.example.writer")
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Writer")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertEqual(config.applicationRules.first?.createdAt, original.createdAt)
+        XCTAssertGreaterThanOrEqual(config.applicationRules.first?.updatedAt ?? .distantPast, original.updatedAt)
+    }
+
+    @MainActor
+    func testApplicationRuleCommands_shouldDisableReenableAndRemoveRule() throws {
+        let removableRule = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        let preservedRule = try ApplicationRule(
+            bundleID: "com.example.browser",
+            displayName: "Browser",
+            action: .record
+        )
+        config.applicationRules = [removableRule, preservedRule]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.setApplicationRuleEnabled(removableRule, isEnabled: false)
+        XCTAssertFalse(config.applicationRules[0].isEnabled)
+        XCTAssertFalse(viewModel.applicationRules[0].isEnabled)
+
+        viewModel.setApplicationRuleEnabled(viewModel.applicationRules[0], isEnabled: true)
+        XCTAssertTrue(config.applicationRules[0].isEnabled)
+        XCTAssertTrue(viewModel.applicationRules[0].isEnabled)
+
+        viewModel.removeApplicationRule(viewModel.applicationRules[0])
+
+        XCTAssertEqual(config.applicationRules, [preservedRule])
+        XCTAssertEqual(viewModel.applicationRules, [preservedRule])
+        let reloadedViewModel = makeViewModel()
+        reloadedViewModel.loadSettings()
+        XCTAssertEqual(reloadedViewModel.applicationRules, [preservedRule])
+    }
+
+    func testApplicationRuleSettingsControls_shouldExposeAccessibleActionsAndScopedRemoval() throws {
+        let settingsSource = try String(
+            contentsOf: repositoryRoot.appendingPathComponent("MacPasteHistory/Views/SettingsView.swift"),
+            encoding: .utf8
+        )
+        let applicationRulesSource = try XCTUnwrap(
+            settingsSource.range(of: "private var privacySection").map { range in
+                String(settingsSource[range.lowerBound...])
+            }
+        )
+
+        XCTAssertGreaterThanOrEqual(
+            applicationRulesSource.components(separatedBy: ".accessibilityLabel(L10n.string(\"Action\"))").count - 1,
+            2,
+            "Both the rule editor and each row's action picker need a stable VoiceOver label."
+        )
+        XCTAssertTrue(applicationRulesSource.contains("Button(role: .destructive)"))
+        XCTAssertTrue(applicationRulesSource.contains("Label(L10n.string(\"Remove\"), systemImage: \"minus.circle\")"))
+        XCTAssertTrue(applicationRulesSource.contains("viewModel.removeApplicationRule(rule)"))
+    }
+
+    @MainActor
+    func testAddApplicationRule_whenNormalizedIdentityAlreadyExists_shouldRejectDuplicateWithoutMutation() throws {
+        let existing = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Existing Editor",
+            action: .dontRecord,
+            isEnabled: false
+        )
+        config.applicationRules = [existing]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.applicationRuleBundleID = " COM.EXAMPLE.EDITOR "
+        viewModel.applicationRuleDisplayName = "Replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules, [existing])
+        XCTAssertEqual(viewModel.applicationRules, [existing])
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, " COM.EXAMPLE.EDITOR ")
+    }
+
+    @MainActor
+    func testUpdateApplicationRule_whenNormalizedIdentityBelongsToAnotherRule_shouldRejectDuplicate() throws {
+        let editor = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        let browser = try ApplicationRule(
+            bundleID: "com.example.browser",
+            displayName: "Browser",
+            action: .record
+        )
+        config.applicationRules = [editor, browser]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            browser,
+            bundleID: " COM.EXAMPLE.EDITOR ",
+            displayName: "Duplicate",
+            action: .record
+        )
+
+        XCTAssertEqual(Set(config.applicationRules.map(\.bundleID)), ["com.example.editor", "com.example.browser"])
+        XCTAssertEqual(config.applicationRules.first(where: { $0.bundleID == "com.example.browser" }), browser)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testApplicationRuleEditor_whenEditedIdentityIsInvalid_shouldKeepEditorAndPersistedRuleUnchanged() throws {
+        let original = try ApplicationRule(
+            bundleID: "com.example.editor",
+            displayName: "Editor",
+            action: .dontRecord
+        )
+        config.applicationRules = [original]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.beginEditingApplicationRule(original)
+        viewModel.applicationRuleBundleID = "not a bundle identifier"
+        viewModel.applicationRuleDisplayName = "Invalid replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules, [original])
+        XCTAssertEqual(viewModel.applicationRules, [original])
+        XCTAssertEqual(viewModel.editingApplicationRuleID, original.bundleID)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "not a bundle identifier")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "Invalid replacement")
+        XCTAssertEqual(viewModel.applicationRuleAction, .record)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testApplicationRuleEditor_whenEditingTargetBecomesStale_shouldAddCurrentFieldsAsNewRule() throws {
+        let removed = try ApplicationRule(
+            bundleID: "com.example.removed",
+            displayName: "Removed",
+            action: .dontRecord
+        )
+        config.applicationRules = [removed]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+        viewModel.beginEditingApplicationRule(removed)
+        viewModel.removeApplicationRule(removed)
+        viewModel.applicationRuleBundleID = "com.example.replacement"
+        viewModel.applicationRuleDisplayName = "Replacement"
+        viewModel.applicationRuleAction = .record
+
+        viewModel.addApplicationRuleFromFields()
+
+        XCTAssertEqual(config.applicationRules.map(\.bundleID), ["com.example.replacement"])
+        XCTAssertEqual(config.applicationRules.first?.displayName, "Replacement")
+        XCTAssertEqual(config.applicationRules.first?.action, .record)
+        XCTAssertNil(viewModel.editingApplicationRuleID)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "")
+        XCTAssertEqual(viewModel.applicationRuleDisplayName, "")
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testApplicationRuleCommands_whenRuleIsStale_shouldNotMutatePersistedRules() throws {
+        let persisted = try ApplicationRule(
+            bundleID: "com.example.persisted",
+            displayName: "Persisted",
+            action: .record
+        )
+        let stale = try ApplicationRule(
+            bundleID: "com.example.stale",
+            displayName: "Stale",
+            action: .dontRecord
+        )
+        config.applicationRules = [persisted]
+        let viewModel = makeViewModel()
+        viewModel.loadSettings()
+
+        viewModel.updateApplicationRule(
+            stale,
+            bundleID: "com.example.replacement",
+            displayName: "Replacement",
+            action: .dontRecord
+        )
+        viewModel.setApplicationRuleEnabled(stale, isEnabled: false)
+
+        XCTAssertEqual(config.applicationRules, [persisted])
+        XCTAssertEqual(viewModel.applicationRules, [persisted])
+        XCTAssertNil(viewModel.applicationRuleErrorMessage)
+    }
+
+    @MainActor
+    func testAddLastExternalApplicationToRules_shouldUsePreviouslyObservedExternalApplicationNotCurrentSelf() {
+        let provider = SettingsStubSourceApplicationProvider(
+            current: SourceApplication(name: "MacPasteHistory", bundleID: "com.peibin.MacPasteHistory"),
+            lastExternal: SourceApplication(name: "External Editor", bundleID: "com.example.ExternalEditor")
+        )
+        let viewModel = makeViewModel(sourceApplicationProvider: provider)
+        viewModel.applicationRuleAction = .dontRecord
+
+        viewModel.addLastExternalApplicationToRules()
+
+        XCTAssertEqual(config.applicationRules.map(\.bundleID), ["com.example.externaleditor"])
+        XCTAssertEqual(config.applicationRules.first?.displayName, "External Editor")
+        XCTAssertEqual(config.applicationRules.first?.action, .dontRecord)
+    }
+
+    @MainActor
+    func testAddLastExternalApplicationToRules_whenUnavailable_shouldExposeActionableErrorAndKeepManualEntry() {
+        let provider = SettingsStubSourceApplicationProvider(
+            current: SourceApplication(name: "MacPasteHistory", bundleID: "com.peibin.MacPasteHistory"),
+            lastExternal: nil
+        )
+        let viewModel = makeViewModel(sourceApplicationProvider: provider)
+        viewModel.applicationRuleBundleID = "com.example.manual"
+
+        viewModel.addLastExternalApplicationToRules()
+
+        XCTAssertTrue(config.applicationRules.isEmpty)
+        XCTAssertTrue(viewModel.applicationRules.isEmpty)
+        XCTAssertNotNil(viewModel.applicationRuleErrorMessage)
+        XCTAssertEqual(viewModel.applicationRuleBundleID, "com.example.manual")
     }
 
     @MainActor
@@ -280,8 +557,130 @@ final class SettingsViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLoadSettings_whenPinnedSlotShortcutsAreUnset_shouldProjectNineDisabledPreferences() {
+        let shortcutService = PinnedSlotShortcutService(
+            registrationManager: SettingsFakeMultiShortcutRegistrationManager()
+        )
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+
+        viewModel.loadSettings()
+
+        XCTAssertEqual(viewModel.pinnedSlotShortcutPreferences.map(\.number.rawValue), Array(1...9))
+        XCTAssertTrue(viewModel.pinnedSlotShortcutPreferences.allSatisfy { $0.isEnabled == false })
+        XCTAssertTrue(viewModel.pinnedSlotShortcutPreferences.allSatisfy { $0.configuration == nil })
+    }
+
+    @MainActor
+    func testUpdatePinnedSlotShortcut_whenRegistrationSucceeds_shouldPersistConfigurationAndRegisteredState() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let slot = try PinnedSlotNumber(validating: 3)
+        let shortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_3),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcut(number: slot, configuration: shortcut, isEnabled: true)
+
+        let persisted = try XCTUnwrap(
+            UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences.first { $0.number == slot }
+        )
+        XCTAssertEqual(persisted.configuration, shortcut)
+        XCTAssertTrue(persisted.isEnabled)
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[slot], .registered(shortcut))
+        XCTAssertNil(viewModel.pinnedSlotShortcutMessages[slot])
+        XCTAssertEqual(registrar.registeredActions, [.pinnedSlot(slot)])
+    }
+
+    @MainActor
+    func testUpdatePinnedSlotShortcut_whenOneSlotConflicts_shouldExposeOnlyThatSlotErrorAndKeepOthersRegistered() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let first = try PinnedSlotNumber(validating: 1)
+        let second = try PinnedSlotNumber(validating: 2)
+        registrar.statusByAction[.pinnedSlot(second)] = OSStatus(eventHotKeyExistsErr)
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let firstShortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_1),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+        let secondShortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_2),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: true)
+        viewModel.updatePinnedSlotShortcut(number: second, configuration: secondShortcut, isEnabled: true)
+
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[first], .registered(firstShortcut))
+        XCTAssertEqual(
+            viewModel.pinnedSlotShortcutStates[second],
+            .conflict(secondShortcut, OSStatus(eventHotKeyExistsErr))
+        )
+        XCTAssertNil(viewModel.pinnedSlotShortcutMessages[first])
+        let conflictMessage = try XCTUnwrap(viewModel.pinnedSlotShortcutMessages[second])
+        XCTAssertFalse(conflictMessage.isEmpty)
+        XCTAssertEqual(conflictMessage, L10n.string("pinned.shortcut.conflict"))
+        XCTAssertFalse(conflictMessage.contains("clipboard"))
+        XCTAssertTrue(registrar.activeActions.contains(.pinnedSlot(first)))
+        XCTAssertFalse(registrar.activeActions.contains(.pinnedSlot(second)))
+    }
+
+    @MainActor
+    func testDisablePinnedSlotShortcut_shouldPersistDisabledAndUnregisterOnlyThatSlot() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let first = try PinnedSlotNumber(validating: 1)
+        let second = try PinnedSlotNumber(validating: 2)
+        let firstShortcut = ShortcutConfiguration(keyCode: UInt32(kVK_ANSI_1), modifiers: UInt32(cmdKey))
+        let secondShortcut = ShortcutConfiguration(keyCode: UInt32(kVK_ANSI_2), modifiers: UInt32(cmdKey))
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: true)
+        viewModel.updatePinnedSlotShortcut(number: second, configuration: secondShortcut, isEnabled: true)
+
+        viewModel.updatePinnedSlotShortcut(number: first, configuration: firstShortcut, isEnabled: false)
+
+        let reloaded = UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences
+        XCTAssertEqual(reloaded.first { $0.number == first }?.configuration, firstShortcut)
+        XCTAssertEqual(reloaded.first { $0.number == first }?.isEnabled, false)
+        XCTAssertEqual(reloaded.first { $0.number == second }?.isEnabled, true)
+        XCTAssertEqual(registrar.unregisteredActions.last, .pinnedSlot(first))
+        XCTAssertFalse(registrar.activeActions.contains(.pinnedSlot(first)))
+        XCTAssertTrue(registrar.activeActions.contains(.pinnedSlot(second)))
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[first], .unregistered)
+    }
+
+    @MainActor
+    func testChangePinnedSlotShortcutConfiguration_whenDisabled_shouldRemainDisabledAndNotRegister() throws {
+        let registrar = SettingsFakeMultiShortcutRegistrationManager()
+        let shortcutService = PinnedSlotShortcutService(registrationManager: registrar)
+        let viewModel = makeViewModel(pinnedSlotShortcutService: shortcutService)
+        viewModel.loadSettings()
+        let slot = try PinnedSlotNumber(validating: 4)
+        let shortcut = ShortcutConfiguration(
+            keyCode: UInt32(kVK_ANSI_4),
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+
+        viewModel.updatePinnedSlotShortcutConfiguration(number: slot, configuration: shortcut)
+
+        let persisted = try XCTUnwrap(
+            UserDefaultsConfig(defaults: defaults).pinnedSlotShortcutPreferences.first { $0.number == slot }
+        )
+        XCTAssertEqual(persisted.configuration, shortcut)
+        XCTAssertFalse(persisted.isEnabled)
+        XCTAssertFalse(registrar.registeredActions.contains(.pinnedSlot(slot)))
+        XCTAssertEqual(viewModel.pinnedSlotShortcutStates[slot], .unregistered)
+    }
+
+    @MainActor
     private func makeViewModel(
         shortcutService: ShortcutService? = nil,
+        pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,
         appearanceService: AppearanceService? = nil,
         sourceApplicationProvider: SourceApplicationProviding = SourceApplicationProvider(),
         accessibilityPermissionService: AccessibilityPermissionServing = AccessibilityPermissionService(),
@@ -296,11 +695,18 @@ final class SettingsViewModelTests: XCTestCase {
             appPreferencesService: appPreferencesService,
             appearanceService: appearanceService,
             shortcutService: shortcutService,
+            pinnedSlotShortcutService: pinnedSlotShortcutService,
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: aiCredentialStore,
             aiTokenUsageRepository: aiTokenUsageRepository
         )
+    }
+
+    private var repositoryRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
     }
 }
 
@@ -362,8 +768,16 @@ private enum SettingsLoginItemTestError: Error {
 }
 
 private struct SettingsStubSourceApplicationProvider: SourceApplicationProviding {
+    let current: SourceApplication
+    let lastExternalApplication: SourceApplication?
+
+    init(current: SourceApplication, lastExternal: SourceApplication?) {
+        self.current = current
+        self.lastExternalApplication = lastExternal
+    }
+
     func currentSourceApplication() -> SourceApplication {
-        SourceApplication(name: "Foreground", bundleID: "com.example.Foreground")
+        current
     }
 }
 
@@ -373,4 +787,26 @@ private final class SettingsFakeShortcutRegistrationManager: ShortcutRegistratio
     }
 
     func unregister() {}
+}
+
+private final class SettingsFakeMultiShortcutRegistrationManager: MultiShortcutRegistrationManaging {
+    var eventHandler: ((GlobalShortcutAction) -> Void)?
+    var statusByAction: [GlobalShortcutAction: OSStatus] = [:]
+    private(set) var registeredActions: [GlobalShortcutAction] = []
+    private(set) var unregisteredActions: [GlobalShortcutAction] = []
+    private(set) var activeActions: Set<GlobalShortcutAction> = []
+
+    func register(action: GlobalShortcutAction, configuration: ShortcutConfiguration) -> OSStatus {
+        registeredActions.append(action)
+        let status = statusByAction[action] ?? noErr
+        if status == noErr {
+            activeActions.insert(action)
+        }
+        return status
+    }
+
+    func unregister(action: GlobalShortcutAction) {
+        unregisteredActions.append(action)
+        activeActions.remove(action)
+    }
 }

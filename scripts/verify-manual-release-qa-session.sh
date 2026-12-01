@@ -98,6 +98,8 @@ if [[ -z "$session_dir" || ! -d "$session_dir" ]]; then
     echo "- Session directory not found. Run scripts/start-manual-release-qa-session.sh first or pass a session directory."
     exit 1
 fi
+[[ ! -L "$session_dir" ]] || { echo "Session directory must be physical" >&2; exit 1; }
+session_dir="$(cd "$session_dir" && pwd -P)"
 
 package_dir="$session_dir/package"
 fixture_dir="$session_dir/fixtures"
@@ -107,15 +109,82 @@ fixture_log_path="$session_dir/fixture-generation.log"
 manual_record_path="$session_dir/manual-qa-record.md"
 readme_path="$session_dir/README.md"
 session_verification_path="$session_dir/session-verification.md"
+candidate_evidence_path="$session_dir/candidate-evidence.json"
 
-zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
+candidate_mode=0
+if [[ -s "$candidate_evidence_path" ]]; then
+    candidate_mode=1
+    candidate_index_transport="$(mktemp)"
+    if /usr/bin/python3 - "$candidate_evidence_path" >"$candidate_index_transport" <<'PY'
+import json
+import os
+import re
+import sys
+
+path = sys.argv[1]
+if not os.path.isabs(path) or os.path.islink(path) or not os.path.isfile(path):
+    raise SystemExit("candidate index must be an absolute physical file")
+with open(path, encoding="utf-8") as source:
+    payload = json.load(source)
+expected = {
+    "schemaVersion", "candidateManifest", "candidateDmg", "candidateZip",
+    "candidateAppcast", "candidateName", "candidateCommit",
+}
+if not isinstance(payload, dict) or set(payload) != expected or payload["schemaVersion"] != 1:
+    raise SystemExit("candidate index schema mismatch")
+for key in ("candidateManifest", "candidateDmg", "candidateZip"):
+    value = payload[key]
+    if not isinstance(value, str) or not os.path.isabs(value) or os.path.islink(value) or not os.path.isfile(value):
+        raise SystemExit(f"invalid physical candidate path: {key}")
+appcast = payload["candidateAppcast"]
+if not isinstance(appcast, str) or (appcast and (not os.path.isabs(appcast) or os.path.islink(appcast) or not os.path.isfile(appcast))):
+    raise SystemExit("invalid candidate appcast path")
+if not isinstance(payload["candidateName"], str) or not re.fullmatch(r"rc\.[0-9a-f]{12}", payload["candidateName"]):
+    raise SystemExit("invalid candidate name")
+if not isinstance(payload["candidateCommit"], str) or not re.fullmatch(r"[0-9a-f]{40}", payload["candidateCommit"]):
+    raise SystemExit("invalid candidate commit")
+for key in ("candidateZip", "candidateManifest", "candidateDmg", "candidateAppcast", "candidateName", "candidateCommit"):
+    sys.stdout.buffer.write(key.encode() + b"\0" + payload[key].encode() + b"\0")
+PY
+    then
+        while IFS= read -r -d '' evidence_key && IFS= read -r -d '' evidence_value; do
+            case "$evidence_key" in
+                candidateZip) zip_path="$evidence_value" ;;
+                candidateManifest) manifest_path="$evidence_value" ;;
+                candidateDmg) dmg_path="$evidence_value" ;;
+                candidateAppcast) candidate_appcast="$evidence_value" ;;
+                candidateName) candidate_name="$evidence_value" ;;
+                candidateCommit) candidate_commit="$evidence_value" ;;
+            esac
+        done <"$candidate_index_transport"
+    else
+        add_violation "Candidate evidence index is invalid or unsafe."
+        zip_path=""
+        manifest_path=""
+        dmg_path=""
+        candidate_name=""
+        candidate_commit=""
+    fi
+    rm -f "$candidate_index_transport"
+    package_app_path="$(awk -F'|' '
+        function trim(v) { gsub(/^[ `]+|[ `]+$/, "", v); return v }
+        $2 && trim($2) == "Source app" { print trim($3); exit }
+    ' "$manifest_path" 2>/dev/null || true)"
+else
+    zip_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*.zip")"
+    manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
+    package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
+fi
 checksum_path="$zip_path.sha256"
-manifest_path="$(newest_matching_file "$package_dir" "MacPasteHistory-*-manifest.md")"
-package_app_path="$(newest_matching_directory "$package_dir" "MacPasteHistory-*.app")"
 
 [[ -d "$package_dir" ]] || add_violation "Package directory is missing: $package_dir"
 [[ -d "$fixture_dir" ]] || add_violation "Fixture directory is missing: $fixture_dir"
-[[ -d "$package_app_path" ]] || add_violation "Packaged app is missing in $package_dir."
+[[ -d "$package_app_path" && ! -L "$package_app_path" ]] || add_violation "Packaged/source app is missing or not physical: $package_app_path."
+if [[ "$candidate_mode" -eq 1 ]]; then
+    require_nonempty_file "$candidate_evidence_path" "Candidate evidence index"
+    require_nonempty_file "$dmg_path" "Candidate DMG"
+    require_nonempty_file "$dmg_path.sha256" "Candidate DMG checksum"
+fi
 
 require_nonempty_file "$zip_path" "QA zip"
 require_nonempty_file "$checksum_path" "SHA-256 checksum"
@@ -160,7 +229,12 @@ fi
 
 manifest_status="not checked"
 if [[ -s "$manifest_path" ]]; then
-    if scripts/verify-release-qa-manifest.sh "$manifest_path" >/tmp/macpastehistory-session-manifest.log 2>&1; then
+    manifest_args=(scripts/verify-release-qa-manifest.sh)
+    if [[ "$candidate_mode" -eq 1 ]]; then
+        manifest_args+=(--candidate-name "$candidate_name" --expected-commit "$candidate_commit")
+    fi
+    manifest_args+=("$manifest_path")
+    if "${manifest_args[@]}" >/tmp/macpastehistory-session-manifest.log 2>&1; then
         manifest_status="passed"
     else
         manifest_status="failed"

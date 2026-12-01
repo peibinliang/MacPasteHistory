@@ -93,6 +93,7 @@ mkdir -p \
     "$archive_app/Contents/MacOS"
 
 cp "$REPO_ROOT/scripts/verify-sparkle-appcast.sh" "$fixture_repo/scripts/verify-sparkle-appcast.sh" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/verify-sparkle-ed-signature.swift" "$fixture_repo/scripts/verify-sparkle-ed-signature.swift"
 cp "$REPO_ROOT/scripts/generate-sparkle-appcast.sh" "$fixture_repo/scripts/generate-sparkle-appcast.sh" 2>/dev/null || true
 cp "$REPO_ROOT/MacPasteHistory/Resources/Info.plist" "$source_plist"
 
@@ -130,6 +131,14 @@ expect_success \
     --appcast "$appcast_path" \
     --archive "$archive_path" \
     --expected-public-key "$EXPECTED_PUBLIC_KEY"
+expect_failure_containing \
+    "shape-only signature must fail cryptographic gate" \
+    "sparkle:edSignature does not cryptographically verify" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$appcast_path" \
+    --archive "$archive_path" \
+    --expected-public-key "$EXPECTED_PUBLIC_KEY" \
+    --require-cryptographic-signature
 
 v103_release_dir="$fixture_repo/release-v1.0.3"
 v103_archive_app="$TEST_ROOT/archive-v1.0.3/粘易.app"
@@ -585,10 +594,37 @@ build="${version_build##*-}"
 version="${version_build%-$build}"
 archive_length="$(/usr/bin/stat -f '%z' "$archive_path")"
 valid_signature_shape="$(
-    /bin/dd if=/dev/zero bs=64 count=1 2>/dev/null \
-        | /usr/bin/base64 \
-        | /usr/bin/tr -d '\r\n'
+    if [[ -n "${SPARKLE_FIXTURE_SIGNATURE:-}" ]]; then
+        printf '%s' "$SPARKLE_FIXTURE_SIGNATURE"
+    else
+        /bin/dd if=/dev/zero bs=64 count=1 2>/dev/null \
+            | /usr/bin/base64 \
+            | /usr/bin/tr -d '\r\n'
+    fi
 )"
+if [[ "${SPARKLE_MUTATE_STAGED_ARCHIVE:-0}" == "1" ]]; then
+    [[ "$release_directory" == /private/tmp/macpastehistory-isolated-appcast.* ]] || exit 1
+    : "${SPARKLE_FIXTURE_PRIVATE_KEY:?}"
+    /usr/bin/python3 - "$archive_path" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "a") as archive:
+    archive.writestr("粘易.app/Contents/staged-only-fixture.txt", "staged mutation")
+PY
+    (
+        cd "$release_directory"
+        /usr/bin/shasum -a 256 "$archive_name" >"$archive_name.sha256"
+    )
+    valid_signature_shape="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$SPARKLE_FIXTURE_PRIVATE_KEY" "$archive_path")"
+    archive_length="$(/usr/bin/stat -f '%z' "$archive_path")"
+fi
 signature_attribute=" sparkle:edSignature=\"$valid_signature_shape\""
 if [[ "${SPARKLE_UNSIGNED_FIXTURE:-0}" == "1" ]]; then
     signature_attribute=""
@@ -610,11 +646,51 @@ chmod +x "$sparkle_bin/generate_appcast"
 rm -f "$release_dir/appcast.xml" "$fixture_repo/docs/appcast.xml"
 export SPARKLE_ARGS_RECORD="$sparkle_args_record"
 export FORMAL_GATE_RECORD="$formal_gate_record"
-expect_success \
-    "appcast generator verifies before copying" \
+expect_failure_containing \
+    "appcast generator rejects shape-only signature" \
+    "sparkle:edSignature does not cryptographically verify" \
     "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
     --release-directory "$release_dir" \
     --sparkle-bin-directory "$sparkle_bin"
+if [[ -e "$fixture_repo/docs/appcast.xml" ]]; then
+    add_failure "appcast generator copied shape-only XML to docs/appcast.xml."
+fi
+
+umask 077
+fixture_private_key="$TEST_ROOT/fixture-private-key"
+fixture_public_key="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = Curve25519.Signing.PrivateKey()
+try key.rawRepresentation.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+print(key.publicKey.rawRepresentation.base64EncodedString())
+' "$fixture_private_key")"
+/usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $fixture_public_key" "$source_plist"
+/usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $fixture_public_key" "$archive_app/Contents/Info.plist"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$archive_app" "$archive_path"
+(
+    cd "$release_dir"
+    /usr/bin/shasum -a 256 "$(basename "$archive_path")" >"$(basename "$archive_path").sha256"
+)
+export SPARKLE_FIXTURE_SIGNATURE="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$fixture_private_key" "$archive_path")"
+expect_success \
+    "appcast generator verifies real signature before copying" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$release_dir" \
+    --sparkle-bin-directory "$sparkle_bin"
+expect_success \
+    "integrated cryptographic appcast verification" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$release_dir/appcast.xml" \
+    --archive "$archive_path" \
+    --expected-public-key "$fixture_public_key" \
+    --require-cryptographic-signature
 unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD
 
 if [[ ! -f "$fixture_repo/docs/appcast.xml" ]]; then
@@ -665,6 +741,13 @@ future_archive="$future_release_dir/MacPasteHistory-1.0.4-6.zip"
     cd "$future_release_dir"
     /usr/bin/shasum -a 256 "$(basename "$future_archive")" >"$(basename "$future_archive").sha256"
 )
+export SPARKLE_FIXTURE_SIGNATURE="$(/usr/bin/swift -e '
+import CryptoKit
+import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let archive = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+print(try key.signature(for: archive).base64EncodedString())
+' "$fixture_private_key" "$future_archive")"
 export SPARKLE_ARGS_RECORD="$sparkle_args_record"
 export FORMAL_GATE_RECORD="$formal_gate_record"
 expect_success \
@@ -675,7 +758,217 @@ expect_success \
     --expected-version 1.0.4 \
     --expected-build 6 \
     --download-url-prefix https://github.com/peibinliang/MacPasteHistory/releases/download/v1.0.4/
-unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD
+
+isolated_release_dir="$fixture_repo/isolated-input"
+isolated_output_dir="$TEST_ROOT/isolated-output"
+isolated_output="$isolated_output_dir/appcast.xml"
+isolated_url_prefix="https://127.0.0.1:18443/updates/"
+mkdir -p "$isolated_release_dir" "$isolated_output_dir"
+cp "$future_archive" "$future_archive.sha256" "$isolated_release_dir/"
+isolated_input_sha="$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')"
+cp "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"
+
+expect_failure_containing \
+    "isolated appcast rejects an empty explicit output path" \
+    "isolated output path must not be empty" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast requires explicit loopback HTTPS URL" \
+    "isolated mode requires an explicit loopback HTTPS download URL prefix" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects remote host" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "https://example.invalid/updates/" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects HTTP" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "http://127.0.0.1:18443/updates/" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects URL path traversal" \
+    "isolated download URL prefix must be loopback HTTPS" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "https://127.0.0.1:18443/../updates/" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects repository output" \
+    "isolated output must be outside the repository and release directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$fixture_repo/docs/appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+expect_failure_containing \
+    "isolated appcast rejects release directory output" \
+    "isolated output must be outside the repository and release directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_release_dir/appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+valid_isolated_signature="$SPARKLE_FIXTURE_SIGNATURE"
+export SPARKLE_FIXTURE_SIGNATURE="$VALID_SIGNATURE_SHAPE"
+expect_failure_containing \
+    "isolated appcast refuses an invalid signature before publication" \
+    "sparkle:edSignature does not cryptographically verify" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+if [[ -e "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "invalid isolated signature produced an output or mutated the input directory."
+fi
+export SPARKLE_FIXTURE_SIGNATURE="$valid_isolated_signature"
+
+mutated_output="$isolated_output_dir/mutated-appcast.xml"
+export SPARKLE_MUTATE_STAGED_ARCHIVE=1
+export SPARKLE_FIXTURE_PRIVATE_KEY="$fixture_private_key"
+expect_failure_containing \
+    "isolated appcast rejects a staged-only archive mutation and signature" \
+    "staged archive differs from immutable input archive" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$mutated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+unset SPARKLE_MUTATE_STAGED_ARCHIVE SPARKLE_FIXTURE_PRIVATE_KEY
+if [[ -e "$mutated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "staged-only archive mutation produced an isolated appcast or altered the input directory."
+fi
+if [[ "$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')" != "$isolated_input_sha" ]]; then
+    add_failure "staged-only mutation changed the immutable input archive."
+fi
+
+expect_success \
+    "isolated appcast uses a staged copy and leaves public feed untouched" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+if [[ ! -f "$isolated_output" || -e "$isolated_release_dir/appcast.xml" ]]; then
+    add_failure "isolated generation did not create only the output appcast."
+fi
+if [[ "$(sed -n '2p' "$sparkle_args_record")" != "$isolated_url_prefix" \
+    || "$(sed -n '5p' "$sparkle_args_record")" != /private/tmp/macpastehistory-isolated-appcast.* ]]; then
+    add_failure "isolated generation did not invoke Sparkle in a temporary stage with the loopback URL."
+fi
+if ! cmp -s "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/public-appcast-before-isolated.xml"; then
+    add_failure "isolated generation changed the public appcast."
+fi
+if [[ "$(/usr/bin/shasum -a 256 "$isolated_release_dir/$(basename "$future_archive")" | awk '{print $1}')" != "$isolated_input_sha" ]]; then
+    add_failure "isolated generation changed the input archive."
+fi
+expect_success \
+    "isolated appcast verifies exact local URL and cryptographic signature" \
+    "$fixture_repo/scripts/verify-sparkle-appcast.sh" \
+    --appcast "$isolated_output" \
+    --archive "$isolated_release_dir/$(basename "$future_archive")" \
+    --expected-public-key "$fixture_public_key" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --expected-url "$isolated_url_prefix$(basename "$future_archive")" \
+    --require-cryptographic-signature
+expect_failure_containing \
+    "isolated appcast rejects output overwrite" \
+    "isolated output path already exists" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$isolated_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+symlink_output="$TEST_ROOT/symlink-appcast.xml"
+ln -s "$TEST_ROOT/nonexistent-appcast.xml" "$symlink_output"
+expect_failure_containing \
+    "isolated appcast rejects dangling symlink output" \
+    "isolated output path already exists" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$symlink_output" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+ln -s "$isolated_output_dir" "$TEST_ROOT/isolated-output-link"
+expect_failure_containing \
+    "isolated appcast rejects symlink parent" \
+    "isolated output path must have a physical parent directory" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "$TEST_ROOT/isolated-output-link/new.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+
+expect_failure_containing \
+    "isolated appcast rejects nonabsolute output" \
+    "isolated output path must be absolute" \
+    "$fixture_repo/scripts/generate-sparkle-appcast.sh" \
+    --release-directory "$isolated_release_dir" \
+    --sparkle-bin-directory "$sparkle_bin" \
+    --expected-version 1.0.4 \
+    --expected-build 6 \
+    --isolated-output-path "relative-appcast.xml" \
+    --download-url-prefix "$isolated_url_prefix" \
+    --allow-adhoc
+unset SPARKLE_ARGS_RECORD FORMAL_GATE_RECORD SPARKLE_FIXTURE_SIGNATURE
 
 if [[ -f "$fixture_repo/docs/appcast.xml" ]]; then
     cp "$fixture_repo/docs/appcast.xml" "$TEST_ROOT/verified-docs-appcast.xml"
@@ -821,6 +1114,40 @@ expect_failure_containing \
     "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
     --formal-update \
     "$archive_path"
+
+candidate_archive="$TEST_ROOT/MacPasteHistory-1.1.0-9-rc.0123456789ab.zip"
+candidate_root="$TEST_ROOT/candidate-root"
+candidate_app="$candidate_root/粘易.app"
+mkdir -p "$candidate_root"
+/usr/bin/ditto "$archive_app" "$candidate_app"
+/usr/bin/plutil -create xml1 "$TEST_ROOT/candidate-entitlements.plist"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' \
+    "$TEST_ROOT/candidate-entitlements.plist"
+/usr/bin/codesign --force --deep --sign - \
+    --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
+    "$candidate_app" >/dev/null
+/usr/bin/plutil -replace CFBundleShortVersionString -string 1.1.0 "$candidate_app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string 9 "$candidate_app/Contents/Info.plist"
+/usr/bin/codesign --force --deep --sign - \
+    --entitlements "$TEST_ROOT/candidate-entitlements.plist" \
+    "$candidate_app" >/dev/null
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$candidate_app" "$candidate_archive"
+(
+    cd "$(dirname "$candidate_archive")"
+    /usr/bin/shasum -a 256 "$(basename "$candidate_archive")" \
+        >"$(basename "$candidate_archive").sha256"
+)
+expect_success \
+    "candidate verifier accepts exact commit-scoped internal name" \
+    "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    --candidate-name rc.0123456789ab \
+    "$candidate_archive"
+expect_failure_containing \
+    "candidate archive cannot pass formal update mode" \
+    "Developer ID Application signature is required" \
+    "$REPO_ROOT/scripts/verify-release-qa-package.sh" \
+    --formal-update \
+    "$candidate_archive"
 
 echo "# Sparkle Release Artifact Tooling Self-Test"
 echo

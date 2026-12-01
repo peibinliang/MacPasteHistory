@@ -6,19 +6,39 @@ protocol AITokenUsageDeleting {
 
 extension AITokenUsageRepository: AITokenUsageDeleting {}
 
+protocol PinnedSlotDataDeleting {
+    func deleteAll() throws
+}
+
+struct PinnedSlotDataClearService: PinnedSlotDataDeleting {
+    let repository: PinnedSlotRepository
+    let imageStorage: PinnedSlotImageStorage
+
+    func deleteAll() throws {
+        try PinnedSlotImageAssignmentService(
+            repository: repository,
+            imageStorage: imageStorage
+        ).clearAll()
+        try imageStorage.deleteAllManagedFiles()
+    }
+}
+
 struct ClipboardDataClearService {
     private let repository: ClipboardHistoryRepository
     private let imageStorageService: ImageStorageService
     private let aiTokenUsageRepository: (any AITokenUsageDeleting)?
+    private let pinnedSlotDataDeleter: (any PinnedSlotDataDeleting)?
 
     init(
         repository: ClipboardHistoryRepository,
         imageStorageService: ImageStorageService,
-        aiTokenUsageRepository: (any AITokenUsageDeleting)? = nil
+        aiTokenUsageRepository: (any AITokenUsageDeleting)? = nil,
+        pinnedSlotDataDeleter: (any PinnedSlotDataDeleting)? = nil
     ) {
         self.repository = repository
         self.imageStorageService = imageStorageService
         self.aiTokenUsageRepository = aiTokenUsageRepository
+        self.pinnedSlotDataDeleter = pinnedSlotDataDeleter
     }
 
     func clearAllData() throws {
@@ -26,7 +46,13 @@ struct ClipboardDataClearService {
         var didDeleteAITokenUsage = false
 
         do {
-            try repository.clearAllHistory()
+            try pinnedSlotDataDeleter?.deleteAll()
+        } catch {
+            firstError = error
+        }
+
+        do {
+            try repository.clearAllHistoryAndOrganizationData()
         } catch {
             firstError = error
         }

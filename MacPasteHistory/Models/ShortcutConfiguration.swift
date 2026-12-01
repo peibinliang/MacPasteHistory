@@ -10,6 +10,18 @@ struct ShortcutConfiguration: Codable, Equatable {
         modifiers: UInt32(cmdKey | shiftKey)
     )
 
+    static func pinnedSlotDefault(_ number: PinnedSlotNumber) -> ShortcutConfiguration {
+        let keyCodes: [UInt32] = [
+            UInt32(kVK_ANSI_1), UInt32(kVK_ANSI_2), UInt32(kVK_ANSI_3),
+            UInt32(kVK_ANSI_4), UInt32(kVK_ANSI_5), UInt32(kVK_ANSI_6),
+            UInt32(kVK_ANSI_7), UInt32(kVK_ANSI_8), UInt32(kVK_ANSI_9)
+        ]
+        return ShortcutConfiguration(
+            keyCode: keyCodes[number.rawValue - 1],
+            modifiers: UInt32(cmdKey | optionKey)
+        )
+    }
+
     var isValid: Bool {
         keyCode != UInt32(kVK_Escape) && hasSupportedModifier
     }
