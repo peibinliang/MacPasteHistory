@@ -689,6 +689,48 @@ if [[ -x "$BUILDER" && -x "$VERIFIER" ]]; then
     fi
 fi
 
+waived_final_dir="$TEST_ROOT/waived-final-dmg"
+waived_final_app="$waived_final_dir/source/粘易.app"
+waived_final_dmg="$waived_final_dir/out/MacPasteHistory-1.1.0-9.dmg"
+mkdir -p "$waived_final_dir/source" "$waived_final_dir/out"
+create_fixture_app "$waived_final_app"
+waived_final_digest="$(app_digest "$waived_final_app")"
+expect_failure \
+    "final DMG builder without --allow-adhoc rejects ad-hoc app" \
+    "$BUILDER" \
+    --app "$waived_final_app" \
+    --output "$waived_final_dmg"
+expect_success \
+    "final DMG builder with --allow-adhoc creates verified MacPasteHistory-1.1.0-9.dmg" \
+    "$BUILDER" \
+    --allow-adhoc \
+    --app "$waived_final_app" \
+    --output "$waived_final_dmg"
+expect_failure \
+    "formal DMG verifier still rejects ad-hoc final DMG" \
+    "$VERIFIER" \
+    --formal \
+    "$waived_final_dmg"
+expect_failure \
+    "DMG verifier rejects --formal combined with --allow-adhoc" \
+    "$VERIFIER" \
+    --formal \
+    --allow-adhoc \
+    --expected-app-digest "$waived_final_digest" \
+    "$waived_final_dmg"
+expect_failure \
+    "waived final DMG verifier rejects mismatched app digest" \
+    "$VERIFIER" \
+    --allow-adhoc \
+    --expected-app-digest "0000000000000000000000000000000000000000000000000000000000000000" \
+    "$waived_final_dmg"
+expect_success \
+    "waived final DMG verifier accepts matching app digest and layout" \
+    "$VERIFIER" \
+    --allow-adhoc \
+    --expected-app-digest "$waived_final_digest" \
+    "$waived_final_dmg"
+
 remaining_mounts="$(/usr/bin/hdiutil info -plist | /usr/bin/python3 -c '
 import plistlib
 import sys
