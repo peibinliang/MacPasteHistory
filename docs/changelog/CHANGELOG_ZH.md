@@ -1,0 +1,186 @@
+# 更新日志（Changelog）
+
+[简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
+
+本文档基于粘易（`com.peibin.MacPasteHistory`）代码库各模块实现、SQLite 迁移链（V1–V7）与正式发布标签整理，完整记录从 `v1.0.0` 到 `v1.1.1` 的版本演进、功能新增、架构优化、缺陷修复与隐私安全边界。
+
+---
+
+## 版本速览
+
+| 版本 | 构建号 | 发布日期 | 核心里程碑 | 数据库 Schema |
+| --- | --- | --- | --- | --- |
+| **v1.1.1** | `10` | 2026-12-01 | 接入 Apple Developer ID 正式签名、Hardened Runtime 与 Sparkle 嵌套组件重签 | V7 |
+| **v1.1.0** | `9` | 2026-12-01 | 1–9 固定槽位、标签（Tags）、智能集合、应用规则、SQLite FTS5 Search V2 | V5 → V7 |
+| **v1.0.6** | `8` | 2026-11-27 | 后台串行异步采集、`ImageIO` 下采样预览缓存、运行期定期清理、面板单实例复用 | V4 |
+| **v1.0.5** | `7` | 2026-08-12 | DeepSeek 五语种 AI 翻译、本地仅属主可读写 API Key 存储（免钥匙串弹窗） | V4 |
+| **v1.0.4** | `6` | 2026-08-12 | 跨版本签名身份校验门禁与通用化发布/Appcast 工具链 | V4 |
+| **v1.0.3** | `5` | 2026-08-12 | 敏感内容检测 V2、不可变单次捕获上下文、亚秒时间戳、异步存储一致性对账、统一粘贴协调器 | V4 |
+| **v1.0.2** | `4` | 2026-08-11 | 默认关闭的显式自动粘贴、DeepSeek AI 文本润色与本地 Token 统计、Universal DMG 安装包 | V4 |
+| **v1.0.1** | `2` | 2026-08-11 | 可控敏感内容过滤开关与风险确认、关于与更新页、Sparkle 2.9.2 自动更新接入 | V3 |
+| **v1.0.0** | `1` | 2026-08-10 | 首个版本：菜单栏时间线、文本/图片捕获、结构化搜索、开发者内容动作、本地 Vision OCR、多语言与外观 | V1 → V3 |
+
+---
+
+## 1.1.1（Build 10）— 2026-12-01
+
+### 变更（Changed）
+
+- **Developer ID 正式代码签名**：Release 构建切换为 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 手动签名，开启 Hardened Runtime（`ENABLE_HARDENED_RUNTIME = YES`）与安全时间戳（`--timestamp`），同时完整保留 App Sandbox 沙盒权限；Debug 构建保持本机开发签名，不依赖分发证书。
+- **Sparkle 嵌套辅助组件统一重签**：新增构建后脚本 `scripts/sign-embedded-sparkle.sh`，按内部到外部顺序使用同一 Developer ID 身份重签 `Sparkle.framework` 内的 `Installer.xpc`、`Downloader.xpc`（保留 entitlements）、`Autoupdate`、`Updater.app` 及框架本体，消除 SwiftPM 默认嵌入时的 ad-hoc 嵌套签名。
+- **跨版本辅助功能权限保持**：从 `v1.1.0` 及更早 ad-hoc 版本升级到 `v1.1.1` 后，开启“自动粘贴”的用户只需在“系统设置 → 隐私与安全性 → 辅助功能”中最后重新勾选一次，后续同 Team ID（`RB6HGK3K8S`）的更新即可持续保留授权（本版本暂未执行 Apple 公证，首次从浏览器打开 DMG 时仍需右键“打开”或在“隐私与安全性”中确认“仍要打开”）。
+
+---
+
+## 1.1.0（Build 9）— 2026-12-01
+
+### 新增（Added）
+
+- **固定槽位（Pinned Slots，Schema V5）**：
+  - 主面板新增 `1`–`9` 共九个固定槽位（`PinnedSlotRepository`、`PinnedSlotsViewModel`），支持保存历史文本快照、槽位自有的独立历史图片副本（`PinnedSlotImageStorage`），或直接编辑 `1`–`100,000` 个字符的非空自定义文本。
+  - 向已占用槽位赋值或覆盖自定义文本前需经用户确认并校验 revision，取消或状态过期不会覆盖原快照。
+  - 历史列表获得焦点时可直接按数字键 `1`–`9` 快捷复用对应槽位；搜索框与编辑器输入数字时互不干扰（`MainPanelKeyboardPolicy`）。
+  - 支持在“设置 → 通用 → 固定槽位快捷键”中为 1–9 槽位独立启用与录制全局快捷键（`PinnedSlotShortcutService`），默认全部关闭，冲突提示仅作用于对应槽位。
+- **可复用标签（Tags，Schema V6）**：
+  - 文本与图片历史行的更多菜单及详情页新增“管理标签”（`HistoryTagManagementView`），支持创建/复用、绑定、解绑、重命名与确认删除标签；单个标签名限 `1`–`32` 个用户可感知字符，单条历史最多关联 `20` 个不同标签。
+  - 统一通过 `UnicodeIdentityNormalizer` 执行空白裁剪、Unicode 规范化与语言无关大小写折叠；删除标签仅移除标签与关联关系，绝不删除历史记录正文或图片。
+  - 结构化搜索新增 `tag:Work` 与带空格引号语法 `tag:"Design System"`，多个不同 `tag:` 条件按 `AND` 求交集；无效或未闭合的 `tag:` 词元保留为可移除提示芯片，不会退化为全量放行。
+- **智能集合（Smart Collections，Schema V6）**：
+  - 主面板新增智能集合栏，支持新建、打开、编辑、上下调整顺序与确认删除；名称唯一（`1`–`64` 字符），保存原始结构化查询（`1`–`512` 字符），最多保存 `100` 个集合（`SmartCollectionRepository`）。
+  - 集合不冗余存储成员 ID 或剪贴板正文副本；每次打开或刷新均动态执行与普通搜索一致的 `SearchQueryParser` → `SearchFilterMerger` → `SearchCandidateProvider` → `SearchRanker` 管线，损坏查询或未知查询版本遵循 fail-closed 返回空结果并保留定义供修改。
+- **应用规则（Application Rules）**：
+  - “设置 → 隐私”将原应用黑名单升级为细粒度应用规则（`ApplicationRule`、`CapturePolicy`），支持按 Bundle ID 与应用名称添加、编辑、启用/停用、删除规则，并提供**记录**与**不记录**两种动作及“使用上一个外部应用”快捷填入；未命中启用规则的应用默认记录。
+  - 固定按 **全局暂停 → 应用规则 → 敏感内容过滤 → 常规类型开关** 顺序评估，“记录”规则不会绕过敏感内容过滤或文本/图片记录开关；旧版黑名单自动幂等迁移为“不记录”规则并保留降级兜底键。
+- **本地全文检索 Search V2（SQLite FTS5，Schema V7）**：
+  - 新增外部内容虚拟表 `clipboard_history_fts`（`trigram` 分词器 + 增删改同步触发器），针对 `≥ 3` 字符的稳定字母/数字字面量突破旧版最新 500 条候选窗口限制，按 `(last_copied_at, id)` 复合游标以每页最多 `2,000` 条流式分页召回并逐页响应任务取消。
+  - 短词、中文/混合脚本、Emoji、Unicode 规范化敏感词及纯模糊匹配自动走最新 `500` 条兼容召回路径（`SearchRecallPlanner`）；用户输入经 `FTSLiteralQueryEncoder` 字面量编码，绝不直接拼接执行原始 `MATCH` 语法。
+  - 新增无剪贴板正文泄露的 FTS5 索引健康诊断与事务级重建能力（`FTSIndexHealthService`），失败或取消自动回滚，不影响主表权威历史。
+
+### 变更（Changed）
+
+- **数据隔离与清理边界**：固定槽位独立于普通历史删除、保留天数、条数与容量清理（`PinnedSlotImageReconciliationService`）；标签同样不会豁免历史记录的常规过期/超限清理；用户确认“清除全部数据”时，在单事务中原子清除智能集合、标签关联、标签与剪贴板历史，并同步清理固定槽位、图片文件与 AI Token 统计（`ClipboardDataClearService`）。
+
+### 修复（Fixed）
+
+- 统一 `DatabaseConnection.operationLock` 与 `TagRevisionRegistry` 加锁顺序，并为 `PinnedSlotRepository`、`HistoryTagRepository`、`SmartCollectionRepository` 补齐连接级同步保护，消除后台采集与前台标签操作并发时的死锁与 SQLite 语句竞争。
+- 修复单实例历史浮层隐藏后重新打开时，在途搜索被取消或超首页排序分页结果被裁剪导致无法继续翻页的问题；修复跨 19 字符秒级旧时间戳与微秒级新时间戳的复合游标分页精度。
+
+### 安全与隐私（Security）
+
+- 新增的标签、智能集合、应用规则与 FTS5 索引均严格保存在本机沙盒目录，不产生任何网络请求，不新增系统权限或 Entitlements，日志与诊断信息绝不输出剪贴板正文、标签值或搜索词。
+
+---
+
+## 1.0.6（Build 8）— 2026-11-27
+
+### 新增（Added）
+
+- **下采样预览图缓存（`PreviewImageCache`）**：基于 `ImageIO` 按显示像素尺寸直接下采样解码，结合条数（200 张）与字节上限（32 MB）双受限的 `NSCache` 缓存列表缩略图、详情大图与来源应用图标（64 个），消除大图重复全分辨率解码造成的内存暴涨。
+- **只读异步列表快照加载与运行期定期清理**：新增 `DatabaseHistoryListSnapshotLoader` 异步加载首屏历史快照；`ClipboardMonitor` 新增运行期定期清理控制器，每累计捕获 `50` 次或每间隔 `30` 分钟自动在后台执行一次 `DataCleanupService`，避免菜单栏长时驻留后超限数据堆积。
+
+### 变更（Changed）
+
+- **全链路后台串行剪贴板采集**：定时轮询检测到 `NSPasteboard.changeCount` 变化后，将图片格式归一化、缩略图生成、SHA-256 计算、敏感内容检测、内容分类与 SQLite 写入全部移入 `.utility` 串行后台队列；`ClipboardReader` 与 `ImageStorageService` 统一改为线程安全的 `ImageIO` 实现。
+- **单实例浮层生命周期与懒加载列表**：`AppDelegate` 复用单一 `ClipboardHistoryViewModel` 与 `HistoryPanelWindow`，隐藏浮层时抑制后台通知引发的无效重查并自动裁剪回首页大小；`HistoryTimelineView` 切换为 `LazyVStack`。
+
+### 修复（Fixed）
+
+- 修复携带 `SearchToken` 条件芯片时编辑或缩短搜索文本触发的 `String.Index` 越界崩溃。
+- 修复 `ContentClassifier` 在处理 `200 KB+` 超长单行文本时因正则回溯导致的数秒主线程卡死与 `1 GB+` 内存尖峰（引入 65,536 字符分类检查上限与常数级预览截断）。
+- 修复 App Sandbox 下切换界面语言后重启失败的问题（`AppRelauncher`）、模态确认弹窗弹出时主浮层误关闭的问题，以及空状态页“打开设置”按钮未连接的问题。
+
+---
+
+## 1.0.5（Build 7）— 2026-08-12
+
+### 新增（Added）
+
+- **DeepSeek 多语种 AI 翻译（`AITextTranslationAction` / `AITextTranslationService`）**：支持显式触发将所选文本翻译为**简体中文、繁体中文、英语、日语、韩语**，持久化目标语言偏好，复用首次远程处理披露、可取消请求、可编辑预览结果以及服务商返回 Token 统计。
+
+### 变更（Changed）
+
+- **免钥匙串弹窗的本地 AI 凭据存储（`AICredentialStore`）**：将默认 DeepSeek API Key 存储路径调整为 Application Support 下仅当前用户可读写（`0600`）的原子写入本地配置文件，避免每次应用更新或重签后触发 macOS 钥匙串授权弹窗。
+
+---
+
+## 1.0.4（Build 6）— 2026-08-12
+
+### 新增（Added）
+
+- 新增跨版本签名身份校验脚本（`verify-release-update-identity.sh`），在公开发布前校验 Bundle ID、Team ID、Designated Requirement、Hardened Runtime 与公证状态。
+
+### 修复（Fixed）
+
+- 参数化正式更新打包与 Sparkle `appcast.xml` 生成校验脚本，移除早期 `1.0.2` 硬编码门禁，并明确区分 ad-hoc 构建与 Developer ID 构建对辅助功能权限跨更新继承的差异。
+
+---
+
+## 1.0.3（Build 5）— 2026-08-12
+
+### 新增（Added）
+
+- **敏感内容检测器 V2（`SensitiveContentDetector`）**：拆分为凭据赋值/Authorization 头、Luhn 校验银行卡号、校验位身份证号、上下文密钥与本地用户规则扩展接口，输出结构化类别、置信度与安全原因码，仅在高置信度命中时拦截落盘，大幅降低普通 UUID、Git SHA 与长技术文本误判。
+- **异步存储一致性对账（`StorageReconciliationService`）**：启动后在后台核对 SQLite 图片记录与本地原图/缩略图文件，具备规范路径、符号链接逃逸、文件属主、引用关系与 24 小时临时文件龄期多重安全门禁，仅在原图完好时自动补建缺失缩略图。
+- **统一类型化粘贴协调器（`PasteCoordinator`）**：统一历史列表与内容动作面板的“仅复制 / 自动粘贴 / 权限缺失回退 / 取消 / 精确单次使用计数”行为。
+
+### 变更与修复（Changed & Fixed）
+
+- 单次剪贴板轮询在入口生成不可变的 `ClipboardCaptureContext`（固定来源应用与捕获时间戳）贯穿隐私检查、落盘与事件汇总；新增亚秒级时间戳存储并向下兼容秒级旧记录，解决同一秒内连续复制排序错位问题。
+- 重构搜索与列表协作者，杜绝过期异步搜索任务覆盖最新结果；修复 AI 润色完成后或清除全部数据后设置页 Token 汇总未即时刷新的问题。
+
+---
+
+## 1.0.2（Build 4）— 2026-08-11
+
+### 新增（Added）
+
+- **默认关闭的可选自动粘贴（`AutomaticPastePolicy`）**：默认采用零权限剪贴板恢复并提示手动 `Command-V`；用户主动开启“自动粘贴”后才引导授予辅助功能权限，并在未授权时优雅回退至剪贴板恢复。
+- **DeepSeek AI 文本润色与本地 Token 账本（Schema V4）**：新增显式触发的 `AITextPolishingAction`（默认模型 `deepseek-v4-flash`，可自定义）、首次远程发送隐私告知、可取消流转与 `ai_token_usage` 本地用量统计表（仅记录输入/输出/总 Token，不存原文与响应内容）。
+- **Universal DMG 安装器**：新增带 `/Applications` 快捷方式与 `.sha256` 校验文件的通用架构（`arm64 + x86_64`）DMG 打包脚本。
+
+### 修复（Fixed）
+
+- 统一历史行内快捷动作与完整动作面板的适用性判断策略（`ContentActionSuitabilityPolicy`），确保 URL 记录仅推荐 URL 专属动作，纯文本保留 AI 润色与翻译入口。
+
+---
+
+## 1.0.1（Build 2）— 2026-08-11
+
+### 新增（Added）
+
+- **可控敏感内容过滤开关**：默认开启敏感内容过滤；在“设置 → 隐私”中首次关闭前弹出风险确认（提示密码/令牌等可能写入本机未加密 SQLite 历史库），随时可重新开启立即生效。
+- **关于与更新 & Sparkle 2.9.2 自动更新**：新增“设置 → 关于与更新”页面展示当前版本与构建号，接入 Sparkle 2.9.2（Ed25519 签名校验 + XPC 服务沙盒适配），支持自动检查与手动“检查更新…”。
+
+### 修复（Fixed）
+
+- 修复关闭敏感内容过滤后复制多行 `curl` 命令、含中文/URL/引号/Emoji 的长技术文档被误拦截的问题；开启过滤时也不再单纯以文本长度判定为敏感内容。
+
+---
+
+## 1.0.0（Build 1）— 2026-08-10
+
+### 新增（Added）
+
+- **菜单栏常驻与全屏悬浮时间线面板**：支持自定义全局快捷键（默认 `Command + Shift + V`）在当前桌面或全屏应用上方唤出非抢占式毛玻璃浮层（`HistoryPanelWindow`），按“刚刚 / 今天 / 更早”分组展示历史，并提供最近来源应用快捷筛选栏、键盘上下导航、`Enter` 恢复/粘贴、单击/双击交互与收藏保护。
+- **文本与图片本地剪贴板历史（Schema V1–V2）**：自动捕获纯文本及 PNG、TIFF、JPEG 与 Finder 复制的本地图片文件，基于内容哈希去重并刷新最近复制时间与来源应用；原图与缩略图保存在本机 Application Support 目录，SQLite 仅保存元数据与相对路径。
+- **结构化搜索与混合排序（Schema V3）**：支持关键词检索及 `app:`、`type:`、`fav:`、`before:`、`after:` 结构化语法、自动补全建议、可移除条件芯片与关键词高亮，综合文本匹配度、模糊匹配、时间新旧、使用频次、收藏状态与来源应用计算排序得分（`SearchRanker`）。
+- **智能内容识别与开发者内容动作面板（`Command + K`）**：
+  - 自动识别纯文本、图片、JSON、URL、Base64、JWT、时间戳、SQL、Shell 与 OCR 文本（`ContentClassifier`）；
+  - 内置 JSON（4 空格格式化、压缩、校验、转义、反转义）、URL（Query 参数编码、解码、提取 Host、解析 Query 参数）、Base64（文本/图片编码、标准解码、URL-Safe 解码、校验）、JWT（Header/Payload 本地解码与过期状态提示，不验签）、时间戳（秒/毫秒/ISO 8601/本地时间/UTC 双向转换与多格式一键复制）、SQL 格式化（保留注释）、Shell 参数安全转义，以及 7 项常用文本处理（去首尾空白、去空行、按行去重、单行化、大写、小写、Markdown 代码块包装）；
+  - 支持连续链式执行动作、语法高亮编辑预览，并可将结果复制、直接粘贴或另存为保留来源关联的派生历史记录（不覆盖原记录）。
+- **本机离线图片 OCR（macOS Vision）**：对图片记录按需手动触发文字识别（`OCRService`），校对保存后即可直接参与历史搜索与后续文本内容动作。
+- **存储配额治理、个性化与多语言**：支持保留天数、文本/图片条数上限、单图体积上限、总图片存储上限、开机自启（`SMAppService`）、显示/隐藏 Dock 图标、外观模式（跟随系统 / 浅色 / 深色即时切换）及简体中文、繁体中文、英文三语界面。
+
+---
+
+## 数据库 Schema 演进对照（`MigrationManager`）
+
+| Schema 版本 | 迁移名称 | 引入版本 | 主要表 / 索引结构 |
+| --- | --- | --- | --- |
+| **V1** | `create_clipboard_history` | v1.0.0 | 创建 `clipboard_history` 主表（文本/图片元数据、哈希、来源应用、收藏、时间戳及基础索引） |
+| **V2** | `add_image_format_to_clipboard_history` | v1.0.0 | 为 `clipboard_history` 增加 `image_format` 字段记录归一化图片格式 |
+| **V3** | `enhanced_search_content_actions` | v1.0.0 | 扩展检测类型、OCR 状态与文本、可搜索文本、使用次数、派生记录父 ID 与动作链元数据 |
+| **V4** | `create_ai_token_usage` | v1.0.2 | 创建 `ai_token_usage` 表，按模型累计输入/输出/总 Token（不含原文与响应内容） |
+| **V5** | `create_pinned_slots` | v1.1.0 | 创建 `pinned_slots` 表，持久化 1–9 号固定槽位独立快照与 revision |
+| **V6** | `create_tags_and_smart_collections` | v1.1.0 | 创建 `tags`、`clipboard_history_tags`（级联关联表）与 `smart_collections` 表 |
+| **V7** | `create_fts5_search_index` | v1.1.0 | 创建 `clipboard_history_fts`（FTS5 `trigram` 外部内容虚拟表）及增删改同步触发器，`PRAGMA user_version = 7` |

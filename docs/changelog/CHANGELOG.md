@@ -1,5 +1,7 @@
 # CHANGELOG
 
+[简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
+
 ## Unreleased
 
 ## 1.1.1 - 2026-12-01

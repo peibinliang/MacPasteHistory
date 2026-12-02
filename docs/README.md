@@ -1,24 +1,29 @@
 # 粘易 Docs
 
-This directory records project architecture, development decisions, database design, testing notes, and release preparation.
+This directory records project architecture, development decisions, database design, changelogs, testing notes, and release preparation.
 
 Core development must keep these documents synchronized with code changes. See `AI_CODING_RULES.md` for the full documentation requirements.
 
-## Product And Implementation Plans
+## Changelogs & Release Notes
 
-- `superpowers/specs/2026-08-05-enhanced-search-and-content-actions-prd.md`: approved product and technical requirements for enhanced search, developer content actions, capture events, derived records, and manual OCR.
-- `superpowers/plans/2026-08-05-enhanced-search-and-content-actions-implementation-plan.md`: Loop-based Codex implementation plan with task dependencies, file-level changes, test-first steps, commits, and release gates.
+- `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.1` and SQLite Schema V1–V7 evolution.
+- `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.1`).
+- `release/V1.1.1-release-notes.md`: release notes for `v1.1.1 (Build 10)` Developer ID signing update.
+- `release/V1.1-release-notes.md`: bilingual feature release notes and boundary notes for `v1.1.0`.
 
-## User And Release Docs
+## User, Architecture & Privacy Docs
 
 - `user-guide.md`: end-user usage guide for the current app.
-- `feature-list.md`: concise production-aligned feature and boundary list, including V1.1 Pinned Slots, Tags, and Smart Collections.
-- `privacy-policy.md`: local-first privacy policy draft for release review.
-- `release/V1.1-release-notes.md`: bilingual candidate release notes and explicit remaining manual-release gates for V1.1.
-- `release/RELEASE_PREP_GUIDE.md`: release build, QA, and store-preparation checklist.
-- `release/local-release-environment.md`: current machine, Xcode, signing, and common-app availability snapshot.
+- `feature-list.md`: production-aligned feature and safety boundary list for `v1.1.1`.
+- `privacy-policy.md`: local-first privacy policy for release review.
+- `architecture/overall-architecture.md`: layered Swift/SwiftUI/AppKit module architecture.
+- `database/schema.md`: SQLite schema design and migrations.
+- `roadmap/V1.0-V1.4-PRODUCT_ROADMAP.md`: multi-milestone product roadmap from V1.0 through V1.4.
 
-## Current Development Notes
+## Release Engineering & Development Notes
 
-- `development/appearance-and-smart-actions.md`: appearance preference, smart classification, action visibility mapping, configuration, privacy, and test design.
-- `development/automatic-paste-and-ai-configuration.md`: default-off automatic paste, DeepSeek model and translation configuration, local AI credential storage, remote privacy boundary, and token accounting.
+- `release/RELEASE_PREP_GUIDE.md`: release build, signing, QA, and distribution checklist.
+- `release/local-release-environment.md`: local machine, Xcode, signing, and common-app availability snapshot.
+- `development/appearance-and-smart-actions.md`: appearance preference, smart classification, action visibility mapping, and test design.
+- `development/automatic-paste-and-ai-configuration.md`: default-off automatic paste, DeepSeek model and translation configuration, local AI credential storage, and token accounting.
+- `development/crash-and-lag-hotfix.md`: V1.0.6 background serial capture, `PreviewImageCache`, and regex backtracking hotfix notes.

@@ -1,5 +1,12 @@
 # Development Log
 
+## 2026-12-02
+
+### 生成完整中文更新日志并同步中英文 README 与功能清单
+
+- 对照代码库各模块与 SQLite 迁移链（V1–V7）新增中文完整更新日志 `docs/changelog/CHANGELOG_ZH.md`（覆盖 `v1.0.0` 至 `v1.1.1`），并与 `docs/changelog/CHANGELOG.md` 建立双语互链。
+- 同步更新 `README.md`、`README_EN.md`、`docs/feature-list.md` 与 `docs/README.md`：补充 `v1.1.1` 下载安装说明、后台异步采集与 `PreviewImageCache`、FTS5 全文检索与索引诊断、1–9 固定槽位、标签与智能集合、完整开发者动作细目、应用规则与敏感检测 V2，清理候选阶段残留提示并对齐双语产品路线图。
+
 ## 2026-12-01
 
 ### V1.1.1（Build 10）Developer ID 签名版正式构建与发布

@@ -1,34 +1,46 @@
-# 粘易功能清单 / Feature List
+# 粘易功能与边界清单 / Feature & Boundary List
 
-本清单描述当前 `release/v1.1` 分支已经接入的生产行为及其边界。它不是发布通过声明；仍未执行的真实 GUI、辅助功能、外部应用和升级验收记录在 [手工 QA 记录](release/manual-qa-record.md) 与 [PD-015](planning/PENDING_DECISIONS.md)。
+本清单描述当前 `main` 分支（`v1.1.1`，Build `10`）已上线的生产功能与安全边界。完整版本演进请参见 [更新日志（中文）](changelog/CHANGELOG_ZH.md) 与 [CHANGELOG (English)](changelog/CHANGELOG.md)。
 
-This list describes production behavior currently wired on `release/v1.1`. It is not a release-readiness claim; direct GUI, Accessibility, external-app, and upgrade evidence remains open in the [manual QA record](release/manual-qa-record.md) and [PD-015](planning/PENDING_DECISIONS.md).
+This list summarizes production capabilities and safety boundaries shipped on `main` (`v1.1.1`, Build `10`). For version-by-version history, see [CHANGELOG (English)](changelog/CHANGELOG.md) and [更新日志（中文）](changelog/CHANGELOG_ZH.md).
+
+## Clipboard Capture & Performance / 剪贴板捕获与运行期性能
+
+- Polls `NSPasteboard.general.changeCount` every 0.5s with one immutable `ClipboardCaptureContext` per observed change and subsecond timestamp ordering; image normalization, thumbnailing, SHA-256 hashing, sensitive-content checks, classification (capped at 65,536 chars), and SQLite persistence run on a serial `.utility` background queue. / 每 0.5 秒检测 `changeCount` 变化，单次捕获绑定不可变的来源与亚秒时间戳上下文；图片归一化、缩略图生成、SHA-256 计算、敏感内容检测、内容分类（上限 65,536 字符）与 SQLite 写入均在后台 `.utility` 串行队列执行。
+- Uses `ImageIO` downsampling with a bounded `NSCache` (200 images / 32 MB preview cache, 64 app icons) and periodic runtime cleanup (every 50 captures or 30 minutes). / 采用 `ImageIO` 按需下采样与有界 `NSCache`（200 张 / 32 MB 预览缓存、64 个应用图标缓存），并在运行期每 50 次捕获或每 30 分钟自动执行保留期与配额清理。
+
+## Search V2 & Structured Filtering / 全文搜索与结构化筛选
+
+- Supports `app:`, `type:`, `fav:`, `before:`, `after:`, and `tag:` (including quoted `tag:"Design System"`), removable filter chips, and mixed relevance/recency/usage/favorite ranking. / 支持 `app:`、`type:`、`fav:`、`before:`、`after:` 与 `tag:`（含带空格引号语法）结构化过滤、可移除条件芯片与多维混合排序。
+- Recalls `≥ 3`-character stable letter/digit literals across full History via SQLite FTS5 `trigram` index (`clipboard_history_fts`, Schema V7) in 2,000-row keyset pages with cancellation checks; short/CJK/Emoji/fuzzy queries use the newest-500 compatibility path. Includes payload-free index health diagnosis and transactional rebuild. / 通过 SQLite FTS5 `trigram` 索引按每页最多 2,000 条游标分页全库召回 `≥ 3` 字符稳定字母/数字字面量并逐页检查取消；短词、中文/混合脚本、Emoji 与模糊查询走最新 500 条兼容路径，并提供无正文泄露的索引诊断与事务重建。
 
 ## Pinned Slots / 固定槽位
 
-- Exactly nine persistent slots, numbered 1–9; an empty slot has no database row. / 固定提供 1–9 共九个持久槽位；空槽位不保存数据库行。
-- A slot stores an independent History text snapshot, a slot-owned History image copy, or trimmed non-blank custom text of at most 100,000 user-perceived characters. / 槽位可保存历史文本快照、槽位自有的历史图片副本，或最多 100,000 个用户可感知字符的非空自定义文本。
+- Exactly nine persistent slots, numbered 1–9 (Schema V5); an empty slot has no database row. / 固定提供 1–9 共九个持久槽位（Schema V5）；空槽位不保存数据库行。
+- A slot stores an independent History text snapshot, a slot-owned History image copy, or trimmed non-blank custom text of 1–100,000 user-perceived characters. / 槽位可保存历史文本快照、槽位自有的历史图片副本，或 1–100,000 个用户可感知字符的非空自定义文本。
 - Assigning to an occupied slot—including custom-text editing—requires confirmation and a matching revision; cancel or stale state preserves the old snapshot. / 向已占用槽位赋值（包括编辑自定义文本）必须确认并匹配 revision；取消或并发状态过期不会覆盖原快照。
-- **Copy Slot** needs no Accessibility permission. **Paste Slot** uses the shared opt-in Automatic Paste policy and retains clipboard content for manual `Command-V` when unavailable. / “复制槽位”无需辅助功能权限；“粘贴槽位”沿用显式开启的自动粘贴策略，无法自动粘贴时保留剪贴板内容供手动 `Command-V`。
-- Ordinary History deletion and cleanup never own slot records or slot assets. Confirmed **Clear All Data** removes them. / 普通历史删除与清理不拥有槽位记录或资产；确认“清除全部数据”会删除它们。
+- **Copy Slot** needs no Accessibility permission. **Paste Slot** uses the shared opt-in Automatic Paste policy and retains clipboard content for manual `Command-V` when unavailable. Optional per-slot global shortcuts are disabled by default. / “复制槽位”无需辅助功能权限；“粘贴槽位”沿用显式开启的自动粘贴策略，无法自动粘贴时保留剪贴板内容供手动 `Command-V`；每槽全局快捷键默认全部关闭。
+- Ordinary History deletion and cleanup never own slot records or slot assets. Confirmed **Clear All Data** removes them. / 普通历史删除与清理不触碰槽位记录或自有资产；确认“清除全部数据”会一并删除。
 
 ## Tags / 标签
 
-- **Manage Tags** is available from the More Actions menu and detail view of text and image History. It creates or reuses, attaches, detaches, renames, and confirm-deletes reusable Tags. / 文本和图片历史的更多操作菜单及详情页均提供“管理标签”，支持创建或复用、关联、移除、重命名和确认删除。
-- Tag names are trimmed, control-character-free Unicode strings of 1–32 user-perceived characters. Canonically/compatibly equivalent and locale-independently case-folded forms share one identity. / 标签名去除首尾空白后须为 1–32 个用户可感知字符且不能含控制字符；Unicode 规范/兼容等价及 locale-independent case folding 后相同的名称共用一个身份。
-- Each History item accepts at most 20 distinct Tags. Deleting a Tag removes its associations but never its History payloads. / 每条历史最多关联 20 个不同标签；删除标签只移除标签及关联，不删除历史 payload。
-- `tag:Work` and quoted values such as `tag:"Design System"` use the public structured-search parser. Distinct repeated Tags use AND semantics; invalid Tag tokens stay removable and never broaden the result. / `tag:Work` 与 `tag:"Design System"` 等带引号写法使用公共结构化搜索解析器；多个不同标签按 AND 组合，无效标签 token 可移除且不会放宽结果。
-- Tags never protect History from retention, count, storage cleanup, or explicit deletion. / 标签不会阻止历史被保留期、数量、存储清理或显式删除规则移除。
+- **Manage Tags** is available from the More Actions menu and detail view of text and image History (Schema V6). It creates or reuses, attaches, detaches, renames, and confirm-deletes reusable Tags. / 文本和图片历史的更多操作菜单及详情页均提供“管理标签”（Schema V6），支持创建或复用、关联、移除、重命名和确认删除。
+- Tag names are trimmed, control-character-free Unicode strings of 1–32 user-perceived characters. Canonically/compatibly equivalent and locale-independently case-folded forms share one identity. / 标签名去除首尾空白后须为 1–32 个用户可感知字符且不含控制字符；Unicode 规范/兼容等价及语言无关大小写折叠后相同的名称共用一个身份。
+- Each History item accepts at most 20 distinct Tags. Deleting a Tag removes its associations but never its History payloads. / 每条历史最多关联 20 个不同标签；删除标签只移除标签及关联，不删除历史内容。
+- Distinct repeated `tag:` tokens use AND semantics; invalid Tag tokens stay removable and never broaden the result. Tags never protect History from retention, count, storage cleanup, or explicit deletion. / 多个不同 `tag:` 按 AND 组合，无效标签 token 可移除且不放宽结果；标签不会豁免历史记录的常规清理。
 
 ## Smart Collections / 智能集合
 
-- The main-panel bar supports create, open, edit, move up/down, and confirmed delete. Names are unique normalized strings of 1–64 characters; original queries are 1–512 characters; at most 100 definitions exist. / 主面板栏支持新建、打开、编辑、上下移动和确认删除；名称经规范化后唯一且长度为 1–64，原始查询长度为 1–512，最多保存 100 个定义。
-- Collections store a query, version, and stable order—not History IDs, membership rows, or payload copies. Opening or refreshing executes the shared parser, filter, candidate-provider, and ranking pipeline again. / 集合只保存查询、版本和稳定顺序，不保存历史 ID、成员行或 payload 副本；每次打开或刷新都会重新执行共享的解析、筛选、候选与排序管线。
-- Newly matching History appears dynamically and deleted/non-matching History disappears. A valid query referencing a deleted Tag returns zero matches. / 新符合条件的历史会动态出现，已删除或不再匹配的历史会消失；有效查询引用已删除标签时返回零结果。
-- Malformed stored queries, unsupported query versions, and candidate-provider failures fail closed with no History while preserving the definition for edit or retry. / 已保存查询损坏、查询版本不受支持或候选 provider 失败时均 fail closed，不显示历史，同时保留定义供编辑或重试。
+- The main-panel bar supports create, open, edit, move up/down, and confirmed delete (Schema V6). Names are unique normalized strings of 1–64 characters; original queries are 1–512 characters; at most 100 definitions exist. / 主面板栏支持新建、打开、编辑、上下移动和确认删除（Schema V6）；名称经规范化后唯一且长度为 1–64，原始查询长度为 1–512，最多保存 100 个定义。
+- Collections store a query, version, and stable order—not History IDs, membership rows, or payload copies. Opening or refreshing dynamically executes the shared search pipeline. / 集合只保存查询、版本和稳定顺序，不保存历史 ID、成员行或 payload 副本；每次打开或刷新都会动态执行共享搜索管线。
+- Malformed stored queries, unsupported query versions, and candidate-provider failures fail closed with no History while preserving the definition for edit or retry. / 已保存查询损坏、查询版本不受支持或候选读取失败时均 fail closed 返回空结果，同时保留定义供编辑或重试。
 
-## Local Data Boundary / 本地数据边界
+## Developer Actions, Local OCR & Optional AI / 开发者动作、本地 OCR 与可选 AI
 
-Tags, associations, and Smart Collection definitions remain in local Application Support SQLite and add no network request or new system permission. Confirmed **Clear All Data** deletes Collections, associations, Tags, and History atomically before best-effort payload-file cleanup; Pinned Slot cleanup follows its separate owned-asset boundary.
+- Built-in local actions (`Command + K`) cover JSON (format/minify/validate/escape/unescape), URL (encode query value/decode/extract host/parse query), Base64 (encode text or image/decode/URL-safe decode/validate), JWT (local header/payload & expiry inspection without signature verification), Timestamp (5-variant conversion), SQL formatting, Shell argument quoting, and 7 text utilities, with chainable editable output and non-destructive derived History saving. / 内置动作面板支持 JSON、URL、Base64、JWT（仅本地解析不验签）、时间戳五格式互转、SQL 格式化、Shell 转义及 7 项常用文本处理，支持链式编辑与另存派生记录。
+- On-device Vision OCR runs only on explicit user trigger. DeepSeek AI Polishing (`deepseek-v4-flash` default) and AI Translation (Simplified/Traditional Chinese, English, Japanese, Korean) require explicit invocation and first-use remote disclosure, with owner-only (`0600`) local API key storage and payload-free Token usage accounting (Schema V4). / 图片 OCR 基于本机 Vision 按需触发；DeepSeek AI 润色与五语种翻译需显式触发并经首次远程告知，API Key 保存在本地 `0600` 权限文件，Token 账本不保存原文或响应正文。
 
-标签、关联与智能集合定义仅保存在本机 Application Support SQLite 中，不新增网络请求或系统权限。确认“清除全部数据”会先在事务中删除集合、关联、标签和历史，再尽力清理 payload 文件；固定槽位按独立的自有资产边界清理。
+## Privacy, Capture Policy & Distribution / 隐私策略与分发签名
+
+- Enforces **Global Pause → Application Rule (`Record` / `Don't Record`) → Sensitive Filter V2 → Normal Capture**; a `Record` rule never bypasses sensitive filtering or disabled content types. / 严格按“全局暂停 → 应用规则 → 敏感内容过滤 V2 → 常规捕获”顺序执行，“记录”规则不绕过敏感过滤或类型开关。
+- `v1.1.1` Release artifacts are Universal (`arm64 + x86_64`), App-Sandboxed, Hardened-Runtime enabled, signed with `Developer ID Application` (`RB6HGK3K8S`), and updated via Ed25519-verified Sparkle 2.9.2 `appcast.xml` (Apple notarization is currently skipped and transparently disclosed). / `v1.1.1` 正式包为通用架构，启用 App Sandbox、Hardened Runtime 与 Developer ID 正式签名，并通过 Ed25519 验签的 Sparkle 2.9.2 分发更新（暂未执行 Apple 公证已在发布说明中透明披露）。
