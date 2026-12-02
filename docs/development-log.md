@@ -2,6 +2,11 @@
 
 ## 2026-12-02
 
+### V1.1.2（Build 11）正式构建、签名打包与发布
+
+- 基于提交 `1824c51` 构建 Universal Release `1.1.2 (11)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，因本机全局 DNS 拦截跳过外部时间戳请求 `--timestamp=none`，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.2-11.dmg`（SHA-256 `93df37e39df999ea4e8490ba8796be8b3d09c4892ab3aef51c89a3e423494b42`，应用树摘要 `20be481d7907e78ff8961299aa83ec002b08585fd9ac81c4351fca51f8a850d7`）与 `MacPasteHistory-1.1.2-11.zip`（SHA-256 `be51c069469859ebb2a8bb6eac8bcda933778db12d6a2625b4e83b2f2cf5b573`）。
+- 创建并推送标签 `v1.1.2`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 新增选中文本全局快捷键 AI 原地润色能力
 
 - 新增 `InlineAIPolishShortcutService`、`SelectedTextReader`、`PasteboardSnapshotter`、`InlineAIPolishCoordinator` 与非抢占式悬浮胶囊 `InlinePolishHUDController` / `InlinePolishHUDView`，扩展 `ClipboardRestorationState` 支持引用计数抑制作用域与 `changeCount` 水位去重，修复 `SystemCarbonHotKeyBackend` 跨热键签名过滤。
