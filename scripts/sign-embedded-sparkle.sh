@@ -31,8 +31,15 @@ fi
 
 version_path="$framework_path/Versions/B"
 
+timestamp_flag="--timestamp"
+case " ${OTHER_CODE_SIGN_FLAGS:-} " in
+    *" --timestamp=none "*)
+        timestamp_flag="--timestamp=none"
+        ;;
+esac
+
 sign_component() {
-    /usr/bin/codesign --force --timestamp --options runtime --sign "$signing_identity" "$@"
+    /usr/bin/codesign --force "$timestamp_flag" --options runtime --sign "$signing_identity" "$@"
 }
 
 sign_component "$version_path/XPCServices/Installer.xpc"
