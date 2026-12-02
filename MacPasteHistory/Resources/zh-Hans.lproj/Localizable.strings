@@ -440,3 +440,17 @@
 "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag." = "名称包含空格时请使用 tag:\"Design System\"；重复的 tag 条件要求同时匹配全部标签。";
 "Invalid tag search condition." = "请移除或编辑无效的标签搜索条件。";
 "Unterminated tag search quote." = "请补全标签搜索条件中的引号。";
+"ai.inline-polish.section-title" = "选中文本快捷润色";
+"ai.inline-polish.enable" = "启用选中文本 AI 润色";
+"ai.inline-polish.description" = "在任意应用输入框选中文本后按下快捷键，自动调用当前 DeepSeek 模型润色并原地替换；完成后自动恢复触发前剪贴板内容，且中间过程不会记入剪贴板历史。";
+"ai.inline-polish.shortcut-label" = "润色选中文本快捷键";
+"ai.inline-polish.shortcut.conflict" = "该快捷键与系统或其他已启用快捷键冲突，请更换组合键。";
+"ai.inline-polish.permission-required" = "选中文本读取与自动粘贴需要授予辅助功能权限。";
+"ai.inline-polish.hud.polishing" = "正在使用 AI 优化选中文本…";
+"ai.inline-polish.hud.succeeded" = "已优化并粘贴";
+"ai.inline-polish.hud.cancelled" = "已取消本次 AI 优化";
+"ai.inline-polish.hud.permission-required" = "快捷润色需要辅助功能权限";
+"ai.inline-polish.hud.no-selection" = "未检测到选中文本";
+"ai.inline-polish.hud.sensitive-blocked" = "检测到敏感内容，已跳过远程 AI 优化";
+"ai.inline-polish.hud.focus-changed" = "焦点已切换，为避免误贴已取消自动替换";
+"ai.inline-polish.hud.paste-failed" = "自动粘贴失败，请检查辅助功能权限";

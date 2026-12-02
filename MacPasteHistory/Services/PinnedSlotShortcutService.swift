@@ -3,6 +3,7 @@ import Foundation
 
 enum GlobalShortcutAction: Hashable {
     case showMainPanel
+    case inlineAIPolish
     case pinnedSlot(PinnedSlotNumber)
 }
 
@@ -148,6 +149,7 @@ final class CarbonMultiShortcutRegistrationManager: MultiShortcutRegistrationMan
     private static func identity(for action: GlobalShortcutAction) -> UInt32 {
         switch action {
         case .showMainPanel: 1
+        case .inlineAIPolish: 2
         case .pinnedSlot(let number): UInt32(100 + number.rawValue)
         }
     }
@@ -155,10 +157,12 @@ final class CarbonMultiShortcutRegistrationManager: MultiShortcutRegistrationMan
 
 final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
     var eventHandler: ((UInt32) -> Void)?
+    private let signature: OSType
     private var hotKeys: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
 
-    init() {
+    init(signature: OSType = 0x50494E53) {
+        self.signature = signature
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
@@ -178,8 +182,12 @@ final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
                     &hotKeyID
                 )
                 guard status == noErr else { return status }
-                Unmanaged<SystemCarbonHotKeyBackend>.fromOpaque(userData)
-                    .takeUnretainedValue().eventHandler?(hotKeyID.id)
+                let backend = Unmanaged<SystemCarbonHotKeyBackend>.fromOpaque(userData)
+                    .takeUnretainedValue()
+                guard backend.ownsHotKey(hotKeyID) else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                backend.eventHandler?(hotKeyID.id)
                 return noErr
             },
             1,
@@ -195,7 +203,7 @@ final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
         let status = RegisterEventHotKey(
             keyCode,
             modifiers,
-            EventHotKeyID(signature: 0x50494E53, id: identity),
+            EventHotKeyID(signature: signature, id: identity),
             GetEventDispatcherTarget(),
             0,
             &reference
@@ -207,6 +215,10 @@ final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
     func unregister(identity: UInt32) {
         guard let reference = hotKeys.removeValue(forKey: identity) else { return }
         UnregisterEventHotKey(reference)
+    }
+
+    private func ownsHotKey(_ hotKeyID: EventHotKeyID) -> Bool {
+        hotKeyID.signature == signature && hotKeys[hotKeyID.id] != nil
     }
 
     deinit {

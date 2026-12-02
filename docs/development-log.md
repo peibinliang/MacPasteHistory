@@ -2,6 +2,11 @@
 
 ## 2026-12-02
 
+### 新增选中文本全局快捷键 AI 原地润色能力
+
+- 新增 `InlineAIPolishShortcutService`、`SelectedTextReader`、`PasteboardSnapshotter`、`InlineAIPolishCoordinator` 与非抢占式悬浮胶囊 `InlinePolishHUDController` / `InlinePolishHUDView`，扩展 `ClipboardRestorationState` 支持引用计数抑制作用域与 `changeCount` 水位去重，修复 `SystemCarbonHotKeyBackend` 跨热键签名过滤。
+- 在“设置 → AI 文本工具”接入默认关闭的选中文本快捷润色开关与快捷键录制器（默认 `Control + Command + M`），支持与主面板及固定槽位快捷键双向冲突校验、辅助功能授权引导、敏感内容外发拦截、窗口焦点切换防误贴保护，并在替换完成后完整恢复触发前剪贴板内容且不写入剪贴板历史。
+
 ### 生成完整中文更新日志并同步中英文 README 与功能清单
 
 - 对照代码库各模块与 SQLite 迁移链（V1–V7）新增中文完整更新日志 `docs/changelog/CHANGELOG_ZH.md`（覆盖 `v1.0.0` 至 `v1.1.1`），并与 `docs/changelog/CHANGELOG.md` 建立双语互链。

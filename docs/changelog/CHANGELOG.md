@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+## 1.1.2 - 2026-12-02
+
+### Added
+
+- Added opt-in inline selected-text AI polishing via a customizable global shortcut (`Control + Command + M` by default) under **Settings → AI**, combining Accessibility/isolated-`Command+C` selection capture, a non-activating progress HUD, focus-change mispaste protection, sensitive-content outbound blocking, and automatic restoration of the pre-trigger clipboard without polluting clipboard history.
+
+### Fixed
+
+- Filtered Carbon global hotkey dispatch by signature and registered key ID in `SystemCarbonHotKeyBackend` so multiple shortcut services coexist without swallowing unrelated hotkeys.
+
 ## 1.1.1 - 2026-12-01
 
 ### Changed

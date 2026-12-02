@@ -134,7 +134,7 @@ final class ClipboardMonitor: NSObject {
         }
         lastChangeCount = pasteboard.changeCount
 
-        guard restorationState.consumeShouldSkipNextChange() == false else {
+        guard restorationState.shouldSkipChange(currentChangeCount: lastChangeCount) == false else {
             logger.info("Skipped internally restored clipboard change")
             return nil
         }

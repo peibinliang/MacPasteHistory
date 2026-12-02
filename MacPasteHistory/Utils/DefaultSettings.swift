@@ -18,6 +18,7 @@ enum DefaultSettings {
     static let shouldRecordImage = true
     static let filterSensitiveContent = true
     static let automaticPasteEnabled = false
+    static let inlineAIPolishEnabled = false
     static let aiModelIdentifier = "deepseek-v4-flash"
     static let aiTranslationTarget = AITranslationTarget.simplifiedChinese
 }

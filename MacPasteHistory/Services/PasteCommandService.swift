@@ -47,9 +47,10 @@ private final class SystemPasteCommandSender: PasteCommandSending {
             return false
         }
 
+        let eventSource = CGEventSource(stateID: .privateState)
         let keyCode = CGKeyCode(kVK_ANSI_V)
-        guard let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else {
+        guard let keyDown = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: false) else {
             return false
         }
 

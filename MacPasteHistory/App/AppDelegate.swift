@@ -70,6 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var pinnedSlotShortcutService = PinnedSlotShortcutService(
         registrationManager: CarbonMultiShortcutRegistrationManager()
     )
+    private lazy var inlineAIPolishShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig()
+    )
+    private lazy var inlinePolishHUDController = InlinePolishHUDController()
+    private var inlineAIPolishCoordinator: InlineAIPolishCoordinator?
     private var workspaceActivationCancellable: AnyCancellable?
     private var lastExternalApplication: NSRunningApplication?
     private let sourceApplicationProvider = SourceApplicationProvider()
@@ -159,6 +164,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         runtime.start(preferences: UserDefaultsConfig().pinnedSlotShortcutPreferences)
         pinnedSlotShortcutRuntime = runtime
+
+        inlineAIPolishShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerInlineAIPolishFromShortcut()
+        }
+        inlineAIPolishShortcutService.syncWithConfiguration()
+    }
+
+    private func triggerInlineAIPolishFromShortcut() {
+        let coordinator = inlineAIPolishCoordinator ?? makeInlineAIPolishCoordinator()
+        inlineAIPolishCoordinator = coordinator
+        coordinator.triggerFromShortcut()
+    }
+
+    private func makeInlineAIPolishCoordinator() -> InlineAIPolishCoordinator {
+        let snapshotter = PasteboardSnapshotter()
+        let reader = SelectedTextReader(snapshotter: snapshotter)
+        let polishingService = AITextPolishingService(
+            config: UserDefaultsConfig(),
+            usageRepository: aiTokenUsageRepository
+        )
+        return InlineAIPolishCoordinator(
+            selectedTextReader: reader,
+            snapshotter: snapshotter,
+            restorationState: restorationState,
+            polishingService: polishingService,
+            credentialStore: LocalFileAICredentialStore(),
+            accessibilityPermissionService: accessibilityPermissionService,
+            pasteSender: PasteCommandService(),
+            hudPresenter: inlinePolishHUDController,
+            openSettingsHandler: { [weak self] in
+                self?.openSettings()
+            }
+        )
     }
 
     private func reusePinnedSlotFromGlobalShortcut(_ number: PinnedSlotNumber) {
@@ -463,6 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appearanceService: AppearanceService(config: config),
             shortcutService: makeSettingsShortcutService(config: config),
             pinnedSlotShortcutService: pinnedSlotShortcutService,
+            inlineAIPolishShortcutService: makeSettingsInlineAIPolishShortcutService(config: config),
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: LocalFileAICredentialStore(),
@@ -485,6 +524,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         return shortcutService
+    }
+
+    func makeSettingsInlineAIPolishShortcutService(
+        config: UserDefaultsConfig = UserDefaultsConfig()
+    ) -> InlineAIPolishShortcutService {
+        if config.isIsolatedQASession {
+            return InlineAIPolishShortcutService(config: config)
+        }
+        return inlineAIPolishShortcutService
     }
 
     func makeCaptureEventAggregationPreferences(

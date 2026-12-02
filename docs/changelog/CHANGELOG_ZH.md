@@ -2,7 +2,7 @@
 
 [简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
 
-本文档基于粘易（`com.peibin.MacPasteHistory`）代码库各模块实现、SQLite 迁移链（V1–V7）与正式发布标签整理，完整记录从 `v1.0.0` 到 `v1.1.1` 的版本演进、功能新增、架构优化、缺陷修复与隐私安全边界。
+本文档基于粘易（`com.peibin.MacPasteHistory`）代码库各模块实现、SQLite 迁移链（V1–V7）与正式发布标签整理，完整记录从 `v1.0.0` 到 `v1.1.2` 的版本演进、功能新增、架构优化、缺陷修复与隐私安全边界。
 
 ---
 
@@ -10,6 +10,7 @@
 
 | 版本 | 构建号 | 发布日期 | 核心里程碑 | 数据库 Schema |
 | --- | --- | --- | --- | --- |
+| **v1.1.2** | `11` | 2026-12-02 | 选中文本全局快捷键 AI 原地润色、原剪贴板无痕恢复、非抢占进度 HUD 与防误贴保护 | V7 |
 | **v1.1.1** | `10` | 2026-12-01 | 接入 Apple Developer ID 正式签名、Hardened Runtime 与 Sparkle 嵌套组件重签 | V7 |
 | **v1.1.0** | `9` | 2026-12-01 | 1–9 固定槽位、标签（Tags）、智能集合、应用规则、SQLite FTS5 Search V2 | V5 → V7 |
 | **v1.0.6** | `8` | 2026-11-27 | 后台串行异步采集、`ImageIO` 下采样预览缓存、运行期定期清理、面板单实例复用 | V4 |
@@ -19,6 +20,22 @@
 | **v1.0.2** | `4` | 2026-08-11 | 默认关闭的显式自动粘贴、DeepSeek AI 文本润色与本地 Token 统计、Universal DMG 安装包 | V4 |
 | **v1.0.1** | `2` | 2026-08-11 | 可控敏感内容过滤开关与风险确认、关于与更新页、Sparkle 2.9.2 自动更新接入 | V3 |
 | **v1.0.0** | `1` | 2026-08-10 | 首个版本：菜单栏时间线、文本/图片捕获、结构化搜索、开发者内容动作、本地 Vision OCR、多语言与外观 | V1 → V3 |
+
+---
+
+## 1.1.2（Build 11）— 2026-12-02
+
+### 新增（Added）
+
+- **选中文本全局快捷键 AI 原地润色**（`InlineAIPolishShortcutService`、`SelectedTextReader`、`InlineAIPolishCoordinator`）：
+  - 在“设置 → AI 文本工具”新增默认关闭的“选中文本快捷润色”模块，默认快捷键 `Control + Command + M`，支持自定义录制、一键重置、与主面板及固定槽位快捷键双向冲突校验，以及辅助功能权限快捷引导。
+  - 采用 **AX 直读优先 + 隔离事件源（`CGEventSource(.privateState)`）`Command + C` 兜底**读取选中文本，完整兼容原生 Cocoa 输入框以及微信、浏览器、Electron 等自定义编辑器，避免物理按住的 `Control` 键串扰，未检测到选区时自动跳过且绝不误发旧剪贴板。
+  - 新增非抢占式顶部胶囊浮层（`InlinePolishHUDController` / `InlinePolishHUDView`），支持点击“取消”或再次按下快捷键中断请求；请求返回后校验前台窗口 PID 一致性，焦点切换时自动取消替换以防跨窗口误贴；开启“过滤敏感内容”时自动拦截高置信度密钥/密码/银行卡选区外发。
+  - 新增 `PasteboardSnapshotter` 并扩展 `ClipboardRestorationState` 引用计数抑制作用域与 `changeCount` 水位控制，确保选区读取与原地替换后完整恢复触发前原本的剪贴板内容，且中间过程绝不写入剪贴板历史。
+
+### 修复（Fixed）
+
+- 修复 `SystemCarbonHotKeyBackend` 未按热键签名与已注册 ID 过滤事件的问题，使多组全局快捷键服务并存时互不吞噬按键事件。
 
 ---
 

@@ -10,6 +10,11 @@ struct ShortcutConfiguration: Codable, Equatable {
         modifiers: UInt32(cmdKey | shiftKey)
     )
 
+    static let inlineAIPolishDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_M),
+        modifiers: UInt32(controlKey | cmdKey)
+    )
+
     static func pinnedSlotDefault(_ number: PinnedSlotNumber) -> ShortcutConfiguration {
         let keyCodes: [UInt32] = [
             UInt32(kVK_ANSI_1), UInt32(kVK_ANSI_2), UInt32(kVK_ANSI_3),

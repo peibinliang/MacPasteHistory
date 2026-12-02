@@ -51,6 +51,9 @@ struct UserDefaultsConfig: @unchecked Sendable {
         case shortcutModifiers = "config.shortcutModifiers"
         case pinnedSlotShortcuts = "config.pinnedSlotShortcuts"
         case automaticPasteEnabled = "config.automaticPasteEnabled"
+        case inlineAIPolishEnabled = "config.inlineAIPolishEnabled"
+        case inlineAIPolishShortcutKeyCode = "config.inlineAIPolishShortcutKeyCode"
+        case inlineAIPolishShortcutModifiers = "config.inlineAIPolishShortcutModifiers"
         case aiModelIdentifier = "config.aiModelIdentifier"
         case hasAcknowledgedAIRemoteProcessing = "config.hasAcknowledgedAIRemoteProcessing"
         case aiTranslationTarget = "config.aiTranslationTarget"
@@ -267,6 +270,38 @@ struct UserDefaultsConfig: @unchecked Sendable {
     var automaticPasteEnabled: Bool {
         get { bool(forKey: .automaticPasteEnabled, defaultValue: DefaultSettings.automaticPasteEnabled) }
         set { setBool(newValue, forKey: .automaticPasteEnabled) }
+    }
+
+    var inlineAIPolishEnabled: Bool {
+        get { bool(forKey: .inlineAIPolishEnabled, defaultValue: DefaultSettings.inlineAIPolishEnabled) }
+        set { setBool(newValue, forKey: .inlineAIPolishEnabled) }
+    }
+
+    var inlineAIPolishShortcutConfiguration: ShortcutConfiguration {
+        get {
+            guard defaults.object(forKey: Key.inlineAIPolishShortcutKeyCode.rawValue) != nil,
+                  defaults.object(forKey: Key.inlineAIPolishShortcutModifiers.rawValue) != nil else {
+                return .inlineAIPolishDefault
+            }
+            return ShortcutConfiguration(
+                keyCode: UInt32(
+                    integer(
+                        forKey: .inlineAIPolishShortcutKeyCode,
+                        defaultValue: Int(ShortcutConfiguration.inlineAIPolishDefault.keyCode)
+                    )
+                ),
+                modifiers: UInt32(
+                    integer(
+                        forKey: .inlineAIPolishShortcutModifiers,
+                        defaultValue: Int(ShortcutConfiguration.inlineAIPolishDefault.modifiers)
+                    )
+                )
+            )
+        }
+        set {
+            setInteger(Int(newValue.keyCode), forKey: .inlineAIPolishShortcutKeyCode)
+            setInteger(Int(newValue.modifiers), forKey: .inlineAIPolishShortcutModifiers)
+        }
     }
 
     var aiModelIdentifier: String {

@@ -440,3 +440,17 @@
 "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag." = "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag.";
 "Invalid tag search condition." = "Remove or edit the invalid tag search condition.";
 "Unterminated tag search quote." = "Close the quote in the tag search condition.";
+"ai.inline-polish.section-title" = "Inline Selected-Text Polishing";
+"ai.inline-polish.enable" = "Enable inline AI polishing for selected text";
+"ai.inline-polish.description" = "Select text in any app and press the shortcut to polish and replace it in place using the configured DeepSeek model. Your previous clipboard is restored afterward without adding intermediate items to clipboard history.";
+"ai.inline-polish.shortcut-label" = "Polish selected text";
+"ai.inline-polish.shortcut.conflict" = "This shortcut conflicts with macOS or another enabled shortcut. Choose a different combination.";
+"ai.inline-polish.permission-required" = "Accessibility permission is required to read selected text and paste automatically.";
+"ai.inline-polish.hud.polishing" = "Polishing selected text with AI…";
+"ai.inline-polish.hud.succeeded" = "Polished and pasted";
+"ai.inline-polish.hud.cancelled" = "Cancelled AI polishing";
+"ai.inline-polish.hud.permission-required" = "Accessibility permission is required for inline polishing";
+"ai.inline-polish.hud.no-selection" = "No selected text detected";
+"ai.inline-polish.hud.sensitive-blocked" = "Sensitive content detected; skipped remote AI polishing";
+"ai.inline-polish.hud.focus-changed" = "Focus changed; cancelled automatic replacement to avoid mispasting";
+"ai.inline-polish.hud.paste-failed" = "Automatic paste failed. Check Accessibility permission.";

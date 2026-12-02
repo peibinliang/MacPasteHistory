@@ -128,6 +128,7 @@ struct SettingsView: View {
                     privacySection
                 case .ai:
                     aiConfigurationSection
+                    aiInlinePolishSection
                     aiUsageSection
                 case .storage:
                     retentionSection
@@ -330,6 +331,46 @@ struct SettingsView: View {
             }
             if let message = viewModel.aiCredentialMessage {
                 Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var aiInlinePolishSection: some View {
+        Section(L10n.string("ai.inline-polish.section-title")) {
+            Toggle(L10n.string("ai.inline-polish.enable"), isOn: $viewModel.inlineAIPolishEnabled)
+                .onChange(of: viewModel.inlineAIPolishEnabled) { _, isEnabled in
+                    viewModel.updateInlineAIPolishEnabled(isEnabled)
+                }
+            Text(L10n.string("ai.inline-polish.description"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Text(L10n.string("ai.inline-polish.shortcut-label"))
+                Spacer()
+                ShortcutRecorderView(shortcut: $viewModel.inlineAIPolishShortcutConfiguration) { shortcut in
+                    viewModel.updateInlineAIPolishShortcut(shortcut)
+                }
+                Button {
+                    viewModel.resetInlineAIPolishShortcut()
+                } label: {
+                    Label(L10n.string("Reset"), systemImage: "arrow.counterclockwise")
+                }
+            }
+            if let message = viewModel.inlineAIPolishShortcutMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            if viewModel.isInlineAIPolishPermissionRequired {
+                HStack {
+                    Text(L10n.string("ai.inline-polish.permission-required"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button(L10n.string("Open System Settings")) {
+                        viewModel.openAccessibilitySettings()
+                    }
+                }
             }
         }
     }

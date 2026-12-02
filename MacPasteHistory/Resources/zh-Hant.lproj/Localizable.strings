@@ -440,3 +440,17 @@
 "Use tag:\"Design System\" for names with spaces. Repeated tag conditions require every tag." = "名稱包含空格時請使用 tag:\"Design System\"；重複的 tag 條件要求同時符合全部標籤。";
 "Invalid tag search condition." = "請移除或編輯無效的標籤搜尋條件。";
 "Unterminated tag search quote." = "請補全標籤搜尋條件中的引號。";
+"ai.inline-polish.section-title" = "選取文字快捷潤飾";
+"ai.inline-polish.enable" = "啟用選取文字 AI 潤飾";
+"ai.inline-polish.description" = "在任意應用程式輸入框選取文字後按下快捷鍵，自動呼叫目前 DeepSeek 模型潤飾並原地替換；完成後自動恢復觸發前剪貼簿內容，且中間過程不會記入剪貼簿歷史。";
+"ai.inline-polish.shortcut-label" = "潤飾選取文字快捷鍵";
+"ai.inline-polish.shortcut.conflict" = "此快捷鍵與系統或其他已啟用快捷鍵衝突，請更換組合鍵。";
+"ai.inline-polish.permission-required" = "選取文字讀取與自動貼上需要授予輔助使用權限。";
+"ai.inline-polish.hud.polishing" = "正在使用 AI 最佳化選取文字…";
+"ai.inline-polish.hud.succeeded" = "已最佳化並貼上";
+"ai.inline-polish.hud.cancelled" = "已取消本次 AI 最佳化";
+"ai.inline-polish.hud.permission-required" = "快捷潤飾需要輔助使用權限";
+"ai.inline-polish.hud.no-selection" = "未偵測到選取文字";
+"ai.inline-polish.hud.sensitive-blocked" = "偵測到敏感內容，已略過遠端 AI 最佳化";
+"ai.inline-polish.hud.focus-changed" = "焦點已切換，為避免誤貼已取消自動替換";
+"ai.inline-polish.hud.paste-failed" = "自動貼上失敗，請檢查輔助使用權限";

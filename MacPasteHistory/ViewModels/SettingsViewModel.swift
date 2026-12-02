@@ -1,5 +1,6 @@
-import Foundation
+import Carbon
 import Combine
+import Foundation
 
 @MainActor
 final class SettingsViewModel: ObservableObject {
@@ -37,6 +38,10 @@ final class SettingsViewModel: ObservableObject {
     @Published private(set) var pinnedSlotShortcutMessages: [PinnedSlotNumber: String] = [:]
     @Published var automaticPasteEnabled = DefaultSettings.automaticPasteEnabled
     @Published private(set) var isAutomaticPastePermissionRequired = false
+    @Published var inlineAIPolishEnabled = DefaultSettings.inlineAIPolishEnabled
+    @Published var inlineAIPolishShortcutConfiguration: ShortcutConfiguration
+    @Published var inlineAIPolishShortcutMessage: String?
+    @Published private(set) var isInlineAIPolishPermissionRequired = false
     @Published var aiModelIdentifier = DefaultSettings.aiModelIdentifier {
         didSet {
             let normalizedValue = aiModelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -60,6 +65,7 @@ final class SettingsViewModel: ObservableObject {
     private let appearanceService: AppearanceService
     let shortcutService: ShortcutService
     private let pinnedSlotShortcutService: PinnedSlotShortcutService
+    private let inlineAIPolishShortcutService: InlineAIPolishShortcutService
     private let sourceApplicationProvider: SourceApplicationProviding
     private let accessibilityPermissionService: any AccessibilityPermissionServing
     private let aiCredentialStore: any AICredentialStoring
@@ -74,6 +80,7 @@ final class SettingsViewModel: ObservableObject {
         appearanceService: AppearanceService? = nil,
         shortcutService: ShortcutService? = nil,
         pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,
+        inlineAIPolishShortcutService: InlineAIPolishShortcutService? = nil,
         sourceApplicationProvider: SourceApplicationProviding = SourceApplicationProvider(),
         accessibilityPermissionService: any AccessibilityPermissionServing = AccessibilityPermissionService(),
         aiCredentialStore: any AICredentialStoring = LocalFileAICredentialStore(),
@@ -88,6 +95,8 @@ final class SettingsViewModel: ObservableObject {
         self.pinnedSlotShortcutService = pinnedSlotShortcutService ?? PinnedSlotShortcutService(
             registrationManager: CarbonMultiShortcutRegistrationManager()
         )
+        self.inlineAIPolishShortcutService = inlineAIPolishShortcutService
+            ?? InlineAIPolishShortcutService(config: config)
         self.sourceApplicationProvider = sourceApplicationProvider
         self.accessibilityPermissionService = accessibilityPermissionService
         self.aiCredentialStore = aiCredentialStore
@@ -95,6 +104,8 @@ final class SettingsViewModel: ObservableObject {
         self.selectedLanguage = languageManager.currentLanguage
         self.selectedAppearance = config.appAppearance
         self.shortcutConfiguration = config.shortcutConfiguration
+        self.inlineAIPolishEnabled = config.inlineAIPolishEnabled
+        self.inlineAIPolishShortcutConfiguration = config.inlineAIPolishShortcutConfiguration
         aiTokenUsageDidChangeCancellable = NotificationCenter.default.publisher(for: .aiTokenUsageDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -120,6 +131,8 @@ final class SettingsViewModel: ObservableObject {
         pinnedSlotShortcutPreferences = config.pinnedSlotShortcutPreferences
         selectedAppearance = config.appAppearance
         automaticPasteEnabled = config.automaticPasteEnabled
+        inlineAIPolishEnabled = config.inlineAIPolishEnabled
+        inlineAIPolishShortcutConfiguration = config.inlineAIPolishShortcutConfiguration
         aiModelIdentifier = config.aiModelIdentifier
         aiTranslationTarget = config.aiTranslationTarget
         refreshAutomaticPastePermissionState()
@@ -389,6 +402,11 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func updateShortcut(_ shortcut: ShortcutConfiguration) {
+        if inlineAIPolishEnabled && shortcut == inlineAIPolishShortcutConfiguration {
+            shortcutConfiguration = config.shortcutConfiguration
+            shortcutMessage = L10n.string("ai.inline-polish.shortcut.conflict")
+            return
+        }
         let state = shortcutService.register(configuration: shortcut)
         shortcutConfiguration = config.shortcutConfiguration
         switch state {
@@ -430,6 +448,11 @@ final class SettingsViewModel: ObservableObject {
             return
         }
 
+        if inlineAIPolishEnabled && configuration == inlineAIPolishShortcutConfiguration {
+            pinnedSlotShortcutStates[number] = .conflict(configuration, OSStatus(eventHotKeyExistsErr))
+            pinnedSlotShortcutMessages[number] = L10n.string("pinned.shortcut.conflict")
+            return
+        }
         let state = pinnedSlotShortcutService.register(configuration: configuration, for: number)
         pinnedSlotShortcutStates[number] = state
         switch state {
@@ -456,6 +479,82 @@ final class SettingsViewModel: ObservableObject {
             configuration: configuration,
             isEnabled: isEnabled
         )
+    }
+
+    func updateInlineAIPolishEnabled(_ isEnabled: Bool) {
+        if isEnabled == false {
+            _ = inlineAIPolishShortcutService.setEnabled(false, configuration: inlineAIPolishShortcutConfiguration)
+            inlineAIPolishEnabled = false
+            inlineAIPolishShortcutMessage = nil
+            refreshAutomaticPastePermissionState()
+            return
+        }
+
+        if hasInAppConflict(forInlinePolishShortcut: inlineAIPolishShortcutConfiguration) {
+            inlineAIPolishEnabled = false
+            config.inlineAIPolishEnabled = false
+            inlineAIPolishShortcutMessage = L10n.string("ai.inline-polish.shortcut.conflict")
+            refreshAutomaticPastePermissionState()
+            return
+        }
+
+        let state = inlineAIPolishShortcutService.setEnabled(true, configuration: inlineAIPolishShortcutConfiguration)
+        applyInlineAIPolishShortcutState(state, attemptedEnable: true)
+    }
+
+    func updateInlineAIPolishShortcut(_ shortcut: ShortcutConfiguration) {
+        guard shortcut.isValid else {
+            inlineAIPolishShortcutMessage = L10n.string(
+                "Choose a shortcut with at least one modifier and a non-reserved key."
+            )
+            inlineAIPolishShortcutConfiguration = config.inlineAIPolishShortcutConfiguration
+            return
+        }
+
+        if hasInAppConflict(forInlinePolishShortcut: shortcut) {
+            inlineAIPolishShortcutMessage = L10n.string("ai.inline-polish.shortcut.conflict")
+            inlineAIPolishShortcutConfiguration = config.inlineAIPolishShortcutConfiguration
+            return
+        }
+
+        let state = inlineAIPolishShortcutService.updateConfiguration(shortcut)
+        applyInlineAIPolishShortcutState(state, attemptedEnable: false)
+    }
+
+    func resetInlineAIPolishShortcut() {
+        updateInlineAIPolishShortcut(.inlineAIPolishDefault)
+    }
+
+    private func hasInAppConflict(forInlinePolishShortcut shortcut: ShortcutConfiguration) -> Bool {
+        if shortcut == shortcutConfiguration {
+            return true
+        }
+        return config.enabledPinnedSlotShortcutConfigurations.values.contains(shortcut)
+    }
+
+    private func applyInlineAIPolishShortcutState(
+        _ state: ShortcutRegistrationState,
+        attemptedEnable: Bool
+    ) {
+        inlineAIPolishShortcutConfiguration = config.inlineAIPolishShortcutConfiguration
+        switch state {
+        case .registered(let configuration):
+            inlineAIPolishEnabled = true
+            inlineAIPolishShortcutConfiguration = configuration
+            inlineAIPolishShortcutMessage = nil
+        case .unregistered:
+            inlineAIPolishEnabled = config.inlineAIPolishEnabled
+            inlineAIPolishShortcutMessage = nil
+        case .invalid:
+            if attemptedEnable { inlineAIPolishEnabled = false }
+            inlineAIPolishShortcutMessage = L10n.string(
+                "Choose a shortcut with at least one modifier and a non-reserved key."
+            )
+        case .conflict:
+            if attemptedEnable { inlineAIPolishEnabled = false }
+            inlineAIPolishShortcutMessage = L10n.string("ai.inline-polish.shortcut.conflict")
+        }
+        refreshAutomaticPastePermissionState()
     }
 
     private func addBlockedApp(bundleID: String, displayName: String) {
@@ -515,8 +614,9 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func refreshAutomaticPastePermissionState() {
-        isAutomaticPastePermissionRequired = automaticPasteEnabled
-            && accessibilityPermissionService.hasAccessibilityPermission == false
+        let missingAccessibility = accessibilityPermissionService.hasAccessibilityPermission == false
+        isAutomaticPastePermissionRequired = automaticPasteEnabled && missingAccessibility
+        isInlineAIPolishPermissionRequired = inlineAIPolishEnabled && missingAccessibility
     }
 
     private func refreshAISettingsState() {
