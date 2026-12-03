@@ -2,6 +2,11 @@
 
 ## 2026-12-03
 
+### V1.1.3（Build 12）正式构建、签名打包与发布
+
+- 基于提交 `1bd27f2` 构建 Universal Release `1.1.3 (12)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.3-12.dmg`（SHA-256 `0dbf2a20aa228f4b583e1c502da1fc165b5ef7322e14241584a71d2dcf9032cd`，应用树摘要 `93d2b6fca56802d9b1325bddb8c3f945b0d71c8c48986c944a2eae90c3ef9ca9`）与 `MacPasteHistory-1.1.3-12.zip`（SHA-256 `0e92768809f5ed14423ce7cdbe80bc97beef5151a2f1ce0ce5584983c031775e`）。
+- 创建并推送标签 `v1.1.3`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 新增选中文本全局快捷键 AI 原地翻译能力
 
 - 复用 `InlineAIShortcutDescriptor` 参数化扩展 `InlineAIPolishShortcutService`（新增 `.inlineAITranslate`，默认 `Control + Command + T`），为 `AITextTranslationServing` 增加独立目标语言入参（快捷翻译默认 `English`），并在 `InlineAIPolishCoordinator` 与 `InlinePolishHUDController` 中统一润色与翻译的单飞互斥、动态进度文案、焦点防误贴及原剪贴板无痕恢复逻辑。
