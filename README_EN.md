@@ -2,14 +2,14 @@
 
 [简体中文](README.md) | [English](README_EN.md)
 
-粘易 is a local-first clipboard history and high-frequency content workspace for macOS (current version **v1.1.2**). Living in the menu bar with a lightweight translucent overlay, it brings together text and image timeline history, SQLite FTS5 search, 1–9 Pinned Slots, Tags and Smart Collections, developer content actions, on-device Vision OCR, and explicitly triggered DeepSeek AI polishing (including global-shortcut inline polishing) and multi-language translation.
+粘易 is a local-first clipboard history and high-frequency content workspace for macOS (current version **v1.1.3**). Living in the menu bar with a lightweight translucent overlay, it brings together text and image timeline history, SQLite FTS5 search, 1–9 Pinned Slots, Tags and Smart Collections, developer content actions, on-device Vision OCR, and explicitly triggered DeepSeek AI polishing and multi-language translation (including global-shortcut inline polishing and inline translation).
 
 > The screenshots below come from a Release build and use synthetic sample data. They do not contain real clipboard records.
 
 ## Download & Installation
 
-- **Latest Release**: Download `MacPasteHistory-1.1.2-11.dmg` (Universal binary for Apple Silicon and Intel Macs) from [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest), open the disk image, and drag **粘易** into `Applications`.
-- **Code Signing & First Launch**: `v1.1.2` is signed with `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` with Hardened Runtime and App Sandbox enabled (Apple notarization is skipped for this build). If macOS Gatekeeper blocks the first launch after downloading from a browser, Control-click the app in Finder and choose **Open**, or click **Open Anyway** under **System Settings → Privacy & Security**.
+- **Latest Release**: Download `MacPasteHistory-1.1.3-12.dmg` (Universal binary for Apple Silicon and Intel Macs) from [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest), open the disk image, and drag **粘易** into `Applications`.
+- **Code Signing & First Launch**: `v1.1.3` is signed with `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` with Hardened Runtime and App Sandbox enabled (Apple notarization is skipped for this build). If macOS Gatekeeper blocks the first launch after downloading from a browser, Control-click the app in Finder and choose **Open**, or click **Open Anyway** under **System Settings → Privacy & Security**.
 - **Upgrading**: Existing installations can update via **Settings → About & Updates → Check for Updates…** (Sparkle) or by installing the latest DMG. Users upgrading from `v1.1.0` or earlier ad-hoc builds only need to re-enable Accessibility permission for Automatic Paste one final time; subsequent Developer ID updates preserve that authorization.
 
 ## Screenshots
@@ -87,7 +87,7 @@
 ### DeepSeek AI text polishing and translation
 
 - Offers explicitly triggered **AI Polishing** (`deepseek-v4-flash` by default, customizable in Settings) and **AI Translation** (Simplified Chinese, Traditional Chinese, English, Japanese, and Korean)
-- **Inline Selected-Text AI Polishing**: When enabled under **Settings → AI**, select text in any app (such as WeChat, browsers, or editors) and press the customizable global shortcut (`Control + Command + M` by default) to read the selection (Accessibility API first, isolated `Command + C` fallback), show a non-activating progress HUD, polish via DeepSeek, and replace the selection in place—**restoring your previous clipboard afterward without adding intermediate items to clipboard history** (cancels replacement automatically if window focus changes while waiting)
+- **Inline Selected-Text AI Polishing & Translation**: When enabled under **Settings → AI**, select text in any app (such as WeChat, browsers, or editors) and press customizable global shortcuts for **Inline Polishing** (`Control + Command + M` by default) or **Inline Translation** (`Control + Command + T` by default, defaulting to English with an independent Simplified/Traditional Chinese, English, Japanese, and Korean target picker) to read the selection (Accessibility API first, isolated `Command + C` fallback), show a non-activating progress HUD, transform via DeepSeek, and replace the selection in place—**restoring your previous clipboard afterward without adding intermediate items to clipboard history** (cancels replacement automatically if window focus changes while waiting)
 - Displays a clear remote-processing disclosure before the first request; declining leaves every local clipboard and content-action feature intact
 - Persists the API key in an atomic owner-only (`0600`) local file inside Application Support so app relaunches and updates never trigger Keychain prompts
 - Tracks provider-reported input, output, and total tokens for the current model and across all models under **Settings → AI** without storing prompt or response text
@@ -116,7 +116,7 @@
 | Milestone | Focus | Key Capabilities | Status |
 | --- | --- | --- | --- |
 | V1.0.x | Core Stability | Capture consistency, Sensitive Detector V2, storage reconciliation, async capture, preview cache, AI polishing & translation | Released (`v1.0.0` – `v1.0.6`) |
-| V1.1.x | High-Frequency Content | 1–9 Pinned Slots, Tags, Smart Collections, Application Rules, FTS5 Search V2, Inline AI Polishing, Developer ID signing | Released (`v1.1.0` – `v1.1.2`) |
+| V1.1.x | High-Frequency Content | 1–9 Pinned Slots, Tags, Smart Collections, Application Rules, FTS5 Search V2, Inline AI Polishing & Translation, Developer ID signing | Released (`v1.1.0` – `v1.1.3`) |
 | V1.2 | Developer Clipboard | Snippets, template variables, YAML/XML/IP/CIDR/Cron/cURL actions, Paste Queue | Planned |
 | V1.3 | Workflow Automation | Multi-step workflows, saved action chains, execution engine, shortcut triggers, import/export | Planned |
 | V1.4 | AI & Privacy Platform | Multi-provider AI, OpenAI-compatible & Ollama endpoints, AI Actions, Privacy Vault, Temporary History, Backup/Restore | Planned |
@@ -159,7 +159,7 @@ Clipboard history, images, Pinned Slots, Tags, Smart Collections, Application Ru
 ## Documentation
 
 - [Changelog (English)](docs/changelog/CHANGELOG.md) | [更新日志（中文）](docs/changelog/CHANGELOG_ZH.md)
-- [V1.1.2 Release Notes](docs/release/V1.1.2-release-notes.md) | [V1.1.1 Release Notes](docs/release/V1.1.1-release-notes.md) | [V1.1 Release Notes](docs/release/V1.1-release-notes.md)
+- [V1.1.3 Release Notes](docs/release/V1.1.3-release-notes.md) | [V1.1.2 Release Notes](docs/release/V1.1.2-release-notes.md) | [V1.1.1 Release Notes](docs/release/V1.1.1-release-notes.md) | [V1.1 Release Notes](docs/release/V1.1-release-notes.md)
 - [Current Feature List](docs/feature-list.md)
 - [User Guide](docs/user-guide.md)
 - [Privacy Policy](docs/privacy-policy.md)

@@ -8,6 +8,13 @@ struct AITextTranslationOutcome: Equatable, Sendable {
 
 protocol AITextTranslationServing: Sendable {
     func translate(_ text: String) async throws -> AITextTranslationOutcome
+    func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome
+}
+
+extension AITextTranslationServing {
+    func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
+        try await translate(text)
+    }
 }
 
 final class AITextTranslationService: AITextTranslationServing, @unchecked Sendable {
@@ -29,15 +36,20 @@ final class AITextTranslationService: AITextTranslationServing, @unchecked Senda
     }
 
     func translate(_ text: String) async throws -> AITextTranslationOutcome {
+        try await translate(text, target: nil)
+    }
+
+    func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
         guard let apiKey = try credentialStore.readAPIKey() else {
             throw ContentActionError.invalidInput(messageKey: "ai.error.missing-api-key")
         }
         let requestedModel = config.aiModelIdentifier
+        let resolvedTarget = target ?? config.aiTranslationTarget
         let response: DeepSeekPolishingResult
         do {
             response = try await client.translate(
                 text: text,
-                target: config.aiTranslationTarget,
+                target: resolvedTarget,
                 modelIdentifier: requestedModel,
                 apiKey: apiKey
             )

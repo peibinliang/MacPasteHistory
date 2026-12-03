@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+## 1.1.3 - 2026-12-03
+
+### Added
+
+- Added opt-in inline selected-text AI translation via a customizable global shortcut (`Control + Command + T` by default, defaulting to English with an independent 5-language target selector) under **Settings → AI**, sharing the non-activating HUD, focus-change mispaste guard, single-flight cancellation, and prior-clipboard restoration without polluting clipboard history.
+
 ## 1.1.2 - 2026-12-02
 
 ### Added

@@ -3,11 +3,18 @@ import SwiftUI
 
 @MainActor
 protocol InlinePolishHUDPresenting: AnyObject {
+    func showProcessing(message: String, onCancel: @escaping () -> Void)
     func showPolishing(onCancel: @escaping () -> Void)
     func showSucceeded(message: String)
     func showWarning(message: String, actionTitle: String?, onAction: (() -> Void)?)
     func showFailed(message: String)
     func dismiss()
+}
+
+extension InlinePolishHUDPresenting {
+    func showProcessing(message: String, onCancel: @escaping () -> Void) {
+        showPolishing(onCancel: onCancel)
+    }
 }
 
 @MainActor
@@ -21,11 +28,18 @@ final class InlinePolishHUDController: InlinePolishHUDPresenting {
     private var autoDismissTask: Task<Void, Never>?
 
     func showPolishing(onCancel: @escaping () -> Void) {
+        showProcessing(
+            message: L10n.string("ai.inline-polish.hud.polishing"),
+            onCancel: onCancel
+        )
+    }
+
+    func showProcessing(message: String, onCancel: @escaping () -> Void) {
         autoDismissTask?.cancel()
         model.onCancel = onCancel
         model.onAction = nil
         model.state = .polishing(
-            message: L10n.string("ai.inline-polish.hud.polishing"),
+            message: message,
             cancelTitle: L10n.string("Cancel")
         )
         presentPanel()

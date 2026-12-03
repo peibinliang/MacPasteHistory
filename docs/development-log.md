@@ -1,5 +1,12 @@
 # Development Log
 
+## 2026-12-03
+
+### 新增选中文本全局快捷键 AI 原地翻译能力
+
+- 复用 `InlineAIShortcutDescriptor` 参数化扩展 `InlineAIPolishShortcutService`（新增 `.inlineAITranslate`，默认 `Control + Command + T`），为 `AITextTranslationServing` 增加独立目标语言入参（快捷翻译默认 `English`），并在 `InlineAIPolishCoordinator` 与 `InlinePolishHUDController` 中统一润色与翻译的单飞互斥、动态进度文案、焦点防误贴及原剪贴板无痕恢复逻辑。
+- 在“设置 → AI 文本工具”接入“选中文本快捷翻译”开关、快捷翻译目标语言选择器与快捷键录制器，支持主面板、固定槽位、快捷润色、快捷翻译四方双向冲突校验，并补齐单元测试与双语文档。
+
 ## 2026-12-02
 
 ### V1.1.2（Build 11）正式构建、签名打包与发布

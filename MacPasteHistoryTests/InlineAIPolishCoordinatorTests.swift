@@ -169,11 +169,73 @@ final class InlineAIPolishCoordinatorTests: XCTestCase {
         XCTAssertEqual(snapshotter.currentString(), "原剪贴板")
     }
 
+    func testRunTranslate_shouldUseConfiguredInlineTargetPasteAndRestorePriorClipboard() async {
+        config.inlineAITranslationTarget = .japanese
+        let snapshotter = FakePasteboardSnapshotter(initialText: "触发前的原剪贴板")
+        let priorSnapshot = snapshotter.captureSnapshot()
+        let reader = StubSelectedTextReader {
+            _ = snapshotter.writePlainText("明天下午三点开评审会")
+            return .simulatedCopy(text: "明天下午三点开评审会", priorSnapshot: priorSnapshot)
+        }
+        let restorationState = ClipboardRestorationState()
+        let translationService = SpyInlineTranslationService(output: "明日の午後3時にレビュー会議を開きます。")
+        var clipboardObservedAtPasteMoment: String?
+        let pasteSender = SpyPasteCommandDispatcher {
+            clipboardObservedAtPasteMoment = snapshotter.currentString()
+        }
+        let hud = SpyInlinePolishHUDPresenter()
+        let coordinator = makeCoordinator(
+            reader: reader,
+            snapshotter: snapshotter,
+            restorationState: restorationState,
+            polishingService: StubInlinePolishingService(output: "unused"),
+            translationService: translationService,
+            pasteSender: pasteSender,
+            hud: hud
+        )
+
+        let outcome = await coordinator.runTranslateForTesting()
+
+        XCTAssertEqual(outcome, .pastedAndRestoredClipboard)
+        XCTAssertEqual(translationService.recordedTargets, [.japanese])
+        XCTAssertEqual(clipboardObservedAtPasteMoment, "明日の午後3時にレビュー会議を開きます。")
+        XCTAssertEqual(snapshotter.currentString(), "触发前的原剪贴板")
+        XCTAssertEqual(pasteSender.pasteCallCount, 1)
+        XCTAssertTrue(restorationState.shouldSkipChange(currentChangeCount: snapshotter.changeCount))
+        XCTAssertFalse(restorationState.shouldSkipChange(currentChangeCount: snapshotter.changeCount + 1))
+        XCTAssertEqual(hud.succeededMessages.count, 1)
+    }
+
+    func testTriggerTranslate_whenPolishAlreadyRunning_shouldCancelActiveTaskWithoutPasting() async {
+        let snapshotter = FakePasteboardSnapshotter(initialText: "原剪贴板")
+        let reader = StubSelectedTextReader { .accessibility("在途文本") }
+        let pasteSender = SpyPasteCommandDispatcher()
+        let hud = SpyInlinePolishHUDPresenter()
+        let coordinator = makeCoordinator(
+            reader: reader,
+            snapshotter: snapshotter,
+            restorationState: ClipboardRestorationState(),
+            polishingService: SlowCancellablePolishingService(),
+            translationService: SpyInlineTranslationService(output: "translated"),
+            pasteSender: pasteSender,
+            hud: hud
+        )
+
+        coordinator.triggerFromShortcut()
+        try? await Task.sleep(for: .milliseconds(20))
+        coordinator.triggerTranslateFromShortcut()
+
+        XCTAssertEqual(coordinator.lastOutcome, .cancelled)
+        XCTAssertEqual(pasteSender.pasteCallCount, 0)
+        XCTAssertEqual(snapshotter.currentString(), "原剪贴板")
+    }
+
     private func makeCoordinator(
         reader: any SelectedTextReading,
         snapshotter: any PasteboardSnapshotting,
         restorationState: ClipboardRestorationState,
         polishingService: any AITextPolishingServing,
+        translationService: any AITextTranslationServing = SpyInlineTranslationService(output: "translated"),
         credentialStore: any AICredentialStoring = StubInlineCredentialStore(apiKey: "sk-test-key"),
         accessibility: any AccessibilityPermissionServing = StubInlineAccessibilityService(isGranted: true),
         pasteSender: any PasteCommandDispatching,
@@ -186,6 +248,7 @@ final class InlineAIPolishCoordinatorTests: XCTestCase {
             snapshotter: snapshotter,
             restorationState: restorationState,
             polishingService: polishingService,
+            translationService: translationService,
             credentialStore: credentialStore,
             accessibilityPermissionService: accessibility,
             pasteSender: pasteSender,
@@ -236,6 +299,24 @@ private final class SlowCancellablePolishingService: AITextPolishingServing, @un
     func polish(_ text: String) async throws -> AITextPolishingOutcome {
         try await Task.sleep(for: .seconds(5))
         return AITextPolishingOutcome(text: text, usage: nil, usagePersistenceFailed: false)
+    }
+}
+
+private final class SpyInlineTranslationService: AITextTranslationServing, @unchecked Sendable {
+    private(set) var recordedTargets: [AITranslationTarget?] = []
+    private let output: String
+
+    init(output: String) {
+        self.output = output
+    }
+
+    func translate(_ text: String) async throws -> AITextTranslationOutcome {
+        try await translate(text, target: nil)
+    }
+
+    func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
+        recordedTargets.append(target)
+        return AITextTranslationOutcome(text: output, usage: nil, usagePersistenceFailed: false)
     }
 }
 

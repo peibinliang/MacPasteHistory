@@ -4,6 +4,7 @@ import Foundation
 enum GlobalShortcutAction: Hashable {
     case showMainPanel
     case inlineAIPolish
+    case inlineAITranslate
     case pinnedSlot(PinnedSlotNumber)
 }
 
@@ -150,6 +151,7 @@ final class CarbonMultiShortcutRegistrationManager: MultiShortcutRegistrationMan
         switch action {
         case .showMainPanel: 1
         case .inlineAIPolish: 2
+        case .inlineAITranslate: 3
         case .pinnedSlot(let number): UInt32(100 + number.rawValue)
         }
     }

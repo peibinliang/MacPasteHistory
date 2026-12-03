@@ -454,3 +454,11 @@
 "ai.inline-polish.hud.sensitive-blocked" = "检测到敏感内容，已跳过远程 AI 优化";
 "ai.inline-polish.hud.focus-changed" = "焦点已切换，为避免误贴已取消自动替换";
 "ai.inline-polish.hud.paste-failed" = "自动粘贴失败，请检查辅助功能权限";
+"ai.inline-translate.section-title" = "选中文本快捷翻译";
+"ai.inline-translate.enable" = "启用选中文本 AI 翻译";
+"ai.inline-translate.description" = "在任意应用输入框选中文本后按下快捷键，自动调用当前 DeepSeek 模型翻译为指定语言并原地替换；完成后自动恢复触发前剪贴板内容，且中间过程不会记入剪贴板历史。";
+"ai.inline-translate.target-language" = "快捷翻译目标语言";
+"ai.inline-translate.shortcut-label" = "翻译选中文本快捷键";
+"ai.inline-translate.hud.translating" = "正在使用 AI 翻译为%@…";
+"ai.inline-translate.hud.succeeded" = "已翻译并粘贴";
+"ai.inline-translate.hud.cancelled" = "已取消本次 AI 翻译";

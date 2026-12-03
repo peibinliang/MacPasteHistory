@@ -454,3 +454,11 @@
 "ai.inline-polish.hud.sensitive-blocked" = "Sensitive content detected; skipped remote AI polishing";
 "ai.inline-polish.hud.focus-changed" = "Focus changed; cancelled automatic replacement to avoid mispasting";
 "ai.inline-polish.hud.paste-failed" = "Automatic paste failed. Check Accessibility permission.";
+"ai.inline-translate.section-title" = "Inline Selected-Text Translation";
+"ai.inline-translate.enable" = "Enable inline AI translation for selected text";
+"ai.inline-translate.description" = "Select text in any app and press the shortcut to translate and replace it in place using the configured DeepSeek model and target language. Your previous clipboard is restored afterward without adding intermediate items to clipboard history.";
+"ai.inline-translate.target-language" = "Shortcut translation target";
+"ai.inline-translate.shortcut-label" = "Translate selected text";
+"ai.inline-translate.hud.translating" = "Translating selected text to %@…";
+"ai.inline-translate.hud.succeeded" = "Translated and pasted";
+"ai.inline-translate.hud.cancelled" = "Cancelled AI translation";

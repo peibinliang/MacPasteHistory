@@ -454,3 +454,11 @@
 "ai.inline-polish.hud.sensitive-blocked" = "偵測到敏感內容，已略過遠端 AI 最佳化";
 "ai.inline-polish.hud.focus-changed" = "焦點已切換，為避免誤貼已取消自動替換";
 "ai.inline-polish.hud.paste-failed" = "自動貼上失敗，請檢查輔助使用權限";
+"ai.inline-translate.section-title" = "選取文字快捷翻譯";
+"ai.inline-translate.enable" = "啟用選取文字 AI 翻譯";
+"ai.inline-translate.description" = "在任意應用程式輸入框選取文字後按下快捷鍵，自動呼叫目前 DeepSeek 模型翻譯為指定語言並原地替換；完成後自動恢復觸發前剪貼簿內容，且中間過程不會記入剪貼簿歷史。";
+"ai.inline-translate.target-language" = "快捷翻譯目標語言";
+"ai.inline-translate.shortcut-label" = "翻譯選取文字快捷鍵";
+"ai.inline-translate.hud.translating" = "正在使用 AI 翻譯為%@…";
+"ai.inline-translate.hud.succeeded" = "已翻譯並貼上";
+"ai.inline-translate.hud.cancelled" = "已取消本次 AI 翻譯";

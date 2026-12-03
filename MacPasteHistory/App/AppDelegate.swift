@@ -71,7 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registrationManager: CarbonMultiShortcutRegistrationManager()
     )
     private lazy var inlineAIPolishShortcutService = InlineAIPolishShortcutService(
-        config: UserDefaultsConfig()
+        config: UserDefaultsConfig(),
+        descriptor: .polish
+    )
+    private lazy var inlineAITranslateShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig(),
+        descriptor: .translate
     )
     private lazy var inlinePolishHUDController = InlinePolishHUDController()
     private var inlineAIPolishCoordinator: InlineAIPolishCoordinator?
@@ -169,6 +174,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.triggerInlineAIPolishFromShortcut()
         }
         inlineAIPolishShortcutService.syncWithConfiguration()
+
+        inlineAITranslateShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerInlineAITranslateFromShortcut()
+        }
+        inlineAITranslateShortcutService.syncWithConfiguration()
     }
 
     private func triggerInlineAIPolishFromShortcut() {
@@ -177,11 +187,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.triggerFromShortcut()
     }
 
+    private func triggerInlineAITranslateFromShortcut() {
+        let coordinator = inlineAIPolishCoordinator ?? makeInlineAIPolishCoordinator()
+        inlineAIPolishCoordinator = coordinator
+        coordinator.triggerTranslateFromShortcut()
+    }
+
     private func makeInlineAIPolishCoordinator() -> InlineAIPolishCoordinator {
         let snapshotter = PasteboardSnapshotter()
         let reader = SelectedTextReader(snapshotter: snapshotter)
+        let config = UserDefaultsConfig()
         let polishingService = AITextPolishingService(
-            config: UserDefaultsConfig(),
+            config: config,
+            usageRepository: aiTokenUsageRepository
+        )
+        let translationService = AITextTranslationService(
+            config: config,
             usageRepository: aiTokenUsageRepository
         )
         return InlineAIPolishCoordinator(
@@ -189,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             snapshotter: snapshotter,
             restorationState: restorationState,
             polishingService: polishingService,
+            translationService: translationService,
             credentialStore: LocalFileAICredentialStore(),
             accessibilityPermissionService: accessibilityPermissionService,
             pasteSender: PasteCommandService(),
@@ -502,6 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcutService: makeSettingsShortcutService(config: config),
             pinnedSlotShortcutService: pinnedSlotShortcutService,
             inlineAIPolishShortcutService: makeSettingsInlineAIPolishShortcutService(config: config),
+            inlineAITranslateShortcutService: makeSettingsInlineAITranslateShortcutService(config: config),
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
             aiCredentialStore: LocalFileAICredentialStore(),
@@ -530,9 +553,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config: UserDefaultsConfig = UserDefaultsConfig()
     ) -> InlineAIPolishShortcutService {
         if config.isIsolatedQASession {
-            return InlineAIPolishShortcutService(config: config)
+            return InlineAIPolishShortcutService(config: config, descriptor: .polish)
         }
         return inlineAIPolishShortcutService
+    }
+
+    func makeSettingsInlineAITranslateShortcutService(
+        config: UserDefaultsConfig = UserDefaultsConfig()
+    ) -> InlineAIPolishShortcutService {
+        if config.isIsolatedQASession {
+            return InlineAIPolishShortcutService(config: config, descriptor: .translate)
+        }
+        return inlineAITranslateShortcutService
     }
 
     func makeCaptureEventAggregationPreferences(

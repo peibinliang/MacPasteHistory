@@ -6,8 +6,9 @@ Core development must keep these documents synchronized with code changes. See `
 
 ## Changelogs & Release Notes
 
-- `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.2` and SQLite Schema V1–V7 evolution.
-- `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.2`).
+- `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.3` and SQLite Schema V1–V7 evolution.
+- `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.3`).
+- `release/V1.1.3-release-notes.md`: release notes for `v1.1.3 (Build 12)` inline selected-text AI translation update.
 - `release/V1.1.2-release-notes.md`: release notes for `v1.1.2 (Build 11)` inline selected-text AI polishing update.
 - `release/V1.1.1-release-notes.md`: release notes for `v1.1.1 (Build 10)` Developer ID signing update.
 - `release/V1.1-release-notes.md`: bilingual feature release notes and boundary notes for `v1.1.0`.

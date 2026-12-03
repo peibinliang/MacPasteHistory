@@ -19,6 +19,8 @@ enum DefaultSettings {
     static let filterSensitiveContent = true
     static let automaticPasteEnabled = false
     static let inlineAIPolishEnabled = false
+    static let inlineAITranslateEnabled = false
     static let aiModelIdentifier = "deepseek-v4-flash"
     static let aiTranslationTarget = AITranslationTarget.simplifiedChinese
+    static let inlineAITranslationTarget = AITranslationTarget.english
 }

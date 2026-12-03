@@ -54,6 +54,10 @@ struct UserDefaultsConfig: @unchecked Sendable {
         case inlineAIPolishEnabled = "config.inlineAIPolishEnabled"
         case inlineAIPolishShortcutKeyCode = "config.inlineAIPolishShortcutKeyCode"
         case inlineAIPolishShortcutModifiers = "config.inlineAIPolishShortcutModifiers"
+        case inlineAITranslateEnabled = "config.inlineAITranslateEnabled"
+        case inlineAITranslateShortcutKeyCode = "config.inlineAITranslateShortcutKeyCode"
+        case inlineAITranslateShortcutModifiers = "config.inlineAITranslateShortcutModifiers"
+        case inlineAITranslationTarget = "config.inlineAITranslationTarget"
         case aiModelIdentifier = "config.aiModelIdentifier"
         case hasAcknowledgedAIRemoteProcessing = "config.hasAcknowledgedAIRemoteProcessing"
         case aiTranslationTarget = "config.aiTranslationTarget"
@@ -332,6 +336,49 @@ struct UserDefaultsConfig: @unchecked Sendable {
             return target
         }
         set { setString(newValue.rawValue, forKey: .aiTranslationTarget) }
+    }
+
+    var inlineAITranslateEnabled: Bool {
+        get { bool(forKey: .inlineAITranslateEnabled, defaultValue: DefaultSettings.inlineAITranslateEnabled) }
+        set { setBool(newValue, forKey: .inlineAITranslateEnabled) }
+    }
+
+    var inlineAITranslateShortcutConfiguration: ShortcutConfiguration {
+        get {
+            guard defaults.object(forKey: Key.inlineAITranslateShortcutKeyCode.rawValue) != nil,
+                  defaults.object(forKey: Key.inlineAITranslateShortcutModifiers.rawValue) != nil else {
+                return .inlineAITranslateDefault
+            }
+            return ShortcutConfiguration(
+                keyCode: UInt32(
+                    integer(
+                        forKey: .inlineAITranslateShortcutKeyCode,
+                        defaultValue: Int(ShortcutConfiguration.inlineAITranslateDefault.keyCode)
+                    )
+                ),
+                modifiers: UInt32(
+                    integer(
+                        forKey: .inlineAITranslateShortcutModifiers,
+                        defaultValue: Int(ShortcutConfiguration.inlineAITranslateDefault.modifiers)
+                    )
+                )
+            )
+        }
+        set {
+            setInteger(Int(newValue.keyCode), forKey: .inlineAITranslateShortcutKeyCode)
+            setInteger(Int(newValue.modifiers), forKey: .inlineAITranslateShortcutModifiers)
+        }
+    }
+
+    var inlineAITranslationTarget: AITranslationTarget {
+        get {
+            guard let value = string(forKey: .inlineAITranslationTarget),
+                  let target = AITranslationTarget(rawValue: value) else {
+                return DefaultSettings.inlineAITranslationTarget
+            }
+            return target
+        }
+        set { setString(newValue.rawValue, forKey: .inlineAITranslationTarget) }
     }
 
     private func positiveInteger(forKey key: Key, defaultValue: Int) -> Int {

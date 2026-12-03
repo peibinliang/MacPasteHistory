@@ -1,31 +1,57 @@
 import Carbon
 import Foundation
 
-final class InlineAIPolishShortcutService {
-    private static let hotKeySignature: OSType = 0x4149504C // 'AIPL'
+struct InlineAIShortcutDescriptor: @unchecked Sendable {
+    let action: GlobalShortcutAction
+    let hotKeySignature: OSType
+    let defaultShortcut: ShortcutConfiguration
+    let isEnabledKeyPath: WritableKeyPath<UserDefaultsConfig, Bool>
+    let configurationKeyPath: WritableKeyPath<UserDefaultsConfig, ShortcutConfiguration>
 
+    static let polish = InlineAIShortcutDescriptor(
+        action: .inlineAIPolish,
+        hotKeySignature: 0x4149504C, // 'AIPL'
+        defaultShortcut: .inlineAIPolishDefault,
+        isEnabledKeyPath: \.inlineAIPolishEnabled,
+        configurationKeyPath: \.inlineAIPolishShortcutConfiguration
+    )
+
+    static let translate = InlineAIShortcutDescriptor(
+        action: .inlineAITranslate,
+        hotKeySignature: 0x41495452, // 'AITR'
+        defaultShortcut: .inlineAITranslateDefault,
+        isEnabledKeyPath: \.inlineAITranslateEnabled,
+        configurationKeyPath: \.inlineAITranslateShortcutConfiguration
+    )
+}
+
+final class InlineAIPolishShortcutService {
     private let logger = Logger(category: "InlineAIPolishShortcutService")
     private var config: UserDefaultsConfig
+    private let descriptor: InlineAIShortcutDescriptor
     private let registrationManager: any MultiShortcutRegistrationManaging
     private(set) var registrationState: ShortcutRegistrationState = .unregistered
     var onShortcutTriggered: (() -> Void)?
 
     init(
         config: UserDefaultsConfig = UserDefaultsConfig(),
+        descriptor: InlineAIShortcutDescriptor = .polish,
         registrationManager: (any MultiShortcutRegistrationManaging)? = nil
     ) {
         self.config = config
+        self.descriptor = descriptor
         if let registrationManager {
             self.registrationManager = registrationManager
         } else if config.isIsolatedQASession {
             self.registrationManager = IsolatedQAMultiShortcutRegistrationManager()
         } else {
             self.registrationManager = CarbonMultiShortcutRegistrationManager(
-                backend: SystemCarbonHotKeyBackend(signature: Self.hotKeySignature)
+                backend: SystemCarbonHotKeyBackend(signature: descriptor.hotKeySignature)
             )
         }
+        let expectedAction = descriptor.action
         self.registrationManager.eventHandler = { [weak self] action in
-            guard action == .inlineAIPolish,
+            guard action == expectedAction,
                   case .registered = self?.registrationState else {
                 return
             }
@@ -35,36 +61,39 @@ final class InlineAIPolishShortcutService {
 
     @discardableResult
     func syncWithConfiguration() -> ShortcutRegistrationState {
-        guard config.inlineAIPolishEnabled else {
+        guard config[keyPath: descriptor.isEnabledKeyPath] else {
             unregister()
             return registrationState
         }
-        return register(configuration: config.inlineAIPolishShortcutConfiguration, persistOnSuccess: false)
+        return register(
+            configuration: config[keyPath: descriptor.configurationKeyPath],
+            persistOnSuccess: false
+        )
     }
 
     @discardableResult
     func setEnabled(_ isEnabled: Bool, configuration: ShortcutConfiguration) -> ShortcutRegistrationState {
         if isEnabled == false {
             unregister()
-            config.inlineAIPolishEnabled = false
-            config.inlineAIPolishShortcutConfiguration = configuration
+            config[keyPath: descriptor.isEnabledKeyPath] = false
+            config[keyPath: descriptor.configurationKeyPath] = configuration
             return .unregistered
         }
         let state = register(configuration: configuration, persistOnSuccess: true)
         if case .registered = state {
-            config.inlineAIPolishEnabled = true
+            config[keyPath: descriptor.isEnabledKeyPath] = true
         }
         return state
     }
 
     @discardableResult
     func updateConfiguration(_ configuration: ShortcutConfiguration) -> ShortcutRegistrationState {
-        guard config.inlineAIPolishEnabled else {
+        guard config[keyPath: descriptor.isEnabledKeyPath] else {
             guard configuration.isValid else {
                 registrationState = .invalid(configuration)
                 return registrationState
             }
-            config.inlineAIPolishShortcutConfiguration = configuration
+            config[keyPath: descriptor.configurationKeyPath] = configuration
             registrationState = .unregistered
             return registrationState
         }
@@ -73,11 +102,11 @@ final class InlineAIPolishShortcutService {
 
     @discardableResult
     func resetToDefault() -> ShortcutRegistrationState {
-        updateConfiguration(.inlineAIPolishDefault)
+        updateConfiguration(descriptor.defaultShortcut)
     }
 
     func unregister() {
-        registrationManager.unregister(action: .inlineAIPolish)
+        registrationManager.unregister(action: descriptor.action)
         registrationState = .unregistered
     }
 
@@ -97,16 +126,16 @@ final class InlineAIPolishShortcutService {
             previousConfiguration = nil
         }
 
-        registrationManager.unregister(action: .inlineAIPolish)
+        registrationManager.unregister(action: descriptor.action)
         let status = registrationManager.register(
-            action: .inlineAIPolish,
+            action: descriptor.action,
             configuration: configuration
         )
         guard status == noErr else {
-            logger.error("Failed to register inline AI polish shortcut: \(status)")
+            logger.error("Failed to register inline AI shortcut: \(status)")
             if let previousConfiguration,
                registrationManager.register(
-                   action: .inlineAIPolish,
+                   action: descriptor.action,
                    configuration: previousConfiguration
                ) == noErr {
                 registrationState = .registered(previousConfiguration)
@@ -117,10 +146,10 @@ final class InlineAIPolishShortcutService {
         }
 
         if persistOnSuccess {
-            config.inlineAIPolishShortcutConfiguration = configuration
+            config[keyPath: descriptor.configurationKeyPath] = configuration
         }
         registrationState = .registered(configuration)
-        logger.info("Inline AI polish shortcut registered: \(configuration.displayLabel)")
+        logger.info("Inline AI shortcut registered: \(configuration.displayLabel)")
         return registrationState
     }
 

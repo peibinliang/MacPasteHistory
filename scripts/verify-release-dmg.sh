@@ -3,8 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
-EXPECTED_VERSION="1.1.2"
-EXPECTED_BUILD="11"
+EXPECTED_VERSION="1.1.3"
+EXPECTED_BUILD="12"
 
 dmg_path=""
 candidate_name=""

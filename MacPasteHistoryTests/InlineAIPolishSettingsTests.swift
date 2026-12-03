@@ -32,6 +32,15 @@ final class InlineAIPolishSettingsTests: XCTestCase {
                 modifiers: UInt32(controlKey | cmdKey)
             )
         )
+        XCTAssertFalse(config.inlineAITranslateEnabled)
+        XCTAssertEqual(config.inlineAITranslationTarget, .english)
+        XCTAssertEqual(
+            config.inlineAITranslateShortcutConfiguration,
+            ShortcutConfiguration(
+                keyCode: UInt32(kVK_ANSI_T),
+                modifiers: UInt32(controlKey | cmdKey)
+            )
+        )
     }
 
     func testEnableAndCustomizeInlinePolishShortcut_shouldRegisterPersistAndExposePermissionNotice() {
@@ -84,8 +93,44 @@ final class InlineAIPolishSettingsTests: XCTestCase {
         XCTAssertNotNil(viewModel.inlineAIPolishShortcutMessage)
     }
 
+    func testEnableCustomizeTargetAndCrossConflictForInlineTranslation() {
+        let polishManager = SpyMultiShortcutRegistrationManager()
+        let translateManager = SpyMultiShortcutRegistrationManager()
+        let polishService = InlineAIPolishShortcutService(
+            config: config,
+            descriptor: .polish,
+            registrationManager: polishManager
+        )
+        let translateService = InlineAIPolishShortcutService(
+            config: config,
+            descriptor: .translate,
+            registrationManager: translateManager
+        )
+        let viewModel = makeViewModel(
+            inlineService: polishService,
+            inlineTranslateService: translateService,
+            hasAccessibilityPermission: false
+        )
+
+        viewModel.updateInlineAIPolishEnabled(true)
+        viewModel.updateInlineAITranslateEnabled(true)
+        viewModel.updateInlineAITranslationTarget(.korean)
+
+        XCTAssertTrue(viewModel.inlineAITranslateEnabled)
+        XCTAssertTrue(config.inlineAITranslateEnabled)
+        XCTAssertTrue(viewModel.isInlineAITranslatePermissionRequired)
+        XCTAssertEqual(config.inlineAITranslationTarget, .korean)
+        XCTAssertEqual(translateManager.registered[.inlineAITranslate], .inlineAITranslateDefault)
+
+        // Attempting to bind translate shortcut to the active polish shortcut must reject as conflict.
+        viewModel.updateInlineAITranslateShortcut(.inlineAIPolishDefault)
+        XCTAssertEqual(viewModel.inlineAITranslateShortcutConfiguration, .inlineAITranslateDefault)
+        XCTAssertNotNil(viewModel.inlineAITranslateShortcutMessage)
+    }
+
     private func makeViewModel(
         inlineService: InlineAIPolishShortcutService,
+        inlineTranslateService: InlineAIPolishShortcutService? = nil,
         hasAccessibilityPermission: Bool
     ) -> SettingsViewModel {
         SettingsViewModel(
@@ -99,6 +144,7 @@ final class InlineAIPolishSettingsTests: XCTestCase {
                 registrationManager: SpyMultiShortcutRegistrationManager()
             ),
             inlineAIPolishShortcutService: inlineService,
+            inlineAITranslateShortcutService: inlineTranslateService,
             accessibilityPermissionService: StubAccessibilityPermissionService(
                 isGranted: hasAccessibilityPermission
             )

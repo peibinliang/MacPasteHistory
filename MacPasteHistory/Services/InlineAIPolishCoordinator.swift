@@ -1,6 +1,11 @@
 import AppKit
 import Foundation
 
+enum InlineAIOperation: Equatable {
+    case polish
+    case translate
+}
+
 enum InlineAIPolishOutcome: Equatable {
     case pastedAndRestoredClipboard
     case cancelled
@@ -32,6 +37,7 @@ final class InlineAIPolishCoordinator {
     private let snapshotter: any PasteboardSnapshotting
     private let restorationState: ClipboardRestorationState
     private let polishingService: any AITextPolishingServing
+    private let translationService: any AITextTranslationServing
     private let credentialStore: any AICredentialStoring
     private let accessibilityPermissionService: any AccessibilityPermissionServing
     private let pasteSender: any PasteCommandDispatching
@@ -44,6 +50,7 @@ final class InlineAIPolishCoordinator {
     private let pasteRestoreDelay: Duration
 
     private var activeTask: Task<InlineAIPolishOutcome, Never>?
+    private var activeOperation: InlineAIOperation?
     private(set) var lastOutcome: InlineAIPolishOutcome?
 
     init(
@@ -51,6 +58,7 @@ final class InlineAIPolishCoordinator {
         snapshotter: any PasteboardSnapshotting,
         restorationState: ClipboardRestorationState,
         polishingService: any AITextPolishingServing,
+        translationService: any AITextTranslationServing = AITextTranslationService(),
         credentialStore: any AICredentialStoring,
         accessibilityPermissionService: any AccessibilityPermissionServing,
         pasteSender: any PasteCommandDispatching,
@@ -69,6 +77,7 @@ final class InlineAIPolishCoordinator {
         self.snapshotter = snapshotter
         self.restorationState = restorationState
         self.polishingService = polishingService
+        self.translationService = translationService
         self.credentialStore = credentialStore
         self.accessibilityPermissionService = accessibilityPermissionService
         self.pasteSender = pasteSender
@@ -82,38 +91,60 @@ final class InlineAIPolishCoordinator {
     }
 
     func triggerFromShortcut() {
-        if activeTask != nil {
-            cancelActiveExecution()
-            return
-        }
-        activeTask = Task { [weak self] in
-            guard let self else { return .cancelled }
-            let outcome = await self.performInlinePolish()
-            self.lastOutcome = outcome
-            self.activeTask = nil
-            return outcome
-        }
+        trigger(operation: .polish)
+    }
+
+    func triggerTranslateFromShortcut() {
+        trigger(operation: .translate)
     }
 
     @discardableResult
     func runForTesting() async -> InlineAIPolishOutcome {
-        let outcome = await performInlinePolish()
+        let outcome = await performInlineOperation(.polish)
+        lastOutcome = outcome
+        return outcome
+    }
+
+    @discardableResult
+    func runTranslateForTesting() async -> InlineAIPolishOutcome {
+        let outcome = await performInlineOperation(.translate)
         lastOutcome = outcome
         return outcome
     }
 
     func cancelActiveExecution() {
+        let cancelledOperation = activeOperation
         activeTask?.cancel()
         activeTask = nil
+        activeOperation = nil
         lastOutcome = .cancelled
+        let messageKey = cancelledOperation == .translate
+            ? "ai.inline-translate.hud.cancelled"
+            : "ai.inline-polish.hud.cancelled"
         hudPresenter.showWarning(
-            message: L10n.string("ai.inline-polish.hud.cancelled"),
+            message: L10n.string(messageKey),
             actionTitle: nil,
             onAction: nil
         )
     }
 
-    private func performInlinePolish() async -> InlineAIPolishOutcome {
+    private func trigger(operation: InlineAIOperation) {
+        if activeTask != nil {
+            cancelActiveExecution()
+            return
+        }
+        activeOperation = operation
+        activeTask = Task { [weak self] in
+            guard let self else { return .cancelled }
+            let outcome = await self.performInlineOperation(operation)
+            self.lastOutcome = outcome
+            self.activeTask = nil
+            self.activeOperation = nil
+            return outcome
+        }
+    }
+
+    private func performInlineOperation(_ operation: InlineAIOperation) async -> InlineAIPolishOutcome {
         if let blockedOutcome = validatePrerequisites() {
             return blockedOutcome
         }
@@ -134,7 +165,7 @@ final class InlineAIPolishCoordinator {
         }
         if configProvider().filterSensitiveContent,
            SensitiveContentDetector.isSensitive(selectedText) {
-            logger.info("Skipped inline AI polish because sensitive content was detected")
+            logger.info("Skipped inline AI operation because sensitive content was detected")
             hudPresenter.showWarning(
                 message: L10n.string("ai.inline-polish.hud.sensitive-blocked"),
                 actionTitle: nil,
@@ -143,7 +174,11 @@ final class InlineAIPolishCoordinator {
             return .skippedSensitiveContent
         }
 
-        return await polishAndReplaceSelection(selectedText: selectedText, originPID: originPID)
+        return await transformAndReplaceSelection(
+            selectedText: selectedText,
+            originPID: originPID,
+            operation: operation
+        )
     }
 
     private func validatePrerequisites() -> InlineAIPolishOutcome? {
@@ -221,19 +256,25 @@ final class InlineAIPolishCoordinator {
         }
     }
 
-    private func polishAndReplaceSelection(
+    private func transformAndReplaceSelection(
         selectedText: String,
-        originPID: pid_t
+        originPID: pid_t,
+        operation: InlineAIOperation
     ) async -> InlineAIPolishOutcome {
-        hudPresenter.showPolishing { [weak self] in
+        let target = configProvider().inlineAITranslationTarget
+        let progressMessage = progressHUDMessage(for: operation, target: target)
+        hudPresenter.showProcessing(message: progressMessage) { [weak self] in
             self?.cancelActiveExecution()
         }
-        logger.info("Starting inline AI polish, input length: \(selectedText.count)")
+        logger.info("Starting inline AI operation, input length: \(selectedText.count)")
 
-        let polishedText: String
+        let transformedText: String
         do {
-            let outcome = try await polishingService.polish(selectedText)
-            polishedText = outcome.text
+            transformedText = try await executeRemoteOperation(
+                operation,
+                text: selectedText,
+                target: target
+            )
         } catch is CancellationError {
             return .cancelled
         } catch let error as ContentActionError {
@@ -258,10 +299,47 @@ final class InlineAIPolishCoordinator {
             return .abortedFocusChanged
         }
 
-        return await writePasteAndRestoreClipboard(polishedText: polishedText)
+        let successKey = operation == .translate
+            ? "ai.inline-translate.hud.succeeded"
+            : "ai.inline-polish.hud.succeeded"
+        return await writePasteAndRestoreClipboard(
+            outputText: transformedText,
+            successMessage: L10n.string(successKey)
+        )
     }
 
-    private func writePasteAndRestoreClipboard(polishedText: String) async -> InlineAIPolishOutcome {
+    private func executeRemoteOperation(
+        _ operation: InlineAIOperation,
+        text: String,
+        target: AITranslationTarget
+    ) async throws -> String {
+        switch operation {
+        case .polish:
+            return try await polishingService.polish(text).text
+        case .translate:
+            return try await translationService.translate(text, target: target).text
+        }
+    }
+
+    private func progressHUDMessage(
+        for operation: InlineAIOperation,
+        target: AITranslationTarget
+    ) -> String {
+        switch operation {
+        case .polish:
+            return L10n.string("ai.inline-polish.hud.polishing")
+        case .translate:
+            return String(
+                format: L10n.string("ai.inline-translate.hud.translating"),
+                L10n.string(target.titleKey)
+            )
+        }
+    }
+
+    private func writePasteAndRestoreClipboard(
+        outputText: String,
+        successMessage: String
+    ) async -> InlineAIPolishOutcome {
         restorationState.beginSuppression()
         let priorSnapshot = snapshotter.captureSnapshot()
         defer {
@@ -269,7 +347,7 @@ final class InlineAIPolishCoordinator {
             restorationState.endSuppression(ignoringUpToChangeCount: snapshotter.changeCount)
         }
 
-        guard snapshotter.writePlainText(polishedText),
+        guard snapshotter.writePlainText(outputText),
               pasteSender.sendPasteCommand() else {
             let message = L10n.string("ai.inline-polish.hud.paste-failed")
             hudPresenter.showFailed(message: message)
@@ -277,8 +355,8 @@ final class InlineAIPolishCoordinator {
         }
 
         try? await Task.sleep(for: pasteRestoreDelay)
-        logger.info("Inline AI polish pasted and restored clipboard, output length: \(polishedText.count)")
-        hudPresenter.showSucceeded(message: L10n.string("ai.inline-polish.hud.succeeded"))
+        logger.info("Inline AI operation pasted and restored clipboard, output length: \(outputText.count)")
+        hudPresenter.showSucceeded(message: successMessage)
         return .pastedAndRestoredClipboard
     }
 }

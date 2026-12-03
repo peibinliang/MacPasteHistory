@@ -129,6 +129,7 @@ struct SettingsView: View {
                 case .ai:
                     aiConfigurationSection
                     aiInlinePolishSection
+                    aiInlineTranslateSection
                     aiUsageSection
                 case .storage:
                     retentionSection
@@ -362,6 +363,57 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
             if viewModel.isInlineAIPolishPermissionRequired {
+                HStack {
+                    Text(L10n.string("ai.inline-polish.permission-required"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button(L10n.string("Open System Settings")) {
+                        viewModel.openAccessibilitySettings()
+                    }
+                }
+            }
+        }
+    }
+
+    private var aiInlineTranslateSection: some View {
+        Section(L10n.string("ai.inline-translate.section-title")) {
+            Toggle(L10n.string("ai.inline-translate.enable"), isOn: $viewModel.inlineAITranslateEnabled)
+                .onChange(of: viewModel.inlineAITranslateEnabled) { _, isEnabled in
+                    viewModel.updateInlineAITranslateEnabled(isEnabled)
+                }
+            Text(L10n.string("ai.inline-translate.description"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Picker(
+                L10n.string("ai.inline-translate.target-language"),
+                selection: $viewModel.inlineAITranslationTarget
+            ) {
+                ForEach(AITranslationTarget.allCases) { target in
+                    Text(L10n.string(target.titleKey)).tag(target)
+                }
+            }
+            .onChange(of: viewModel.inlineAITranslationTarget) { _, target in
+                viewModel.updateInlineAITranslationTarget(target)
+            }
+            HStack {
+                Text(L10n.string("ai.inline-translate.shortcut-label"))
+                Spacer()
+                ShortcutRecorderView(shortcut: $viewModel.inlineAITranslateShortcutConfiguration) { shortcut in
+                    viewModel.updateInlineAITranslateShortcut(shortcut)
+                }
+                Button {
+                    viewModel.resetInlineAITranslateShortcut()
+                } label: {
+                    Label(L10n.string("Reset"), systemImage: "arrow.counterclockwise")
+                }
+            }
+            if let message = viewModel.inlineAITranslateShortcutMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            if viewModel.isInlineAITranslatePermissionRequired {
                 HStack {
                     Text(L10n.string("ai.inline-polish.permission-required"))
                         .font(.caption)
