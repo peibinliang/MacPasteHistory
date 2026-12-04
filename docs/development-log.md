@@ -2,6 +2,11 @@
 
 ## 2026-12-04
 
+### V1.1.4-fix（Build 14）修复版构建、签名打包与发布
+
+- 基于提交 `a7c86cf` 构建 Universal Release `1.1.4 (14)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.4-14.dmg`（SHA-256 `36d504632e7efd141190308f8b59fb5465ab2529ff47ecb15fc3cf43294e8ea0`，应用树摘要 `c1b382493359f775bcf0d930e71ffecc16335ccc9a56502e2bbbbca5bea1998c`）与 `MacPasteHistory-1.1.4-14.zip`（SHA-256 `0d3a40c22eb1f845311b103417a85b56ec1b639855676d905884093df5a83f0d`）。
+- 创建并推送标签 `v1.1.4-fix`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 修复截图快捷键冲突静默失效与截长图多屏/高分屏坐标偏移问题
 
 - **问题现象**：
