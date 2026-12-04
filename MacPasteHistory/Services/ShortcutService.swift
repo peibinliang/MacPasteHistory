@@ -121,6 +121,13 @@ final class CarbonShortcutRegistrationManager: ShortcutRegistrationManaging {
     func register(keyCode: UInt32, modifiers: UInt32) -> OSStatus {
         unregister()
 
+        if SystemSymbolicHotKeyConflictDetector.conflictsWithEnabledSystemHotKey(
+            keyCode: keyCode,
+            modifiers: modifiers
+        ) {
+            return OSStatus(eventHotKeyExistsErr)
+        }
+
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
@@ -142,7 +149,8 @@ final class CarbonShortcutRegistrationManager: ShortcutRegistrationManaging {
                 )
                 guard result == noErr else { return OSStatus(eventNotHandledErr) }
 
-                if receivedID.id == HotKeyID.showHistory.id {
+                if receivedID.signature == HotKeyID.showHistory.signature
+                    && receivedID.id == HotKeyID.showHistory.id {
                     NotificationCenter.default.post(name: .globalShortcutPressed, object: nil)
                     return noErr
                 }
@@ -164,7 +172,7 @@ final class CarbonShortcutRegistrationManager: ShortcutRegistrationManaging {
             modifiers,
             HotKeyID.showHistory,
             GetEventDispatcherTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &hotKeyRef
         )
 

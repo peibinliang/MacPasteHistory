@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED_BUNDLE_ID="com.peibin.MacPasteHistory"
 EXPECTED_VERSION="1.1.4"
-EXPECTED_BUILD="13"
+EXPECTED_BUILD="14"
 
 app_path=""
 output_path=""
@@ -17,11 +17,11 @@ usage() {
 Usage: scripts/build-release-dmg.sh \
   [--allow-adhoc] \
   --app /absolute/path/to/粘易.app \
-  --output /absolute/path/to/MacPasteHistory-1.1.4-13-rc.<sha>.dmg
+  --output /absolute/path/to/MacPasteHistory-1.1.4-14-rc.<sha>.dmg
 
 Build and verify an immutable V1.1 DMG. The app and output parent must be
 physical paths. Neither the DMG nor its adjacent checksum may already exist.
-Final MacPasteHistory-1.1.4-13.dmg output requires --formal verification by
+Final MacPasteHistory-1.1.4-14.dmg output requires --formal verification by
 default unless an explicit --allow-adhoc release waiver is supplied.
 EOF
 }
@@ -181,8 +181,8 @@ printf '%s  %s\n' "$staged_dmg_digest" "$(basename "$staged_dmg")" >"$staged_che
 "$REPO_ROOT/scripts/verify-exact-sha256-file.py" "$staged_dmg" "$staged_checksum" >/dev/null
 
 output_name="$(basename "$output_path")"
-if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.4-13-(rc\.([0-9a-f]{12}))\.dmg$ ]]; then
-    [[ "$allow_adhoc" -eq 0 ]] || fail "--allow-adhoc is only valid for final MacPasteHistory-1.1.4-13.dmg output"
+if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.4-14-(rc\.([0-9a-f]{12}))\.dmg$ ]]; then
+    [[ "$allow_adhoc" -eq 0 ]] || fail "--allow-adhoc is only valid for final MacPasteHistory-1.1.4-14.dmg output"
     candidate_name="${BASH_REMATCH[1]}"
     expected_commit="${BASH_REMATCH[2]}"
     "$REPO_ROOT/scripts/verify-release-dmg.sh" \
@@ -190,7 +190,7 @@ if [[ "$output_name" =~ ^MacPasteHistory-1\.1\.4-13-(rc\.([0-9a-f]{12}))\.dmg$ ]
         --expected-commit "$expected_commit" \
         --expected-app-digest "$source_digest" \
         "$staged_dmg" >/dev/null
-elif [[ "$output_name" == "MacPasteHistory-1.1.4-13.dmg" ]]; then
+elif [[ "$output_name" == "MacPasteHistory-1.1.4-14.dmg" ]]; then
     if [[ "$allow_adhoc" -eq 1 ]]; then
         "$REPO_ROOT/scripts/verify-release-dmg.sh" \
             --allow-adhoc \

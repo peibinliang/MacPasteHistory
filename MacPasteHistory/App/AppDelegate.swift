@@ -851,8 +851,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showWindow(_ controller: NSWindowController) {
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
+        controller.showWindow(nil)
+        controller.window?.orderFrontRegardless()
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 }

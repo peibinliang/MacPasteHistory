@@ -33,7 +33,11 @@ final class ScreenshotWorkbenchWindowController: NSObject, ScreenshotWorkbenchPr
         workbenchPanel.contentView = NSHostingView(
             rootView: ScreenshotWorkbenchView(viewModel: viewModel)
         )
-        positionNearMouseScreen(workbenchPanel, size: initialSize)
+        positionNearMouseScreen(
+            workbenchPanel,
+            size: initialSize,
+            anchorPoint: viewModel.payload.selectionHint?.releaseAppKitPoint
+        )
         panel = workbenchPanel
 
         expansionCancellable = viewModel.$isTextSectionExpanded
@@ -43,7 +47,9 @@ final class ScreenshotWorkbenchWindowController: NSObject, ScreenshotWorkbenchPr
                 self?.resizeForTextSection(isExpanded: isExpanded)
             }
 
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
+        workbenchPanel.orderFrontRegardless()
         workbenchPanel.makeKeyAndOrderFront(nil)
     }
 
@@ -88,9 +94,13 @@ final class ScreenshotWorkbenchWindowController: NSObject, ScreenshotWorkbenchPr
         workbenchPanel.setFrame(targetFrame, display: true, animate: true)
     }
 
-    private func positionNearMouseScreen(_ targetPanel: NSPanel, size: NSSize) {
-        let mouseLocation = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouseLocation) } ?? NSScreen.main
+    private func positionNearMouseScreen(
+        _ targetPanel: NSPanel,
+        size: NSSize,
+        anchorPoint: CGPoint? = nil
+    ) {
+        let referencePoint = anchorPoint ?? NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(referencePoint) } ?? NSScreen.main
         guard let visibleFrame = screen?.visibleFrame else {
             targetPanel.center()
             return
@@ -118,7 +128,7 @@ private final class ScreenshotWorkbenchPanel: NSPanel {
     init(contentRect: NSRect) {
         super.init(
             contentRect: contentRect,
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -128,7 +138,7 @@ private final class ScreenshotWorkbenchPanel: NSPanel {
         standardWindowButton(.miniaturizeButton)?.isHidden = true
         standardWindowButton(.zoomButton)?.isHidden = true
         isFloatingPanel = true
-        level = .floating
+        level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
         isMovableByWindowBackground = true

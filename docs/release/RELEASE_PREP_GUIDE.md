@@ -317,7 +317,7 @@ scripts/verify-release-app-signature.sh --build --allow-adhoc
 
 3. **版本号确认**:
    - `CFBundleShortVersionString`: `1.1.4`
-   - `CFBundleVersion`: `13`
+   - `CFBundleVersion`: `14`
 
 4. 校验 Info.plist、发布指南和人工 QA 模板中的版本/构建号声明一致：
 
@@ -338,7 +338,7 @@ scripts/verify-release-version-build.sh
 - [x] Release 配置构建成功
 - [x] `SWIFT_OPTIMIZATION_LEVEL = -O`
 - [x] `ENABLE_DEBUG_DYLIB_SUPPORT = NO`
-- [x] 版本号为 `1.1.4 (13)`
+- [x] 版本号为 `1.1.4 (14)`
 - [x] `LSUIElement = true`
 
 ---
@@ -577,11 +577,11 @@ bundle 的内嵌 symlink，以及不在隔离解压根目录内的规范化 app 
 ```bash
 scripts/verify-sparkle-appcast.sh \
   --appcast docs/appcast.xml \
-  --archive /absolute/path/to/v1.1.4-final-release/MacPasteHistory-1.1.4-13.zip \
+  --archive /absolute/path/to/v1.1.4-final-release/MacPasteHistory-1.1.4-14.zip \
   --expected-public-key "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' MacPasteHistory/Resources/Info.plist)" \
   --expected-version 1.1.4 \
-  --expected-build 13 \
-  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.4/MacPasteHistory-1.1.4-13.zip \
+  --expected-build 14 \
+  --expected-url https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.4-fix/MacPasteHistory-1.1.4-14.zip \
   --require-cryptographic-signature
 ```
 
@@ -1165,7 +1165,7 @@ scripts/release-readiness-report.sh --output build/release-readiness-report.md
 scripts/release-readiness-report.sh \
   --manual-record build/manual-release-qa-session/<timestamp>-<commit>/manual-qa-record.md \
   --qa-session build/manual-release-qa-session/<timestamp>-<commit> \
-  --formal-update-archive /absolute/path/to/v1.1.4-final-release/MacPasteHistory-1.1.4-13.zip \
+  --formal-update-archive /absolute/path/to/v1.1.4-final-release/MacPasteHistory-1.1.4-14.zip \
   --appcast docs/appcast.xml \
   --output build/release-readiness-report.md \
   --json-output build/release-readiness-report.json \
@@ -1235,7 +1235,7 @@ scripts/validate-manual-qa-record.sh --allow-adhoc docs/release/manual-qa-record
 
 - **应用名称**: MacPasteHistory
 - **Bundle ID**: `com.peibin.MacPasteHistory`
-- **版本**: 1.1.4 (13)
+- **版本**: 1.1.4 (14)
 - **最低 macOS 版本**: 14.0 Sonoma
 - **分发渠道**: ☐ App Store  /  ⚩ 自有网站 + DMG
 - **截图规范**: 当前仓库提供 4 张 5760 × 3600 PNG 截图素材；最终上传前按目标渠道裁切或导出目标尺寸

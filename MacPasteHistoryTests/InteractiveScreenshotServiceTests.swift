@@ -110,6 +110,57 @@ final class InteractiveScreenshotServiceTests: XCTestCase {
         XCTAssertTrue(result.text.uppercased().contains("MACPASTE"))
     }
 
+    func testCursorSelectionSamplerRecordsDragRectAndHonors1xExternalDisplayBackingScale() throws {
+        var sampler = CursorSelectionSampler()
+        sampler.recordSample(point: CGPoint(x: -2_062, y: 1_815), isPrimaryButtonPressed: false)
+        sampler.recordSample(point: CGPoint(x: -2_062, y: 1_815), isPrimaryButtonPressed: true)
+        sampler.recordSample(point: CGPoint(x: -1_800, y: 1_780), isPrimaryButtonPressed: true)
+        sampler.recordSample(point: CGPoint(x: -1_574, y: 1_743), isPrimaryButtonPressed: false)
+
+        let hint = try XCTUnwrap(sampler.buildHint { point in
+            XCTAssertEqual(point.x, -1_574, accuracy: 0.5)
+            XCTAssertEqual(point.y, 1_743, accuracy: 0.5)
+            return (displayID: 3, backingScaleFactor: 1.0)
+        })
+        XCTAssertEqual(hint.displayID, 3)
+        XCTAssertEqual(hint.backingScaleFactor, 1.0)
+        let dragRect = try XCTUnwrap(hint.dragAppKitRect)
+        XCTAssertEqual(dragRect.origin.x, -2_062, accuracy: 0.5)
+        XCTAssertEqual(dragRect.origin.y, 1_743, accuracy: 0.5)
+        XCTAssertEqual(dragRect.width, 488, accuracy: 0.5)
+        XCTAssertEqual(dragRect.height, 72, accuracy: 0.5)
+
+        // Even if PNG carries high physical DPI (e.g., 144 DPI on a 28-inch 4K 1x display),
+        // decodePayload must prioritize the screen's real 1.0 backingScaleFactor.
+        let hiDPIPNG = try Self.makeHighDPI1xPNGData(width: 488, height: 72)
+        let decoded = try XCTUnwrap(InteractiveScreenshotService.decodePayload(from: hiDPIPNG, selectionHint: hint))
+        XCTAssertEqual(decoded.pointSize.width, 488, accuracy: 0.5)
+        XCTAssertEqual(decoded.pointSize.height, 72, accuracy: 0.5)
+    }
+
+    private static func makeHighDPI1xPNGData(width: Int, height: Int) throws -> Data {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw InteractiveScreenshotError.invalidImageData
+        }
+        // Setting size smaller than pixelsWide simulates 144 DPI metadata inside PNG
+        rep.size = NSSize(width: width / 2, height: height / 2)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            throw InteractiveScreenshotError.invalidImageData
+        }
+        return pngData
+    }
+
     static func makeSamplePNGData(width: Int, height: Int) throws -> Data {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,

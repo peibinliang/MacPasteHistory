@@ -42,12 +42,21 @@ struct SystemScreenRegionCaptureService: ScreenRegionCapturing {
         }
         let filter = SCContentFilter(display: scDisplay, excludingWindows: excludedWindows)
 
-        let scale = max(1.0, backingScaleFactor)
+        let pixelScale = filter.pointPixelScale > 0
+            ? CGFloat(filter.pointPixelScale)
+            : max(1.0, backingScaleFactor)
+        let logicalWidth = filter.contentRect.width > 0
+            ? filter.contentRect.width
+            : CGFloat(scDisplay.width)
+        let logicalHeight = filter.contentRect.height > 0
+            ? filter.contentRect.height
+            : CGFloat(scDisplay.height)
         let streamConfig = SCStreamConfiguration()
-        streamConfig.width = max(64, Int((CGFloat(scDisplay.width) * scale).rounded()))
-        streamConfig.height = max(64, Int((CGFloat(scDisplay.height) * scale).rounded()))
+        streamConfig.width = max(64, Int((logicalWidth * pixelScale).rounded()))
+        streamConfig.height = max(64, Int((logicalHeight * pixelScale).rounded()))
+        streamConfig.captureResolution = .best
         streamConfig.showsCursor = false
-        streamConfig.scalesToFit = false
+        streamConfig.scalesToFit = true
 
         do {
             return try await SCScreenshotManager.captureImage(
@@ -82,8 +91,9 @@ struct SystemScreenRegionCaptureService: ScreenRegionCapturing {
         streamConfig.sourceRect = region.displayLocalTopLeftRect
         streamConfig.width = max(32, region.pixelWidth)
         streamConfig.height = max(32, region.pixelHeight)
+        streamConfig.captureResolution = .best
         streamConfig.showsCursor = false
-        streamConfig.scalesToFit = false
+        streamConfig.scalesToFit = true
 
         do {
             return try await SCScreenshotManager.captureImage(

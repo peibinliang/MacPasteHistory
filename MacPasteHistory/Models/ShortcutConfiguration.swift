@@ -21,11 +21,21 @@ struct ShortcutConfiguration: Codable, Equatable {
     )
 
     static let screenshotWorkbenchDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_A),
+        modifiers: UInt32(controlKey | shiftKey | cmdKey)
+    )
+
+    static let screenshotOCRDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_O),
+        modifiers: UInt32(controlKey | shiftKey | cmdKey)
+    )
+
+    static let legacyV114ScreenshotWorkbenchDefault = ShortcutConfiguration(
         keyCode: UInt32(kVK_ANSI_S),
         modifiers: UInt32(controlKey | cmdKey)
     )
 
-    static let screenshotOCRDefault = ShortcutConfiguration(
+    static let legacyV114ScreenshotOCRDefault = ShortcutConfiguration(
         keyCode: UInt32(kVK_ANSI_O),
         modifiers: UInt32(controlKey | cmdKey)
     )

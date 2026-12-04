@@ -134,6 +134,77 @@ final class ScrollingScreenshotTests: XCTestCase {
         XCTAssertEqual(located.appKitScreenRect.origin.y, 170, accuracy: 2)
     }
 
+    func testRegionLocatorLocksExactCoordinatesOnNegativeOriginSecondary4KDisplayWithSparseContent() throws {
+        let fullW = 3_840
+        let fullH = 2_160
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: fullW,
+            height: fullH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return XCTFail("Failed to allocate 4K test context")
+        }
+        // Dark left pane + mostly uniform white right pane (classic reproduction where old 8x8 locator failed)
+        ctx.setFillColor(CGColor(red: 0.12, green: 0.12, blue: 0.14, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 1_500, height: fullH))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 1_500, y: 0, width: fullW - 1_500, height: fullH))
+        // Sparse thin text lines inside top-left (1778, 543, 488, 72) -> CG bottom-left y = 2160 - 543 - 72 = 1545
+        ctx.setFillColor(CGColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1))
+        for row in stride(from: 10, to: 62, by: 22) {
+            ctx.fill(CGRect(x: 1_795, y: 1_545 + row, width: 320, height: 11))
+        }
+        // Add vertical border at x = 1782 so X has a unique horizontal anchor even without drag hint
+        ctx.fill(CGRect(x: 1_782, y: 1_548, width: 3, height: 60))
+
+        let fullDisplay = try XCTUnwrap(ctx.makeImage())
+        let template = try XCTUnwrap(fullDisplay.cropping(to: CGRect(x: 1_778, y: 543, width: 488, height: 72)))
+
+        // Secondary left monitor AppKit frame: (-3840, 198, 3840, 2160) -> maxY = 2358
+        let secondaryScreenFrame = CGRect(x: -3_840, y: 198, width: 3_840, height: 2_160)
+
+        // 1. With drag hint (even slightly jittered by 4pt), must refine to exact 0px error:
+        //    true AppKit rect = (-2062, 1743, 488, 72)
+        let hint = ScreenshotSelectionHint(
+            displayID: 3,
+            dragAppKitRect: CGRect(x: -2_059, y: 1_740, width: 491, height: 74),
+            releaseAppKitPoint: CGPoint(x: -1_574, y: 1_743),
+            backingScaleFactor: 1.0
+        )
+        let hintedLocated = ScrollingRegionLocator.locateRegion(
+            templateCGImage: template,
+            templatePointSize: CGSize(width: 488, height: 72),
+            in: fullDisplay,
+            displayID: 3,
+            screenFrame: secondaryScreenFrame,
+            selectionHint: hint
+        )
+        XCTAssertTrue(hintedLocated.didMatchExactPixels)
+        XCTAssertEqual(hintedLocated.displayLocalTopLeftRect.origin.x, 1_778, accuracy: 1)
+        XCTAssertEqual(hintedLocated.displayLocalTopLeftRect.origin.y, 543, accuracy: 1)
+        XCTAssertEqual(hintedLocated.appKitScreenRect.origin.x, -2_062, accuracy: 1)
+        XCTAssertEqual(hintedLocated.appKitScreenRect.origin.y, 1_743, accuracy: 1)
+
+        // 2. Even WITHOUT drag hint (e.g. initiated later from workbench), upgraded multi-scale locator must find (1778, 543)
+        let unhintedLocated = ScrollingRegionLocator.locateRegion(
+            templateCGImage: template,
+            templatePointSize: CGSize(width: 488, height: 72),
+            in: fullDisplay,
+            displayID: 3,
+            screenFrame: secondaryScreenFrame
+        )
+        XCTAssertTrue(unhintedLocated.didMatchExactPixels)
+        XCTAssertEqual(unhintedLocated.displayLocalTopLeftRect.origin.x, 1_778, accuracy: 1)
+        XCTAssertEqual(unhintedLocated.displayLocalTopLeftRect.origin.y, 543, accuracy: 1)
+        XCTAssertEqual(unhintedLocated.appKitScreenRect.origin.x, -2_062, accuracy: 1)
+        XCTAssertEqual(unhintedLocated.appKitScreenRect.origin.y, 1_743, accuracy: 1)
+    }
+
     func testCoordinatorDirectScrollingAndWorkbenchCancelRestoreFlows() async throws {
         let initialPNG = try InteractiveScreenshotServiceTests.makeSamplePNGData(width: 200, height: 150)
         let longPNG = try InteractiveScreenshotServiceTests.makeSamplePNGData(width: 200, height: 900)

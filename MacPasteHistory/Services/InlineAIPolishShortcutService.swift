@@ -5,8 +5,25 @@ struct InlineAIShortcutDescriptor: @unchecked Sendable {
     let action: GlobalShortcutAction
     let hotKeySignature: OSType
     let defaultShortcut: ShortcutConfiguration
+    let legacyConflictingDefault: ShortcutConfiguration?
     let isEnabledKeyPath: WritableKeyPath<UserDefaultsConfig, Bool>
     let configurationKeyPath: WritableKeyPath<UserDefaultsConfig, ShortcutConfiguration>
+
+    init(
+        action: GlobalShortcutAction,
+        hotKeySignature: OSType,
+        defaultShortcut: ShortcutConfiguration,
+        legacyConflictingDefault: ShortcutConfiguration? = nil,
+        isEnabledKeyPath: WritableKeyPath<UserDefaultsConfig, Bool>,
+        configurationKeyPath: WritableKeyPath<UserDefaultsConfig, ShortcutConfiguration>
+    ) {
+        self.action = action
+        self.hotKeySignature = hotKeySignature
+        self.defaultShortcut = defaultShortcut
+        self.legacyConflictingDefault = legacyConflictingDefault
+        self.isEnabledKeyPath = isEnabledKeyPath
+        self.configurationKeyPath = configurationKeyPath
+    }
 
     static let polish = InlineAIShortcutDescriptor(
         action: .inlineAIPolish,
@@ -28,6 +45,7 @@ struct InlineAIShortcutDescriptor: @unchecked Sendable {
         action: .screenshotWorkbench,
         hotKeySignature: 0x53435742, // 'SCWB'
         defaultShortcut: .screenshotWorkbenchDefault,
+        legacyConflictingDefault: .legacyV114ScreenshotWorkbenchDefault,
         isEnabledKeyPath: \.screenshotWorkbenchEnabled,
         configurationKeyPath: \.screenshotWorkbenchShortcutConfiguration
     )
@@ -36,6 +54,7 @@ struct InlineAIShortcutDescriptor: @unchecked Sendable {
         action: .screenshotOCR,
         hotKeySignature: 0x53434F43, // 'SCOC'
         defaultShortcut: .screenshotOCRDefault,
+        legacyConflictingDefault: .legacyV114ScreenshotOCRDefault,
         isEnabledKeyPath: \.screenshotOCREnabled,
         configurationKeyPath: \.screenshotOCRShortcutConfiguration
     )
@@ -97,10 +116,17 @@ final class InlineAIPolishShortcutService {
             unregister()
             return registrationState
         }
-        return register(
-            configuration: config[keyPath: descriptor.configurationKeyPath],
-            persistOnSuccess: false
-        )
+        let configured = config[keyPath: descriptor.configurationKeyPath]
+        let state = register(configuration: configured, persistOnSuccess: false)
+        if case .conflict = state,
+           let legacyDefault = descriptor.legacyConflictingDefault,
+           configured == legacyDefault,
+           configured != descriptor.defaultShortcut {
+            // v1.1.4 启用开关时持久化了与系统热键或常驻软件冲突的旧默认值（⌃⌘S / ⌃⌘O），
+            // 启动检测到冲突时自动迁移至无冲突的新默认值。
+            return register(configuration: descriptor.defaultShortcut, persistOnSuccess: true)
+        }
+        return state
     }
 
     @discardableResult

@@ -2,6 +2,19 @@
 
 ## 2026-12-04
 
+### 修复截图快捷键冲突静默失效与截长图多屏/高分屏坐标偏移问题
+
+- **问题现象**：
+  - `1.1.4` 开启截图快捷键后，默认“区域截图工作台（`⌃⌘S`）”与“截图提取文字（`⌃⌘O`）”无响应、设置页无冲突提示；在未开启开关时直接录制快捷键不会自动生效；菜单栏无 Dock 模式下截图完成后工作台偶发未置顶获焦。
+  - 截长图功能在双屏（尤其含负坐标副屏、1x 外接 4K 高 PPI 显示器）或大面积纯色/稀疏文本页面上，虚线取景框及拼接区域与实际框选位置严重偏离（跳到屏幕中央或错误坐标）。
+- **根因分析**：
+  - `SystemCarbonHotKeyBackend` 与 `CarbonShortcutRegistrationManager` 调用 `RegisterEventHotKey` 时 `options` 传入了 `0`（非独占）且未检查 macOS `CopySymbolicHotKeys` 系统热键表：`⌃⌘S` 与 macOS 系统默认启用的 Symbolic HotKey 冲突，`⌃⌘O` 易被常驻工具独占占用，非独占注册静默返回 `noErr` 导致漏报冲突且按键被前置截获。
+  - 截长图方面：`InteractiveScreenshotService` 仅依赖 PNG 内嵌物理 DPI（`>= 140`）推断逻辑尺寸，导致 1x 外接高 PPI 4K 屏尺寸被错误缩小一半；`ScrollingCaptureSessionController` 仅截取当前鼠标所在单屏；`ScrollingRegionLocator` 采用 `1/8` 最近邻采样与 `8×8` 稀疏点匹配，细文字行易混叠丢失并触发回退至屏幕正中央；`ScreenRegionCaptureService` 未启用 `scalesToFit = true` 与 `filter.pointPixelScale`。
+- **修复方案与涉及文件**：
+  - 热键与设置（`ShortcutConfiguration.swift`、`PinnedSlotShortcutService.swift`、`ShortcutService.swift`、`InlineAIPolishShortcutService.swift`、`SettingsViewModel.swift`、`SettingsView.swift`）：新增 `SystemSymbolicHotKeyConflictDetector` 并统一改用 `kEventHotKeyExclusive` 注册热键、补齐主热键 `signature` 校验；将主截图工作台与直达 OCR 默认快捷键更新为无冲突的 `⌃⇧⌘A` 与 `⌃⇧⌘O`（对已持久化 `1.1.4` 旧冲突默认值的用户在启动冲突时自动无损迁移）；设置页同步展示启动期热键冲突诊断，并在关闭态下录制新快捷键时自动启用注册。
+  - 截长图坐标与工作台激活（`InteractiveScreenshotService.swift`、`ScreenRegionCaptureService.swift`、`ScrollingRegionLocator.swift`、`ScrollingCaptureSessionController.swift`、`ScreenshotWorkbenchWindowController.swift`、`AppDelegate.swift`）：`screencapture` 增加 `-o` 去除窗口模式阴影边框，选区阶段以 125Hz 采样真实指针拖拽区域与目标屏幕真实 `backingScaleFactor` 生成 `ScreenshotSelectionHint`；`ScrollingRegionLocator` 优先基于拖拽提示做全分辨率 `±28px` 纵横双梯度边缘精配，无提示时采用 `1/4` 高质量面积滤波 + 多候选峰值 + `1:1` 全分辨率窗口精配，并支持 `ScrollingCaptureSessionController` 按提示屏幕优先跨多屏检索；`ScreenshotWorkbenchPanel` 接入 `.nonactivatingPanel`、`level = .popUpMenu` 与 `orderFrontRegardless()`，确保菜单栏模式下稳定置顶获焦。
+- **回归验证与兼容性**：新增并更新 `ScreenshotSettingsTests`、`InteractiveScreenshotServiceTests` 与 `ScrollingScreenshotTests`（覆盖旧默认热键冲突自动迁移、未启用态录制自动开启、1x 高 PPI 4K 屏比例还原及负坐标副屏稀疏文本 0px 误差定位），无需数据库迁移。
+
 ### V1.1.4（Build 13）正式构建、签名打包与发布
 
 - 基于提交 `26ce577` 构建 Universal Release `1.1.4 (13)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.4-13.dmg`（SHA-256 `a11a6b60a8df1d23372045ec0445c8a556c071795f9cd036874c9d5535e05b72`，应用树摘要 `57731e3aad277072ed5ad078b22f23881a3d3ea6a74721d31978ecd12b66eaf0`）与 `MacPasteHistory-1.1.4-13.zip`（SHA-256 `2edcac67253c27c17befd0e4d0286fbbfcf0440ca7a93efd0e990c7fde054657`）。

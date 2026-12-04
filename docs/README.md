@@ -8,6 +8,7 @@ Core development must keep these documents synchronized with code changes. See `
 
 - `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.4` and SQLite Schema V1–V7 evolution.
 - `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.4`).
+- `release/V1.1.4-fix-release-notes.md`: release notes for `v1.1.4-fix (Build 14)` exclusive hotkey conflict detection, low-conflict screenshot defaults, and multi-display/4K scrolling capture coordinate precision hotfix.
 - `release/V1.1.4-release-notes.md`: release notes for `v1.1.4 (Build 13)` Screenshot Workbench, Scrolling Long Capture, Retina Annotations/Mosaic, Pin-to-Screen, and custom AI Role Prompts update.
 - `release/V1.1.3-release-notes.md`: release notes for `v1.1.3 (Build 12)` inline selected-text AI translation update.
 - `release/V1.1.2-release-notes.md`: release notes for `v1.1.2 (Build 11)` inline selected-text AI polishing update.

@@ -635,6 +635,7 @@ struct SettingsView: View {
                     Label(L10n.string("Reset"), systemImage: "arrow.counterclockwise")
                 }
             }
+            .opacity(isEnabled.wrappedValue ? 1.0 : 0.72)
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)

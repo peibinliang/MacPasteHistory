@@ -165,6 +165,34 @@ final class CarbonMultiShortcutRegistrationManager: MultiShortcutRegistrationMan
     }
 }
 
+enum SystemSymbolicHotKeyConflictDetector {
+    private static let modifierMask = UInt32(cmdKey | shiftKey | optionKey | controlKey)
+    private static let invalidSymbolicKeyCode = 65_535
+
+    static func conflictsWithEnabledSystemHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        var unmanagedHotKeys: Unmanaged<CFArray>?
+        let status = CopySymbolicHotKeys(&unmanagedHotKeys)
+        guard status == noErr,
+              let entries = unmanagedHotKeys?.takeRetainedValue() as? [[String: Any]] else {
+            return false
+        }
+        let normalizedModifiers = modifiers & modifierMask
+        for entry in entries {
+            guard (entry[kHISymbolicHotKeyEnabled] as? Bool) == true,
+                  let rawCode = entry[kHISymbolicHotKeyCode] as? Int,
+                  let rawModifiers = entry[kHISymbolicHotKeyModifiers] as? Int,
+                  rawCode >= 0,
+                  rawCode != invalidSymbolicKeyCode else {
+                continue
+            }
+            if UInt32(rawCode) == keyCode && (UInt32(rawModifiers) & modifierMask) == normalizedModifiers {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
     var eventHandler: ((UInt32) -> Void)?
     private let signature: OSType
@@ -209,13 +237,21 @@ final class SystemCarbonHotKeyBackend: CarbonHotKeyBackend {
 
     func register(identity: UInt32, keyCode: UInt32, modifiers: UInt32) -> OSStatus {
         unregister(identity: identity)
+        if SystemSymbolicHotKeyConflictDetector.conflictsWithEnabledSystemHotKey(
+            keyCode: keyCode,
+            modifiers: modifiers
+        ) {
+            return OSStatus(eventHotKeyExistsErr)
+        }
         var reference: EventHotKeyRef?
+        // 使用 kEventHotKeyExclusive 确保与其他进程独占热键冲突时返回 eventHotKeyExistsErr，
+        // 避免静默注册成功但事件被其他进程拦截导致快捷键无响应。
         let status = RegisterEventHotKey(
             keyCode,
             modifiers,
             EventHotKeyID(signature: signature, id: identity),
             GetEventDispatcherTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &reference
         )
         if status == noErr, let reference { hotKeys[identity] = reference }

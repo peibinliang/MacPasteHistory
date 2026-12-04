@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
 
+## 1.1.4 (Build 14) - 2026-12-04
+
+### Fixed
+
+- **Exclusive Global Hotkey Conflict Detection & Low-Conflict Screenshot Defaults**: Updated `SystemCarbonHotKeyBackend` and `CarbonShortcutRegistrationManager` to register Carbon hotkeys with `kEventHotKeyExclusive` and check `CopySymbolicHotKeys`, preventing silent non-firing registrations when a shortcut is already owned by macOS or another app. Changed default shortcuts for Screenshot Workbench (`Control + Shift + Command + A`) and Direct Screenshot OCR (`Control + Shift + Command + O`) with automatic conflict fallback migration from legacy `1.1.4` defaults, surfaced startup hotkey conflicts in Settings, and auto-enabled screenshot shortcuts when recording a new key combination while disabled.
+- **Multi-Display & High-PPI 4K Coordinate Precision for Scrolling Capture + Workbench Front Activation**: Recorded live cursor drag bounds and target display `backingScaleFactor` during interactive selection, passed `-o` to `screencapture` to omit window shadow padding, upgraded `ScrollingRegionLocator` with drag-rect anchoring, dual-axis gradient 1:1 pixel refinement, and multi-display lookup, aligned `ScreenRegionCaptureService` with `SCContentFilter.pointPixelScale`, and ensured `ScreenshotWorkbenchPanel` reliably orders front and becomes key in menu-bar-only mode.
+
 ## 1.1.4 - 2026-12-04
 
 ### Added

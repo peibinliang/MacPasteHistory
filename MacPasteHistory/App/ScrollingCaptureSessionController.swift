@@ -57,33 +57,18 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             return nil
         }
 
-        let targetScreen = Self.activeScreen()
-        guard let screen = targetScreen,
-              let displayID = Self.displayID(for: screen) else {
+        let candidateScreens = Self.orderedCandidateScreens(for: initialPayload.selectionHint)
+        guard let resolved = await locateAcrossCandidateScreens(
+            candidateScreens: candidateScreens,
+            initialCGImage: initialCGImage,
+            initialPayload: initialPayload
+        ) else {
             return nil
         }
-
-        let scale = max(1.0, screen.backingScaleFactor)
+        let screen = resolved.screen
+        let locatedRegion = resolved.region
+        let scale = resolved.scale
         backingScale = scale
-
-        let locatedRegion: LocatedScreenRegion
-        do {
-            let fullDisplayImage = try await regionCaptureService.captureFullDisplay(
-                displayID: displayID,
-                backingScaleFactor: scale,
-                excludingWindowIDs: []
-            )
-            locatedRegion = ScrollingRegionLocator.locateRegion(
-                templateCGImage: initialCGImage,
-                templatePointSize: initialPayload.pointSize,
-                in: fullDisplayImage,
-                displayID: displayID,
-                screenFrame: screen.frame
-            )
-        } catch {
-            logger.error("Failed to capture full display for scrolling region location")
-            return nil
-        }
 
         let newStitcher = ScrollingImageStitcher()
         let model = ScrollingCaptureSessionModel()
@@ -337,6 +322,77 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             max(visibleScreenFrame.minY + 12, visibleScreenFrame.maxY - hudHeight - 12)
         )
         return NSRect(x: x, y: clampedY, width: hudWidth, height: hudHeight)
+    }
+
+    private func locateAcrossCandidateScreens(
+        candidateScreens: [NSScreen],
+        initialCGImage: CGImage,
+        initialPayload: ScreenshotCapturePayload
+    ) async -> (screen: NSScreen, region: LocatedScreenRegion, scale: CGFloat)? {
+        var firstFallback: (screen: NSScreen, region: LocatedScreenRegion, scale: CGFloat)?
+        let hint = initialPayload.selectionHint
+
+        for candidateScreen in candidateScreens {
+            guard let displayID = Self.displayID(for: candidateScreen) else {
+                continue
+            }
+            let backingScaleFactor = max(1.0, candidateScreen.backingScaleFactor)
+            do {
+                let fullDisplayImage = try await regionCaptureService.captureFullDisplay(
+                    displayID: displayID,
+                    backingScaleFactor: backingScaleFactor,
+                    excludingWindowIDs: []
+                )
+                let located = ScrollingRegionLocator.locateRegion(
+                    templateCGImage: initialCGImage,
+                    templatePointSize: initialPayload.pointSize,
+                    in: fullDisplayImage,
+                    displayID: displayID,
+                    screenFrame: candidateScreen.frame,
+                    selectionHint: hint
+                )
+                let effectiveScale = candidateScreen.frame.width > 0
+                    ? max(1.0, CGFloat(fullDisplayImage.width) / candidateScreen.frame.width)
+                    : backingScaleFactor
+                let hasDirectDragMatch = hint?.dragAppKitRect != nil
+                    && (hint?.displayID == nil || hint?.displayID == displayID)
+                    && (hint?.dragAppKitRect?.intersects(candidateScreen.frame) == true)
+                if located.didMatchExactPixels || hasDirectDragMatch {
+                    return (candidateScreen, located, effectiveScale)
+                }
+                if firstFallback == nil {
+                    firstFallback = (candidateScreen, located, effectiveScale)
+                }
+            } catch {
+                logger.error("Failed to capture display \(displayID) for scrolling region location")
+            }
+        }
+        return firstFallback
+    }
+
+    private static func orderedCandidateScreens(for hint: ScreenshotSelectionHint?) -> [NSScreen] {
+        var ordered: [NSScreen] = []
+        var seenDisplayIDs = Set<CGDirectDisplayID>()
+        let allScreens = NSScreen.screens
+
+        func appendIfNeeded(_ screen: NSScreen?) {
+            guard let screen, let id = displayID(for: screen) else { return }
+            if seenDisplayIDs.insert(id).inserted {
+                ordered.append(screen)
+            }
+        }
+
+        if let hintedID = hint?.displayID {
+            appendIfNeeded(allScreens.first { displayID(for: $0) == hintedID })
+        }
+        if let releasePoint = hint?.releaseAppKitPoint {
+            appendIfNeeded(allScreens.first { $0.frame.contains(releasePoint) })
+        }
+        appendIfNeeded(activeScreen())
+        for screen in allScreens {
+            appendIfNeeded(screen)
+        }
+        return ordered
     }
 
     private static func activeScreen() -> NSScreen? {
