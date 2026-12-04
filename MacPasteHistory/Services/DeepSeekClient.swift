@@ -2,10 +2,32 @@ import Foundation
 
 protocol DeepSeekClientProtocol: Sendable {
     func polish(text: String, modelIdentifier: String, apiKey: String) async throws -> DeepSeekPolishingResult
+    func polish(
+        text: String,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult
     func translate(text: String, target: AITranslationTarget, modelIdentifier: String, apiKey: String) async throws -> DeepSeekPolishingResult
+    func translate(
+        text: String,
+        target: AITranslationTarget,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult
 }
 
 extension DeepSeekClientProtocol {
+    func polish(
+        text: String,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult {
+        try await polish(text: text, modelIdentifier: modelIdentifier, apiKey: apiKey)
+    }
+
     func translate(
         text: String,
         target: AITranslationTarget,
@@ -13,6 +35,16 @@ extension DeepSeekClientProtocol {
         apiKey: String
     ) async throws -> DeepSeekPolishingResult {
         throw DeepSeekClientError.invalidRequest
+    }
+
+    func translate(
+        text: String,
+        target: AITranslationTarget,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult {
+        try await translate(text: text, target: target, modelIdentifier: modelIdentifier, apiKey: apiKey)
     }
 }
 
@@ -45,9 +77,18 @@ final class DeepSeekClient: DeepSeekClientProtocol, @unchecked Sendable {
     }
 
     func polish(text: String, modelIdentifier: String, apiKey: String) async throws -> DeepSeekPolishingResult {
+        try await polish(text: text, modelIdentifier: modelIdentifier, apiKey: apiKey, systemPrompt: nil)
+    }
+
+    func polish(
+        text: String,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult {
         try await complete(
             text: text,
-            instruction: Self.polishingInstruction,
+            instruction: Self.resolvedInstruction(customPrompt: systemPrompt, fallback: Self.polishingInstruction),
             modelIdentifier: modelIdentifier,
             apiKey: apiKey
         )
@@ -59,12 +100,39 @@ final class DeepSeekClient: DeepSeekClientProtocol, @unchecked Sendable {
         modelIdentifier: String,
         apiKey: String
     ) async throws -> DeepSeekPolishingResult {
+        try await translate(
+            text: text,
+            target: target,
+            modelIdentifier: modelIdentifier,
+            apiKey: apiKey,
+            systemPrompt: nil
+        )
+    }
+
+    func translate(
+        text: String,
+        target: AITranslationTarget,
+        modelIdentifier: String,
+        apiKey: String,
+        systemPrompt: String?
+    ) async throws -> DeepSeekPolishingResult {
         try await complete(
             text: text,
-            instruction: Self.translationInstruction(target: target),
+            instruction: Self.resolvedInstruction(
+                customPrompt: systemPrompt,
+                fallback: Self.translationInstruction(target: target)
+            ),
             modelIdentifier: modelIdentifier,
             apiKey: apiKey
         )
+    }
+
+    private static func resolvedInstruction(customPrompt: String?, fallback: String) -> String {
+        guard let trimmed = customPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+              trimmed.isEmpty == false else {
+            return fallback
+        }
+        return String(trimmed.prefix(DefaultSettings.maxRolePromptCharacters))
     }
 
     private func complete(

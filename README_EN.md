@@ -2,14 +2,14 @@
 
 [简体中文](README.md) | [English](README_EN.md)
 
-粘易 is a local-first clipboard history and high-frequency content workspace for macOS (current version **v1.1.3**). Living in the menu bar with a lightweight translucent overlay, it brings together text and image timeline history, SQLite FTS5 search, 1–9 Pinned Slots, Tags and Smart Collections, developer content actions, on-device Vision OCR, and explicitly triggered DeepSeek AI polishing and multi-language translation (including global-shortcut inline polishing and inline translation).
+粘易 is a local-first clipboard history and high-frequency content workspace for macOS (current version **v1.1.4**). Living in the menu bar with a lightweight translucent overlay, it brings together text and image timeline history, SQLite FTS5 search, 1–9 Pinned Slots, Tags and Smart Collections, developer content actions, a global-shortcut Screenshot Workbench (scrolling long capture, Retina annotations/mosaic, Pin-to-Screen, multilingual Vision OCR, and QR detection), and explicitly triggered DeepSeek AI polishing and multi-language translation (with customizable Role Prompts).
 
 > The screenshots below come from a Release build and use synthetic sample data. They do not contain real clipboard records.
 
 ## Download & Installation
 
-- **Latest Release**: Download `MacPasteHistory-1.1.3-12.dmg` (Universal binary for Apple Silicon and Intel Macs) from [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest), open the disk image, and drag **粘易** into `Applications`.
-- **Code Signing & First Launch**: `v1.1.3` is signed with `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` with Hardened Runtime and App Sandbox enabled (Apple notarization is skipped for this build). If macOS Gatekeeper blocks the first launch after downloading from a browser, Control-click the app in Finder and choose **Open**, or click **Open Anyway** under **System Settings → Privacy & Security**.
+- **Latest Release**: Download `MacPasteHistory-1.1.4-13.dmg` (Universal binary for Apple Silicon and Intel Macs) from [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest), open the disk image, and drag **粘易** into `Applications`.
+- **Code Signing & First Launch**: `v1.1.4` is signed with `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` with Hardened Runtime and App Sandbox enabled (Apple notarization is skipped for this build). If macOS Gatekeeper blocks the first launch after downloading from a browser, Control-click the app in Finder and choose **Open**, or click **Open Anyway** under **System Settings → Privacy & Security**.
 - **Upgrading**: Existing installations can update via **Settings → About & Updates → Check for Updates…** (Sparkle) or by installing the latest DMG. Users upgrading from `v1.1.0` or earlier ad-hoc builds only need to re-enable Accessibility permission for Automatic Paste one final time; subsequent Developer ID updates preserve that authorization.
 
 ## Screenshots
@@ -76,7 +76,8 @@
   - **JWT / Timestamp / SQL / Shell**: Local JWT header/payload inspection and expiry state (without verifying cryptographic signatures), bidirectional timestamp conversion (10-digit seconds, 13-digit milliseconds, ISO 8601, local time, and UTC with 5 one-click copy variants), SQL formatting (preserving comments), and safe shell argument quoting
   - **Text utilities**: Trim whitespace, remove empty lines, deduplicate lines, collapse to single line, uppercase, lowercase, and wrap in Markdown code fences
 - Chains multiple actions in an editable syntax-highlighted session whose output can be copied, pasted directly, or saved as a new derived History item without overwriting the source record
-- **On-device Image OCR**: Runs only when explicitly triggered, using macOS Vision locally; edited and saved OCR text becomes searchable and eligible for text actions
+- **On-device Image OCR**: Runs only when explicitly triggered, using macOS Vision locally with automatic multilingual detection (Simplified/Traditional Chinese, English, Japanese, Korean, French, German, Spanish, Portuguese, Russian); edited and saved OCR text becomes searchable and eligible for text actions
+- **Global-Shortcut Screenshot Workbench, Scrolling Long Capture, Annotation/Mosaic & Pin-to-Screen**: Opt-in shortcuts under **Settings → Screenshot** for the interactive Screenshot Workbench (`Control + Command + S` by default), Direct Screenshot OCR (`Control + Command + O` by default), Direct Screenshot AI Translation (`Control + Shift + Command + T` by default), and Direct Long Screenshot (`Control + Shift + Command + S` by default). Uses macOS native crosshair selection with immediate temporary-file cleanup, featuring **Scrolling Long Screenshot (`⌘L` / `⌃⇧⌘S`)** (auto-locating the selected region on screen with a click-through viewport border and live stitched preview via `ScreenCaptureKit`, automatically stripping sticky headers/footers, ignoring right-edge scrollbars, and loading the finished long screenshot back into the Workbench), **Retina non-destructive canvas annotations & mosaic redaction** (box, arrow, inline text notes, CoreImage `CIPixellate` mosaic brush, 6 colors, 3 stroke sizes, `⌘Z`/`⇧⌘Z` undo/redo, and privacy-aware OCR re-extraction on mosaic-redacted pixels so masked secrets never reach AI), **Pin to Screen (`⌘P`)** (multi-instance floating desktop pins with scroll/pinch zoom `25%–300%`, opacity presets, hover mini-HUD, and context menu), automatic QR/barcode detection (with safe `http/https` link opening), editable OCR source alongside instant target-language AI translation (defaulting to Simplified Chinese and reusing the custom translation Role Prompt), and **Copy & Paste** back to the previous app—leaving your clipboard and history untouched when cancelling, pinning, or merely viewing translations
 
 ### Fast restore and opt-in Automatic Paste
 
@@ -87,7 +88,7 @@
 ### DeepSeek AI text polishing and translation
 
 - Offers explicitly triggered **AI Polishing** (`deepseek-v4-flash` by default, customizable in Settings) and **AI Translation** (Simplified Chinese, Traditional Chinese, English, Japanese, and Korean)
-- **Inline Selected-Text AI Polishing & Translation**: When enabled under **Settings → AI**, select text in any app (such as WeChat, browsers, or editors) and press customizable global shortcuts for **Inline Polishing** (`Control + Command + M` by default) or **Inline Translation** (`Control + Command + T` by default, defaulting to English with an independent Simplified/Traditional Chinese, English, Japanese, and Korean target picker) to read the selection (Accessibility API first, isolated `Command + C` fallback), show a non-activating progress HUD, transform via DeepSeek, and replace the selection in place—**restoring your previous clipboard afterward without adding intermediate items to clipboard history** (cancels replacement automatically if window focus changes while waiting)
+- **Inline Selected-Text AI Polishing & Translation**: When enabled under **Settings → AI**, select text in any app (such as WeChat, browsers, or editors) and press customizable global shortcuts for **Inline Polishing** (`Control + Command + M` by default) or **Inline Translation** (`Control + Command + T` by default, defaulting to English with an independent Simplified/Traditional Chinese, English, Japanese, and Korean target picker), each backed by an editable **custom Role Prompt** (with `{{target_language}}` placeholder support for translation and one-click reset to defaults). Reads the selection (Accessibility API first, isolated `Command + C` fallback), shows a non-activating progress HUD, transforms via DeepSeek, and replaces the selection in place—**restoring your previous clipboard afterward without adding intermediate items to clipboard history** (cancels replacement automatically if window focus changes while waiting)
 - Displays a clear remote-processing disclosure before the first request; declining leaves every local clipboard and content-action feature intact
 - Persists the API key in an atomic owner-only (`0600`) local file inside Application Support so app relaunches and updates never trigger Keychain prompts
 - Tracks provider-reported input, output, and total tokens for the current model and across all models under **Settings → AI** without storing prompt or response text
@@ -116,7 +117,7 @@
 | Milestone | Focus | Key Capabilities | Status |
 | --- | --- | --- | --- |
 | V1.0.x | Core Stability | Capture consistency, Sensitive Detector V2, storage reconciliation, async capture, preview cache, AI polishing & translation | Released (`v1.0.0` – `v1.0.6`) |
-| V1.1.x | High-Frequency Content | 1–9 Pinned Slots, Tags, Smart Collections, Application Rules, FTS5 Search V2, Inline AI Polishing & Translation, Developer ID signing | Released (`v1.1.0` – `v1.1.3`) |
+| V1.1.x | High-Frequency Content | 1–9 Pinned Slots, Tags, Smart Collections, Application Rules, FTS5 Search V2, Inline AI Polishing & Translation (Role Prompts), Screenshot Workbench & Scrolling Long Capture, Developer ID signing | Released (`v1.1.0` – `v1.1.4`) |
 | V1.2 | Developer Clipboard | Snippets, template variables, YAML/XML/IP/CIDR/Cron/cURL actions, Paste Queue | Planned |
 | V1.3 | Workflow Automation | Multi-step workflows, saved action chains, execution engine, shortcut triggers, import/export | Planned |
 | V1.4 | AI & Privacy Platform | Multi-provider AI, OpenAI-compatible & Ollama endpoints, AI Actions, Privacy Vault, Temporary History, Backup/Restore | Planned |
@@ -159,7 +160,7 @@ Clipboard history, images, Pinned Slots, Tags, Smart Collections, Application Ru
 ## Documentation
 
 - [Changelog (English)](docs/changelog/CHANGELOG.md) | [更新日志（中文）](docs/changelog/CHANGELOG_ZH.md)
-- [V1.1.3 Release Notes](docs/release/V1.1.3-release-notes.md) | [V1.1.2 Release Notes](docs/release/V1.1.2-release-notes.md) | [V1.1.1 Release Notes](docs/release/V1.1.1-release-notes.md) | [V1.1 Release Notes](docs/release/V1.1-release-notes.md)
+- [V1.1.4 Release Notes](docs/release/V1.1.4-release-notes.md) | [V1.1.3 Release Notes](docs/release/V1.1.3-release-notes.md) | [V1.1.2 Release Notes](docs/release/V1.1.2-release-notes.md) | [V1.1.1 Release Notes](docs/release/V1.1.1-release-notes.md) | [V1.1 Release Notes](docs/release/V1.1-release-notes.md)
 - [Current Feature List](docs/feature-list.md)
 - [User Guide](docs/user-guide.md)
 - [Privacy Policy](docs/privacy-policy.md)

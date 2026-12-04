@@ -6,8 +6,8 @@ INFO_PLIST="$REPO_ROOT/MacPasteHistory/Resources/Info.plist"
 ENTITLEMENTS_PLIST="$REPO_ROOT/MacPasteHistory/MacPasteHistory.entitlements"
 PROJECT_YML="$REPO_ROOT/project.yml"
 
-EXPECTED_VERSION="1.1.3"
-EXPECTED_BUILD="12"
+EXPECTED_VERSION="1.1.4"
+EXPECTED_BUILD="13"
 EXPECTED_FEED_URL="https://peibinliang.github.io/MacPasteHistory/appcast.xml"
 EXPECTED_SPARKLE_VERSION="2.9.2"
 

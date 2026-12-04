@@ -47,6 +47,7 @@ violations=()
 required_keys=(
     "NSPasteboardAccessUsageDescription"
     "NSAccessibilityUsageDescription"
+    "NSScreenCaptureUsageDescription"
 )
 
 for key in "${required_keys[@]}"; do

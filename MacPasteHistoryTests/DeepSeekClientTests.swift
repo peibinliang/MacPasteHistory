@@ -72,6 +72,45 @@ final class DeepSeekClientTests: XCTestCase {
         XCTAssertTrue(messages.first?["content"]?.contains("Return only the translated text") == true)
     }
 
+    func testPolishAndTranslate_withCustomSystemPrompt_shouldSendCustomRoleMessageAndFallbackWhenBlank() async throws {
+        var capturedSystemMessages: [String] = []
+        DeepSeekMockURLProtocol.handler = { request in
+            if let body = Self.bodyData(from: request),
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+               let messages = json["messages"] as? [[String: String]],
+               let systemContent = messages.first?["content"] {
+                capturedSystemMessages.append(systemContent)
+            }
+            return Self.response(status: 200, body: Self.successBody)
+        }
+        let client = makeClient()
+
+        _ = try await client.polish(
+            text: "草稿",
+            modelIdentifier: "deepseek-v4-flash",
+            apiKey: "fake-api-key",
+            systemPrompt: "你是资深商务公文润色助手，仅输出改写结果。"
+        )
+        _ = try await client.translate(
+            text: "你好",
+            target: .japanese,
+            modelIdentifier: "deepseek-v4-flash",
+            apiKey: "fake-api-key",
+            systemPrompt: "你是日语母语译者，译为敬语并只输出译文。"
+        )
+        _ = try await client.polish(
+            text: "草稿",
+            modelIdentifier: "deepseek-v4-flash",
+            apiKey: "fake-api-key",
+            systemPrompt: "   \n  "
+        )
+
+        XCTAssertEqual(capturedSystemMessages.count, 3)
+        XCTAssertEqual(capturedSystemMessages[0], "你是资深商务公文润色助手，仅输出改写结果。")
+        XCTAssertEqual(capturedSystemMessages[1], "你是日语母语译者，译为敬语并只输出译文。")
+        XCTAssertEqual(capturedSystemMessages[2], DeepSeekClient.polishingInstruction)
+    }
+
     func testPolish_shouldMapAuthenticationRateLimitAndNetworkErrors() async {
         await assertError(status: 401, expected: .authenticationFailed)
         await assertError(status: 429, expected: .rateLimited)

@@ -78,14 +78,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config: UserDefaultsConfig(),
         descriptor: .translate
     )
+    private lazy var screenshotWorkbenchShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig(),
+        descriptor: .screenshotWorkbench
+    )
+    private lazy var screenshotOCRShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig(),
+        descriptor: .screenshotOCR
+    )
+    private lazy var screenshotTranslateShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig(),
+        descriptor: .screenshotTranslate
+    )
+    private lazy var screenshotScrollingShortcutService = InlineAIPolishShortcutService(
+        config: UserDefaultsConfig(),
+        descriptor: .screenshotScrolling
+    )
     private lazy var inlinePolishHUDController = InlinePolishHUDController()
+    private lazy var screenshotWorkbenchWindowController = ScreenshotWorkbenchWindowController()
+    private lazy var scrollingCaptureSessionController = ScrollingCaptureSessionController()
+    private var pinnedScreenshotManager: PinnedScreenshotManager?
     private var inlineAIPolishCoordinator: InlineAIPolishCoordinator?
+    private var screenshotWorkbenchCoordinator: ScreenshotWorkbenchCoordinator?
     private var workspaceActivationCancellable: AnyCancellable?
     private var lastExternalApplication: NSRunningApplication?
     private let sourceApplicationProvider = SourceApplicationProvider()
     private let appPreferencesService = AppPreferencesService()
     private let appearanceService = AppearanceService()
     private let accessibilityPermissionService: AccessibilityPermissionService
+    private let screenRecordingPermissionService = ScreenRecordingPermissionService()
     private lazy var updateService = UpdateService(driver: SparkleUpdateDriver())
 
     override init() {
@@ -179,6 +200,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.triggerInlineAITranslateFromShortcut()
         }
         inlineAITranslateShortcutService.syncWithConfiguration()
+
+        screenshotWorkbenchShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerScreenshotWorkbenchFromShortcut()
+        }
+        screenshotWorkbenchShortcutService.syncWithConfiguration()
+
+        screenshotOCRShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerScreenshotOCRFromShortcut()
+        }
+        screenshotOCRShortcutService.syncWithConfiguration()
+
+        screenshotTranslateShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerScreenshotTranslateFromShortcut()
+        }
+        screenshotTranslateShortcutService.syncWithConfiguration()
+
+        screenshotScrollingShortcutService.onShortcutTriggered = { [weak self] in
+            self?.triggerScreenshotScrollingFromShortcut()
+        }
+        screenshotScrollingShortcutService.syncWithConfiguration()
+    }
+
+    private func triggerScreenshotWorkbenchFromShortcut() {
+        let coordinator = screenshotWorkbenchCoordinator ?? makeScreenshotWorkbenchCoordinator()
+        screenshotWorkbenchCoordinator = coordinator
+        coordinator.triggerWorkbenchFromShortcut()
+    }
+
+    private func triggerScreenshotOCRFromShortcut() {
+        let coordinator = screenshotWorkbenchCoordinator ?? makeScreenshotWorkbenchCoordinator()
+        screenshotWorkbenchCoordinator = coordinator
+        coordinator.triggerDirectOCRFromShortcut()
+    }
+
+    private func triggerScreenshotTranslateFromShortcut() {
+        let coordinator = screenshotWorkbenchCoordinator ?? makeScreenshotWorkbenchCoordinator()
+        screenshotWorkbenchCoordinator = coordinator
+        coordinator.triggerDirectTranslateFromShortcut()
+    }
+
+    private func triggerScreenshotScrollingFromShortcut() {
+        let coordinator = screenshotWorkbenchCoordinator ?? makeScreenshotWorkbenchCoordinator()
+        screenshotWorkbenchCoordinator = coordinator
+        coordinator.triggerDirectScrollingFromShortcut()
+    }
+
+    private func makeScreenshotWorkbenchCoordinator() -> ScreenshotWorkbenchCoordinator {
+        let config = UserDefaultsConfig()
+        let translationService = AITextTranslationService(
+            config: config,
+            usageRepository: aiTokenUsageRepository
+        )
+        let clipboardBridge = SystemScreenshotClipboardBridge(
+            onDidWriteToPasteboard: { [weak self] in
+                self?.clipboardMonitor?.pollOnce()
+            }
+        )
+        let pinner = pinnedScreenshotManager ?? PinnedScreenshotManager(
+            clipboardBridge: clipboardBridge,
+            hudPresenter: inlinePolishHUDController
+        )
+        pinnedScreenshotManager = pinner
+        return ScreenshotWorkbenchCoordinator(
+            screenRecordingPermissionService: screenRecordingPermissionService,
+            accessibilityPermissionService: accessibilityPermissionService,
+            translationService: translationService,
+            credentialStore: LocalFileAICredentialStore(),
+            clipboardBridge: clipboardBridge,
+            pinner: pinner,
+            scrollingCaptureController: scrollingCaptureSessionController,
+            presenter: screenshotWorkbenchWindowController,
+            hudPresenter: inlinePolishHUDController,
+            openSettingsHandler: { [weak self] in
+                self?.openSettings()
+            }
+        )
     }
 
     private func triggerInlineAIPolishFromShortcut() {
@@ -525,8 +622,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pinnedSlotShortcutService: pinnedSlotShortcutService,
             inlineAIPolishShortcutService: makeSettingsInlineAIPolishShortcutService(config: config),
             inlineAITranslateShortcutService: makeSettingsInlineAITranslateShortcutService(config: config),
+            screenshotWorkbenchShortcutService: makeSettingsScreenshotShortcutService(
+                config: config,
+                descriptor: .screenshotWorkbench,
+                runtimeService: screenshotWorkbenchShortcutService
+            ),
+            screenshotOCRShortcutService: makeSettingsScreenshotShortcutService(
+                config: config,
+                descriptor: .screenshotOCR,
+                runtimeService: screenshotOCRShortcutService
+            ),
+            screenshotTranslateShortcutService: makeSettingsScreenshotShortcutService(
+                config: config,
+                descriptor: .screenshotTranslate,
+                runtimeService: screenshotTranslateShortcutService
+            ),
+            screenshotScrollingShortcutService: makeSettingsScreenshotShortcutService(
+                config: config,
+                descriptor: .screenshotScrolling,
+                runtimeService: screenshotScrollingShortcutService
+            ),
             sourceApplicationProvider: sourceApplicationProvider,
             accessibilityPermissionService: accessibilityPermissionService,
+            screenRecordingPermissionService: screenRecordingPermissionService,
             aiCredentialStore: LocalFileAICredentialStore(),
             aiTokenUsageRepository: aiTokenUsageRepository
         )
@@ -565,6 +683,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return InlineAIPolishShortcutService(config: config, descriptor: .translate)
         }
         return inlineAITranslateShortcutService
+    }
+
+    func makeSettingsScreenshotShortcutService(
+        config: UserDefaultsConfig = UserDefaultsConfig(),
+        descriptor: InlineAIShortcutDescriptor,
+        runtimeService: InlineAIPolishShortcutService
+    ) -> InlineAIPolishShortcutService {
+        if config.isIsolatedQASession {
+            return InlineAIPolishShortcutService(config: config, descriptor: descriptor)
+        }
+        return runtimeService
     }
 
     func makeCaptureEventAggregationPreferences(
@@ -613,6 +742,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quitApplication() {
+        scrollingCaptureSessionController.cancelActiveSession()
+        pinnedScreenshotManager?.closeAllPinnedScreenshots()
         clipboardMonitor?.stop()
         NSApp.terminate(nil)
     }

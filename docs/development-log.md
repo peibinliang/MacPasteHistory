@@ -1,6 +1,28 @@
 # Development Log
 
+## 2026-12-04
+
+### 新增截长图（滚动拼接）能力与直达热键
+
+- 新增 `ScrollingImageStitcher`（支持自动识别并剥离固定顶底栏 Sticky Header/Footer、忽略右侧滚动条滑块、回滚防重复、滑动过快断层检测与往回滑恢复，单张上限 24,000 px）、`ScrollingRegionLocator`（粗细两级灰度特征模板匹配，毫秒级在屏幕上原地锁定已截选区并完成 AppKit / ScreenCaptureKit 坐标转换）、`ScreenRegionCaptureService`（基于 `SCScreenshotManager` 排除自身穿透取景框与控制面板抓帧）以及 `ScrollingCaptureSessionController` / `ScrollingCaptureHUDView`（鼠标完全穿透的虚线取景框 + 侧边实时拼接缩略图与状态控制条）。
+- 打通工作台内一键转入截长图（`⌘L`，取消时无损恢复原单帧工作台，完成时回流工作台继续支持标注/打码/贴图/OCR/翻译）与“设置 → 截图与提取”中的默认关闭直达截长图快捷键（`⌃⇧⌘S`），新增 `ScrollingScreenshotTests` 并通过全部 27 项截图系列单测与静态安全门禁。
+
+### 新增屏幕贴图置顶（Pin to Screen）与 Retina 画布标注/马赛克脱敏编辑器（第二期）
+
+- 新增 `ScreenshotAnnotation`（归一化坐标系模型与撤销/重做栈）、`ScreenshotImageRenderer`（基于 CoreGraphics 与 CoreImage `CIPixellate` 按原图 Retina 像素分辨率合成矢量框、箭头、圆角衬底文字与局部马赛克脱敏遮罩）、`ScreenshotAnnotationCanvasView` / `ScreenshotAnnotationToolbarView`（实时拖拽预览、行内文字输入器、6 色与 3 档线宽选择、`⌘Z` / `⇧⌘Z` 撤销重做）以及 `PinnedScreenshotManager` / `PinnedScreenshotView`（多实例无边框置顶悬浮贴图窗，支持拖拽、滚轮/双指 `25%–300%` 缩放、三档透明度透视对比、悬停胶囊与右键菜单）。
+- 在 `ScreenshotWorkbenchViewModel` 中打通标注合成导出（复制/保存/贴图）与马赛克隐私保护联动（普通标注时 OCR 读取原图保证识别率；新增/撤销马赛克时自动清空未打码旧识别结果并对打码图像执行 OCR，确保被遮挡敏感文本绝不外发至 AI），新增 `ScreenshotPhase2Tests` 并通过全部单测与静态安全门禁。
+
+### 新增快捷键区域截图工作台、多语种离线 OCR、二维码识别与截图 AI 翻译（第一期）
+
+- 新增 `ScreenRecordingPermissionService`、`InteractiveScreenshotService`（封装 `/usr/sbin/screencapture -i -x` 并在解码后立即销毁 `0600` 临时文件）、`BarcodeDetectionService`（基于 `VNDetectBarcodesRequest` 且仅放行 `http/https` 链接打开）、`ScreenshotClipboardBridge`、`ScreenshotWorkbenchViewModel`、`ScreenshotWorkbenchView`、`ScreenshotWorkbenchWindowController` 与 `ScreenshotWorkbenchCoordinator`；升级 `OCRService` 支持内存 `Data` 直读与多语种自动检测（覆盖中日韩英法德西葡俄）。
+- 扩展 `ShortcutConfiguration`、`InlineAIShortcutDescriptor`、`UserDefaultsConfig`、`SettingsViewModel` 与 `SettingsView` 新增独立“截图与提取”页，接入主截图工作台（`⌃⌘S`）、截图直达 OCR（`⌃⌘O`）、截图直达 AI 翻译（`⌃⇧⌘T`，默认目标语言简体中文，复用自定义翻译 Role Prompt）及全局热键统一互斥校验，在 `MacPasteHistory.entitlements` 启用 Powerbox `user-selected.read-write` 支持截图另存为并在 `Info.plist` 补齐 `NSScreenCaptureUsageDescription`，通过全部静态门禁与 61 项相关单元测试。
+
 ## 2026-12-03
+
+### 为快捷润色与快捷翻译新增自定义 Role Prompt 配置
+
+- 新增 `AIRolePromptResolver` 并在 `UserDefaultsConfig`、`SettingsViewModel` 与 `SettingsView` 中为“选中文本快捷润色”和“选中文本快捷翻译”分别提供独立的角色提示词（Role Prompt）多行编辑器与一键重置默认能力（上限 4,000 字符，留空自动回退默认提示词；翻译提示词支持 `{{target_language}}` 模板插值及缺省目标语言自动补齐）。
+- 扩展 `DeepSeekClient`、`AITextPolishingService`、`AITextTranslationService` 与 `InlineAIPolishCoordinator` 透传自定义 `systemPrompt`，并补充单元测试与双语文档说明。
 
 ### V1.1.3（Build 12）正式构建、签名打包与发布
 

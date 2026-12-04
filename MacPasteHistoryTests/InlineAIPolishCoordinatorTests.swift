@@ -230,6 +230,40 @@ final class InlineAIPolishCoordinatorTests: XCTestCase {
         XCTAssertEqual(snapshotter.currentString(), "原剪贴板")
     }
 
+    func testRunPolishAndTranslate_shouldPassCustomRolePromptsAndResolveTargetPlaceholder() async {
+        config.inlineAIPolishRolePrompt = "请改为简洁专业的技术周报语气，仅输出正文。"
+        config.inlineAITranslateRolePrompt = "你是资深海外客服，请把文本译为地道的 {{target_language}}，仅输出译文。"
+        config.inlineAITranslationTarget = .korean
+
+        let snapshotter = FakePasteboardSnapshotter(initialText: "原剪贴板")
+        let reader = StubSelectedTextReader { .accessibility("今天把接口修好了") }
+        let polishingService = StubInlinePolishingService(output: "已完成接口问题修复。")
+        let translationService = SpyInlineTranslationService(output: "오늘 인터페이스 문제를 수정했습니다.")
+        let coordinator = makeCoordinator(
+            reader: reader,
+            snapshotter: snapshotter,
+            restorationState: ClipboardRestorationState(),
+            polishingService: polishingService,
+            translationService: translationService,
+            pasteSender: SpyPasteCommandDispatcher(),
+            hud: SpyInlinePolishHUDPresenter()
+        )
+
+        _ = await coordinator.runForTesting()
+        _ = await coordinator.runTranslateForTesting()
+
+        XCTAssertEqual(polishingService.recordedPrompts, ["请改为简洁专业的技术周报语气，仅输出正文。"])
+        XCTAssertEqual(
+            translationService.recordedPrompts,
+            ["你是资深海外客服，请把文本译为地道的 Korean，仅输出译文。"]
+        )
+
+        // When user omits {{target_language}}, resolver appends target language requirement automatically.
+        config.inlineAITranslateRolePrompt = "请用礼貌商务口吻翻译，仅输出结果。"
+        _ = await coordinator.runTranslateForTesting()
+        XCTAssertTrue(translationService.recordedPrompts.last??.contains("Target language: Korean.") == true)
+    }
+
     private func makeCoordinator(
         reader: any SelectedTextReading,
         snapshotter: any PasteboardSnapshotting,
@@ -278,6 +312,7 @@ private final class StubSelectedTextReader: SelectedTextReading {
 
 private final class StubInlinePolishingService: AITextPolishingServing, @unchecked Sendable {
     private(set) var callCount = 0
+    private(set) var recordedPrompts: [String?] = []
     private let output: String
     private let onPolish: (@MainActor () -> Void)?
 
@@ -287,7 +322,12 @@ private final class StubInlinePolishingService: AITextPolishingServing, @uncheck
     }
 
     func polish(_ text: String) async throws -> AITextPolishingOutcome {
+        try await polish(text, systemPrompt: nil)
+    }
+
+    func polish(_ text: String, systemPrompt: String?) async throws -> AITextPolishingOutcome {
         callCount += 1
+        recordedPrompts.append(systemPrompt)
         if let onPolish {
             await onPolish()
         }
@@ -304,6 +344,7 @@ private final class SlowCancellablePolishingService: AITextPolishingServing, @un
 
 private final class SpyInlineTranslationService: AITextTranslationServing, @unchecked Sendable {
     private(set) var recordedTargets: [AITranslationTarget?] = []
+    private(set) var recordedPrompts: [String?] = []
     private let output: String
 
     init(output: String) {
@@ -311,11 +352,16 @@ private final class SpyInlineTranslationService: AITextTranslationServing, @unch
     }
 
     func translate(_ text: String) async throws -> AITextTranslationOutcome {
-        try await translate(text, target: nil)
+        try await translate(text, target: nil, systemPrompt: nil)
     }
 
-    func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
+    func translate(
+        _ text: String,
+        target: AITranslationTarget?,
+        systemPrompt: String?
+    ) async throws -> AITextTranslationOutcome {
         recordedTargets.append(target)
+        recordedPrompts.append(systemPrompt)
         return AITextTranslationOutcome(text: output, usage: nil, usagePersistenceFailed: false)
     }
 }

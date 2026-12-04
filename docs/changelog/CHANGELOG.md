@@ -2,7 +2,12 @@
 
 [简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
 
-## Unreleased
+## 1.1.4 - 2026-12-04
+
+### Added
+
+- Added an opt-in **Screenshot Workbench** (`Control + Command + S` default), **Direct Screenshot OCR** (`Control + Command + O` default), **Direct Screenshot AI Translation** (`Control + Shift + Command + T` default, Simplified Chinese default target), and **Direct Long Screenshot** (`Control + Shift + Command + S` default) under a new **Settings → Screenshot** tab, featuring macOS native interactive crosshair selection, Screen Recording permission guidance, `ScreenCaptureKit`-powered **Scrolling Long Screenshot (`⌘L`)** (with automatic screen-region lock, click-through viewport border, downsampled live stitched preview, sticky header/footer stripping, and scrollbar immunity), Retina non-destructive canvas annotations (box, arrow, inline text, and CoreImage `CIPixellate` mosaic redaction with `⌘Z`/`⇧⌘Z` undo/redo and privacy-aware mosaic OCR redaction), multi-window floating **Pin to Screen (`⌘P`)** (with `25%–600%` scroll/pinch zoom and opacity presets), upgraded multilingual Vision OCR, automatic QR/barcode detection (restricted to `http/https` link opening), an editable source/translation dual-column floating panel with instant target-language switching, **Copy & Paste** back to the previous app, Powerbox-sandboxed PNG saving, and strict clipboard/history isolation when cancelling, pinning, or merely viewing results.
+- Added customizable Role Prompts (up to 4,000 characters, with one-click default reset and `{{target_language}}` placeholder interpolation for translation) to both Inline Selected-Text AI Polishing and Inline Selected-Text AI Translation under **Settings → AI**.
 
 ## 1.1.3 - 2026-12-03
 

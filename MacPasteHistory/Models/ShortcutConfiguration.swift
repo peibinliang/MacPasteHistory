@@ -20,6 +20,26 @@ struct ShortcutConfiguration: Codable, Equatable {
         modifiers: UInt32(controlKey | cmdKey)
     )
 
+    static let screenshotWorkbenchDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_S),
+        modifiers: UInt32(controlKey | cmdKey)
+    )
+
+    static let screenshotOCRDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_O),
+        modifiers: UInt32(controlKey | cmdKey)
+    )
+
+    static let screenshotTranslateDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_T),
+        modifiers: UInt32(controlKey | shiftKey | cmdKey)
+    )
+
+    static let screenshotScrollingDefault = ShortcutConfiguration(
+        keyCode: UInt32(kVK_ANSI_S),
+        modifiers: UInt32(controlKey | shiftKey | cmdKey)
+    )
+
     static func pinnedSlotDefault(_ number: PinnedSlotNumber) -> ShortcutConfiguration {
         let keyCodes: [UInt32] = [
             UInt32(kVK_ANSI_1), UInt32(kVK_ANSI_2), UInt32(kVK_ANSI_3),

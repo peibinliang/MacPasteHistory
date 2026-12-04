@@ -124,6 +124,9 @@ struct SettingsView: View {
                     shortcutSection
                     appearanceSection
                     languageSection
+                case .screenshot:
+                    screenshotShortcutsSection
+                    screenshotOptionsSection
                 case .privacy:
                     privacySection
                 case .ai:
@@ -373,6 +376,13 @@ struct SettingsView: View {
                     }
                 }
             }
+            rolePromptEditor(
+                title: L10n.string("ai.role-prompt.label"),
+                prompt: $viewModel.inlineAIPolishRolePrompt,
+                hint: L10n.string("ai.inline-polish.role-prompt-hint"),
+                onChange: { viewModel.updateInlineAIPolishRolePrompt($0) },
+                onReset: { viewModel.resetInlineAIPolishRolePrompt() }
+            )
         }
     }
 
@@ -424,7 +434,55 @@ struct SettingsView: View {
                     }
                 }
             }
+            rolePromptEditor(
+                title: L10n.string("ai.role-prompt.label"),
+                prompt: $viewModel.inlineAITranslateRolePrompt,
+                hint: L10n.string("ai.inline-translate.role-prompt-hint"),
+                onChange: { viewModel.updateInlineAITranslateRolePrompt($0) },
+                onReset: { viewModel.resetInlineAITranslateRolePrompt() }
+            )
         }
+    }
+
+    private func rolePromptEditor(
+        title: String,
+        prompt: Binding<String>,
+        hint: String,
+        onChange: @escaping (String) -> Void,
+        onReset: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Button {
+                    onReset()
+                } label: {
+                    Label(L10n.string("ai.role-prompt.reset"), systemImage: "arrow.counterclockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+            }
+            TextEditor(text: prompt)
+                .font(.callout)
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .frame(minHeight: 84, maxHeight: 132)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.primary.opacity(0.14), lineWidth: 1)
+                }
+                .onChange(of: prompt.wrappedValue) { _, newValue in
+                    onChange(newValue)
+                }
+            Text(hint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 4)
     }
 
     private var aiUsageSection: some View {
@@ -446,6 +504,142 @@ struct SettingsView: View {
             ))
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
+        }
+    }
+
+    private var screenshotShortcutsSection: some View {
+        Section(L10n.string("screenshot.settings.shortcuts-section")) {
+            Text(L10n.string("screenshot.settings.description"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            screenshotShortcutRow(
+                enableTitle: L10n.string("screenshot.settings.workbench.enable"),
+                shortcutLabel: L10n.string("screenshot.settings.workbench.shortcut"),
+                isEnabled: Binding(
+                    get: { viewModel.screenshotWorkbenchEnabled },
+                    set: { viewModel.updateScreenshotWorkbenchEnabled($0) }
+                ),
+                shortcut: $viewModel.screenshotWorkbenchShortcutConfiguration,
+                errorMessage: viewModel.screenshotWorkbenchShortcutMessage,
+                onShortcutChange: { viewModel.updateScreenshotWorkbenchShortcut($0) },
+                onReset: { viewModel.resetScreenshotWorkbenchShortcut() }
+            )
+
+            Divider()
+
+            screenshotShortcutRow(
+                enableTitle: L10n.string("screenshot.settings.direct-ocr.enable"),
+                shortcutLabel: L10n.string("screenshot.settings.direct-ocr.shortcut"),
+                isEnabled: Binding(
+                    get: { viewModel.screenshotOCREnabled },
+                    set: { viewModel.updateScreenshotOCREnabled($0) }
+                ),
+                shortcut: $viewModel.screenshotOCRShortcutConfiguration,
+                errorMessage: viewModel.screenshotOCRShortcutMessage,
+                onShortcutChange: { viewModel.updateScreenshotOCRShortcut($0) },
+                onReset: { viewModel.resetScreenshotOCRShortcut() }
+            )
+
+            Divider()
+
+            screenshotShortcutRow(
+                enableTitle: L10n.string("screenshot.settings.direct-translate.enable"),
+                shortcutLabel: L10n.string("screenshot.settings.direct-translate.shortcut"),
+                isEnabled: Binding(
+                    get: { viewModel.screenshotTranslateEnabled },
+                    set: { viewModel.updateScreenshotTranslateEnabled($0) }
+                ),
+                shortcut: $viewModel.screenshotTranslateShortcutConfiguration,
+                errorMessage: viewModel.screenshotTranslateShortcutMessage,
+                onShortcutChange: { viewModel.updateScreenshotTranslateShortcut($0) },
+                onReset: { viewModel.resetScreenshotTranslateShortcut() }
+            )
+
+            Divider()
+
+            screenshotShortcutRow(
+                enableTitle: L10n.string("screenshot.settings.direct-scroll.enable"),
+                shortcutLabel: L10n.string("screenshot.settings.direct-scroll.shortcut"),
+                isEnabled: Binding(
+                    get: { viewModel.screenshotScrollingEnabled },
+                    set: { viewModel.updateScreenshotScrollingEnabled($0) }
+                ),
+                shortcut: $viewModel.screenshotScrollingShortcutConfiguration,
+                errorMessage: viewModel.screenshotScrollingShortcutMessage,
+                onShortcutChange: { viewModel.updateScreenshotScrollingShortcut($0) },
+                onReset: { viewModel.resetScreenshotScrollingShortcut() }
+            )
+
+            if viewModel.isScreenRecordingPermissionRequired {
+                HStack {
+                    Text(L10n.string("screenshot.settings.permission-required"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button(L10n.string("Open System Settings")) {
+                        viewModel.openScreenRecordingSystemSettings()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var screenshotOptionsSection: some View {
+        Section(L10n.string("screenshot.settings.options-section")) {
+            Picker(
+                L10n.string("screenshot.settings.target-language"),
+                selection: Binding(
+                    get: { viewModel.screenshotTranslationTarget },
+                    set: { viewModel.updateScreenshotTranslationTarget($0) }
+                )
+            ) {
+                ForEach(AITranslationTarget.allCases) { target in
+                    Text(L10n.string(target.titleKey)).tag(target)
+                }
+            }
+
+            Toggle(
+                L10n.string("screenshot.settings.auto-copy-result"),
+                isOn: Binding(
+                    get: { viewModel.screenshotAutoCopyResult },
+                    set: { viewModel.updateScreenshotAutoCopyResult($0) }
+                )
+            )
+
+            Text(L10n.string("screenshot.settings.auto-copy-hint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func screenshotShortcutRow(
+        enableTitle: String,
+        shortcutLabel: String,
+        isEnabled: Binding<Bool>,
+        shortcut: Binding<ShortcutConfiguration>,
+        errorMessage: String?,
+        onShortcutChange: @escaping (ShortcutConfiguration) -> Void,
+        onReset: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(enableTitle, isOn: isEnabled)
+            HStack {
+                Text(shortcutLabel)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ShortcutRecorderView(shortcut: shortcut, onShortcutChange: onShortcutChange)
+                Button(action: onReset) {
+                    Label(L10n.string("Reset"), systemImage: "arrow.counterclockwise")
+                }
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
         }
     }
 
@@ -661,6 +855,7 @@ struct SettingsView: View {
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case screenshot
     case privacy
     case ai
     case storage
@@ -671,6 +866,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return L10n.string("General")
+        case .screenshot: return L10n.string("screenshot.settings.title")
         case .privacy: return L10n.string("Privacy")
         case .ai: return L10n.string("ai.settings.title")
         case .storage: return L10n.string("Storage and Data")
@@ -682,6 +878,8 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general:
             return L10n.string("Recording, startup, shortcuts, and language")
+        case .screenshot:
+            return L10n.string("screenshot.settings.subtitle")
         case .privacy:
             return L10n.string("Control where clipboard history is recorded")
         case .ai:
@@ -696,6 +894,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .general: return "gearshape"
+        case .screenshot: return "viewfinder"
         case .privacy: return "hand.raised"
         case .ai: return "sparkles"
         case .storage: return "internaldrive"

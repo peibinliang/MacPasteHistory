@@ -23,6 +23,38 @@ struct InlineAIShortcutDescriptor: @unchecked Sendable {
         isEnabledKeyPath: \.inlineAITranslateEnabled,
         configurationKeyPath: \.inlineAITranslateShortcutConfiguration
     )
+
+    static let screenshotWorkbench = InlineAIShortcutDescriptor(
+        action: .screenshotWorkbench,
+        hotKeySignature: 0x53435742, // 'SCWB'
+        defaultShortcut: .screenshotWorkbenchDefault,
+        isEnabledKeyPath: \.screenshotWorkbenchEnabled,
+        configurationKeyPath: \.screenshotWorkbenchShortcutConfiguration
+    )
+
+    static let screenshotOCR = InlineAIShortcutDescriptor(
+        action: .screenshotOCR,
+        hotKeySignature: 0x53434F43, // 'SCOC'
+        defaultShortcut: .screenshotOCRDefault,
+        isEnabledKeyPath: \.screenshotOCREnabled,
+        configurationKeyPath: \.screenshotOCRShortcutConfiguration
+    )
+
+    static let screenshotTranslate = InlineAIShortcutDescriptor(
+        action: .screenshotTranslate,
+        hotKeySignature: 0x53435452, // 'SCTR'
+        defaultShortcut: .screenshotTranslateDefault,
+        isEnabledKeyPath: \.screenshotTranslateEnabled,
+        configurationKeyPath: \.screenshotTranslateShortcutConfiguration
+    )
+
+    static let screenshotScrolling = InlineAIShortcutDescriptor(
+        action: .screenshotScrolling,
+        hotKeySignature: 0x53434C47, // 'SCLG'
+        defaultShortcut: .screenshotScrollingDefault,
+        isEnabledKeyPath: \.screenshotScrollingEnabled,
+        configurationKeyPath: \.screenshotScrollingShortcutConfiguration
+    )
 }
 
 final class InlineAIPolishShortcutService {

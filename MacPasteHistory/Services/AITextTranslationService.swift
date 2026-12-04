@@ -9,11 +9,24 @@ struct AITextTranslationOutcome: Equatable, Sendable {
 protocol AITextTranslationServing: Sendable {
     func translate(_ text: String) async throws -> AITextTranslationOutcome
     func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome
+    func translate(
+        _ text: String,
+        target: AITranslationTarget?,
+        systemPrompt: String?
+    ) async throws -> AITextTranslationOutcome
 }
 
 extension AITextTranslationServing {
     func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
         try await translate(text)
+    }
+
+    func translate(
+        _ text: String,
+        target: AITranslationTarget?,
+        systemPrompt: String?
+    ) async throws -> AITextTranslationOutcome {
+        try await translate(text, target: target)
     }
 }
 
@@ -40,6 +53,14 @@ final class AITextTranslationService: AITextTranslationServing, @unchecked Senda
     }
 
     func translate(_ text: String, target: AITranslationTarget?) async throws -> AITextTranslationOutcome {
+        try await translate(text, target: target, systemPrompt: nil)
+    }
+
+    func translate(
+        _ text: String,
+        target: AITranslationTarget?,
+        systemPrompt: String?
+    ) async throws -> AITextTranslationOutcome {
         guard let apiKey = try credentialStore.readAPIKey() else {
             throw ContentActionError.invalidInput(messageKey: "ai.error.missing-api-key")
         }
@@ -51,7 +72,8 @@ final class AITextTranslationService: AITextTranslationServing, @unchecked Senda
                 text: text,
                 target: resolvedTarget,
                 modelIdentifier: requestedModel,
-                apiKey: apiKey
+                apiKey: apiKey,
+                systemPrompt: systemPrompt
             )
         } catch is CancellationError {
             throw CancellationError()

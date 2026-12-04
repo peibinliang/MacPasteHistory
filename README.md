@@ -2,14 +2,14 @@
 
 [简体中文](README.md) | [English](README_EN.md)
 
-粘易是一款本地优先的 macOS 剪贴板历史与高频内容管理工具（当前版本 **v1.1.3**）。它常驻菜单栏，以轻量毛玻璃浮层呈现文本与图片时间线历史，内置 SQLite FTS5 全文检索、1–9 固定槽位、标签与智能集合、开发者内容动作、本机离线图片 OCR，以及显式触发的 DeepSeek AI 润色与多语种翻译（含选中文本全局快捷键原地润色与原地翻译）。
+粘易是一款本地优先的 macOS 剪贴板历史与高频内容管理工具（当前版本 **v1.1.4**）。它常驻菜单栏，以轻量毛玻璃浮层呈现文本与图片时间线历史，内置 SQLite FTS5 全文检索、1–9 固定槽位、标签与智能集合、开发者内容动作、快捷键截图工作台（含截长图滚动拼接、标注打码、屏幕贴图置顶、多语种离线 OCR 与扫码），以及显式触发的 DeepSeek AI 润色与多语种翻译（含选中文本全局快捷键原地润色/翻译及自定义 Role Prompt）。
 
 > 以下界面来自 Release 构建，内容均为合成示例数据，不包含真实剪贴板记录。
 
 ## 下载与安装
 
-- **最新正式版**：前往 [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest) 下载 `MacPasteHistory-1.1.3-12.dmg`（Universal 通用架构，同时支持 Apple Silicon 与 Intel Mac），打开后将“粘易”拖入 `Applications`。
-- **代码签名与首次打开说明**：`v1.1.3` 已由 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名并启用 Hardened Runtime 与 App Sandbox（暂未执行 Apple 公证）。首次从浏览器下载打开若遇 macOS 拦截，请在访达中右键应用选择“打开”，或在“系统设置 → 隐私与安全性”中点击“仍要打开”。
+- **最新正式版**：前往 [GitHub Releases](https://github.com/peibinliang/MacPasteHistory/releases/latest) 下载 `MacPasteHistory-1.1.4-13.dmg`（Universal 通用架构，同时支持 Apple Silicon 与 Intel Mac），打开后将“粘易”拖入 `Applications`。
+- **代码签名与首次打开说明**：`v1.1.4` 已由 `Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名并启用 Hardened Runtime 与 App Sandbox（暂未执行 Apple 公证）。首次从浏览器下载打开若遇 macOS 拦截，请在访达中右键应用选择“打开”，或在“系统设置 → 隐私与安全性”中点击“仍要打开”。
 - **已安装旧版升级**：可通过“设置 → 关于与更新 → 检查更新…”由 Sparkle 自动更新，或直接下载最新 DMG 覆盖安装（从 `v1.1.0` 及更早 ad-hoc 版本升级后，开启“自动粘贴”的用户需最后一次重新勾选辅助功能权限，后续 Developer ID 更新将自动保持授权）。
 
 ## 界面预览
@@ -76,7 +76,8 @@
   - **JWT / 时间戳 / SQL / Shell**：JWT Header & Payload 字段解码与过期状态检查（仅本地解析展示，不校验签名可信度）、秒/毫秒时间戳与本地时间/UTC/ISO 8601 双向转换及 5 种格式一键复制、SQL 格式化（保留注释）、Shell 安全参数转义
   - **常用文本处理**：去除首尾空白、移除空行、按行去重、合并为单行、转大写、转小写、包装为 Markdown 代码块
 - 支持动作连续链式执行与语法高亮编辑，结果可直接复制、粘贴或另存为保留来源关联的派生历史记录（原记录保持不变）
-- **本机图片文字识别（OCR）**：由用户按需主动触发，基于 macOS Vision 框架完全离线识别；结果支持校对编辑，保存后即可参与全文搜索与各类文本动作
+- **本机图片文字识别（OCR）**：由用户按需主动触发，基于 macOS Vision 框架完全离线识别（启用自动多语种检测，支持简繁中、英、日、韩、法、德、西、葡、俄等语种）；结果支持校对编辑，保存后即可参与全文搜索与各类文本动作
+- **快捷键区域截图、截长图拼接与图文提取工作台**：在“设置 → 截图与提取”按需开启主截图工作台（默认 `Control + Command + S`）、截图直达提取文字（默认 `Control + Command + O`）、截图直达 AI 翻译（默认 `Control + Shift + Command + T`）与截图直达截长图（默认 `Control + Shift + Command + S`）；复用 macOS 原生选区准星截图，支持 **截长图（滚动拼接，`⌘L` / `⌃⇧⌘S`）**（智能原地锁定选区并开启穿透取景框与实时长图预览窗，基于 `ScreenCaptureKit` 排除自身浮窗抓帧，自动剥离网页/聊天窗口固定顶底栏、忽略右侧滚动条滑块，支持回滚防重与断层恢复，完成后自动载入工作台）、**Retina 非破坏性画布标注与马赛克脱敏**（矩形框、箭头、文字批注、`CIPixellate` 马赛克打码、6 色调色盘、3 档粗细及 `⌘Z` / `⇧⌘Z` 撤销重做；绘制马赛克后自动清空未打码旧识别结果并对打码图像重跑 OCR，防止隐私文本外发 AI）、**屏幕贴图置顶（Pin to Screen，`⌘P`）**（支持多张贴图同屏置顶、拖拽移动、滚轮/双指 `25%–300%` 缩放、三档透明度透视对比、悬停工具条与右键菜单）、自动二维码/条码识别与链接打开、可微调原文与即时切换语种的 AI 翻译对照卡片（默认简体中文，复用自定义翻译 Role Prompt）及“复制并粘贴回原应用”；按 `Esc` 取消、贴图置顶或仅查看译文不会触碰系统剪贴板与历史记录
 
 ### 快速恢复与可控自动粘贴
 
@@ -87,7 +88,7 @@
 ### DeepSeek AI 文本润色与多语种翻译
 
 - 在文本动作面板中提供显式触发的 **AI 润色**（默认模型 `deepseek-v4-flash`，可在设置中自定义与重置）与 **AI 翻译**（支持简体中文、繁体中文、英语、日语、韩语五种目标语言）
-- **选中文本快捷原地润色与翻译**：在“设置 → AI 文本工具”中开启后，可在微信、浏览器或编辑器等任意输入框选中文本，按下全局快捷键触发原地 **AI 润色**（默认 `Control + Command + M`）或 **AI 翻译**（默认 `Control + Command + T`，默认译为英语，支持独立配置简中/繁中/英语/日语/韩语及自定义快捷键）；由应用读取选区（AX 优先、纯净 `Command + C` 兜底）、展示非抢占式悬浮进度胶囊、自动调用 DeepSeek 处理并在原窗口原地替换；完成后**自动恢复触发前原本的剪贴板内容，且中间过程不会记入剪贴板历史**（若等待期间窗口焦点切换则自动取消粘贴，杜绝跨窗口误贴）
+- **选中文本快捷原地润色与翻译**：在“设置 → AI 文本工具”中开启后，可在微信、浏览器或编辑器等任意输入框选中文本，按下全局快捷键触发原地 **AI 润色**（默认 `Control + Command + M`）或 **AI 翻译**（默认 `Control + Command + T`，默认译为英语，支持独立配置简中/繁中/英语/日语/韩语及自定义快捷键），并支持为两项能力**分别自定义角色提示词（Role Prompt）**（翻译提示词支持 `{{target_language}}` 占位符动态引用目标语言，留空或一键重置自动恢复默认提示词）；由应用读取选区（AX 优先、纯净 `Command + C` 兜底）、展示非抢占式悬浮进度胶囊、自动调用 DeepSeek 处理并在原窗口原地替换；完成后**自动恢复触发前原本的剪贴板内容，且中间过程不会记入剪贴板历史**（若等待期间窗口焦点切换则自动取消粘贴，杜绝跨窗口误贴）
 - 首次发起请求前明确告知所选文本将发送至 DeepSeek 远程处理；拒绝授权不影响任何本地剪贴板与内容动作功能
 - API Key 以仅当前用户可读写（`0600`）的本地配置文件原子保存在 Application Support 目录，重启或版本升级后不会触发钥匙串授权弹窗
 - 在“设置 → AI”中按当前模型与全部模型汇总服务商报告的输入、输出与总 Token 用量；用量表仅统计数值，不保存原文或返回正文
@@ -116,7 +117,7 @@
 | 版本 | 定位 | 重点能力 | 当前状态 |
 | --- | --- | --- | --- |
 | V1.0.x | 核心稳定 | 捕获一致性、敏感检测 V2、存储一致性、后台异步采集、预览缓存、AI 润色与翻译 | 已发布（`v1.0.0` – `v1.0.6`） |
-| V1.1.x | 高频内容管理 | 1–9 固定槽位、Tags、智能集合、应用规则、FTS5 全文检索、选中文本快捷润色与翻译、Developer ID 正式签名 | 已发布（`v1.1.0` – `v1.1.3`） |
+| V1.1.x | 高频内容管理 | 1–9 固定槽位、Tags、智能集合、应用规则、FTS5 全文检索、选中文本快捷润色与翻译（自定义 Role Prompt）、截图工作台与截长图/标注/贴图、Developer ID 正式签名 | 已发布（`v1.1.0` – `v1.1.4`） |
 | V1.2 | Developer Clipboard | Snippet、模板变量、YAML/XML/IP/CIDR/Cron/cURL 动作、Paste Queue | 规划中 |
 | V1.3 | Workflow Automation | Workflow、动作链保存、执行引擎、快捷键触发、导入导出 | 规划中 |
 | V1.4 | AI & Privacy Platform | 多 AI Provider、OpenAI Compatible、Ollama、AI Actions、Privacy Vault、Temporary History、Backup/Restore | 规划中 |
@@ -159,7 +160,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 ## 项目文档
 
 - [更新日志（中文）](docs/changelog/CHANGELOG_ZH.md) | [Changelog (English)](docs/changelog/CHANGELOG.md)
-- [V1.1.3 发布说明](docs/release/V1.1.3-release-notes.md) | [V1.1.2 发布说明](docs/release/V1.1.2-release-notes.md) | [V1.1.1 发布说明](docs/release/V1.1.1-release-notes.md) | [V1.1 功能发布说明](docs/release/V1.1-release-notes.md)
+- [V1.1.4 发布说明](docs/release/V1.1.4-release-notes.md) | [V1.1.3 发布说明](docs/release/V1.1.3-release-notes.md) | [V1.1.2 发布说明](docs/release/V1.1.2-release-notes.md) | [V1.1.1 发布说明](docs/release/V1.1.1-release-notes.md) | [V1.1 功能发布说明](docs/release/V1.1-release-notes.md)
 - [当前功能与边界清单](docs/feature-list.md)
 - [用户指南](docs/user-guide.md)
 - [隐私政策](docs/privacy-policy.md)

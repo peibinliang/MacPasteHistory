@@ -128,6 +128,39 @@ final class InlineAIPolishSettingsTests: XCTestCase {
         XCTAssertNotNil(viewModel.inlineAITranslateShortcutMessage)
     }
 
+    func testCustomizeClampAndResetRolePrompts_shouldPersistAndFallbackToDefaults() {
+        let polishService = InlineAIPolishShortcutService(
+            config: config,
+            descriptor: .polish,
+            registrationManager: SpyMultiShortcutRegistrationManager()
+        )
+        let viewModel = makeViewModel(
+            inlineService: polishService,
+            hasAccessibilityPermission: true
+        )
+
+        XCTAssertEqual(viewModel.inlineAIPolishRolePrompt, DefaultSettings.inlineAIPolishRolePrompt)
+        XCTAssertEqual(viewModel.inlineAITranslateRolePrompt, DefaultSettings.inlineAITranslateRolePrompt)
+
+        viewModel.updateInlineAIPolishRolePrompt("自定义高情商职场微信润色提示词")
+        viewModel.updateInlineAITranslateRolePrompt("自定义商务翻译提示词 -> {{target_language}}")
+        XCTAssertEqual(config.inlineAIPolishRolePrompt, "自定义高情商职场微信润色提示词")
+        XCTAssertEqual(config.inlineAITranslateRolePrompt, "自定义商务翻译提示词 -> {{target_language}}")
+
+        let oversized = String(repeating: "A", count: DefaultSettings.maxRolePromptCharacters + 200)
+        viewModel.updateInlineAIPolishRolePrompt(oversized)
+        XCTAssertEqual(viewModel.inlineAIPolishRolePrompt.count, DefaultSettings.maxRolePromptCharacters)
+        XCTAssertEqual(config.inlineAIPolishRolePrompt.count, DefaultSettings.maxRolePromptCharacters)
+
+        viewModel.updateInlineAIPolishRolePrompt("   \n  ")
+        XCTAssertEqual(config.inlineAIPolishRolePrompt, DefaultSettings.inlineAIPolishRolePrompt)
+
+        viewModel.resetInlineAIPolishRolePrompt()
+        viewModel.resetInlineAITranslateRolePrompt()
+        XCTAssertEqual(viewModel.inlineAIPolishRolePrompt, DefaultSettings.inlineAIPolishRolePrompt)
+        XCTAssertEqual(viewModel.inlineAITranslateRolePrompt, DefaultSettings.inlineAITranslateRolePrompt)
+    }
+
     private func makeViewModel(
         inlineService: InlineAIPolishShortcutService,
         inlineTranslateService: InlineAIPolishShortcutService? = nil,

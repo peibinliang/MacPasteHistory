@@ -313,11 +313,21 @@ final class InlineAIPolishCoordinator {
         text: String,
         target: AITranslationTarget
     ) async throws -> String {
+        let currentConfig = configProvider()
         switch operation {
         case .polish:
-            return try await polishingService.polish(text).text
+            let prompt = AIRolePromptResolver.resolvePolishPrompt(currentConfig.inlineAIPolishRolePrompt)
+            return try await polishingService.polish(text, systemPrompt: prompt).text
         case .translate:
-            return try await translationService.translate(text, target: target).text
+            let prompt = AIRolePromptResolver.resolveTranslationPrompt(
+                currentConfig.inlineAITranslateRolePrompt,
+                target: target
+            )
+            return try await translationService.translate(
+                text,
+                target: target,
+                systemPrompt: prompt
+            ).text
         }
     }
 

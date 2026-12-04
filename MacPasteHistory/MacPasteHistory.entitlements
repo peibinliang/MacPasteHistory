@@ -21,8 +21,8 @@
     <key>com.apple.security.network.server</key>
     <false/>
 
-    <!-- 文件访问：Application Support 目录由系统自动沙盒化 -->
+    <!-- 文件访问：Application Support 目录由系统自动沙盒化；用户主动保存截图通过 Powerbox NSSavePanel 授权 -->
     <key>com.apple.security.files.user-selected.read-write</key>
-    <false/>
+    <true/>
 </dict>
 </plist>

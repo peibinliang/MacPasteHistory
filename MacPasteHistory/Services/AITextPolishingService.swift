@@ -8,6 +8,13 @@ struct AITextPolishingOutcome: Equatable, Sendable {
 
 protocol AITextPolishingServing: Sendable {
     func polish(_ text: String) async throws -> AITextPolishingOutcome
+    func polish(_ text: String, systemPrompt: String?) async throws -> AITextPolishingOutcome
+}
+
+extension AITextPolishingServing {
+    func polish(_ text: String, systemPrompt: String?) async throws -> AITextPolishingOutcome {
+        try await polish(text)
+    }
 }
 
 final class AITextPolishingService: AITextPolishingServing, @unchecked Sendable {
@@ -31,6 +38,10 @@ final class AITextPolishingService: AITextPolishingServing, @unchecked Sendable 
     }
 
     func polish(_ text: String) async throws -> AITextPolishingOutcome {
+        try await polish(text, systemPrompt: nil)
+    }
+
+    func polish(_ text: String, systemPrompt: String?) async throws -> AITextPolishingOutcome {
         guard let apiKey = try credentialStore.readAPIKey() else {
             throw ContentActionError.invalidInput(messageKey: "ai.error.missing-api-key")
         }
@@ -40,7 +51,8 @@ final class AITextPolishingService: AITextPolishingServing, @unchecked Sendable 
             response = try await client.polish(
                 text: text,
                 modelIdentifier: requestedModelIdentifier,
-                apiKey: apiKey
+                apiKey: apiKey,
+                systemPrompt: systemPrompt
             )
         } catch is CancellationError {
             throw CancellationError()

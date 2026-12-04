@@ -5,6 +5,10 @@ enum GlobalShortcutAction: Hashable {
     case showMainPanel
     case inlineAIPolish
     case inlineAITranslate
+    case screenshotWorkbench
+    case screenshotOCR
+    case screenshotTranslate
+    case screenshotScrolling
     case pinnedSlot(PinnedSlotNumber)
 }
 
@@ -152,6 +156,10 @@ final class CarbonMultiShortcutRegistrationManager: MultiShortcutRegistrationMan
         case .showMainPanel: 1
         case .inlineAIPolish: 2
         case .inlineAITranslate: 3
+        case .screenshotWorkbench: 4
+        case .screenshotOCR: 5
+        case .screenshotTranslate: 6
+        case .screenshotScrolling: 7
         case .pinnedSlot(let number): UInt32(100 + number.rawValue)
         }
     }

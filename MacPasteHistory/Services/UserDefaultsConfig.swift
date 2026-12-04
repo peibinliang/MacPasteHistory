@@ -58,6 +58,22 @@ struct UserDefaultsConfig: @unchecked Sendable {
         case inlineAITranslateShortcutKeyCode = "config.inlineAITranslateShortcutKeyCode"
         case inlineAITranslateShortcutModifiers = "config.inlineAITranslateShortcutModifiers"
         case inlineAITranslationTarget = "config.inlineAITranslationTarget"
+        case inlineAIPolishRolePrompt = "config.inlineAIPolishRolePrompt"
+        case inlineAITranslateRolePrompt = "config.inlineAITranslateRolePrompt"
+        case screenshotWorkbenchEnabled = "config.screenshotWorkbenchEnabled"
+        case screenshotWorkbenchShortcutKeyCode = "config.screenshotWorkbenchShortcutKeyCode"
+        case screenshotWorkbenchShortcutModifiers = "config.screenshotWorkbenchShortcutModifiers"
+        case screenshotOCREnabled = "config.screenshotOCREnabled"
+        case screenshotOCRShortcutKeyCode = "config.screenshotOCRShortcutKeyCode"
+        case screenshotOCRShortcutModifiers = "config.screenshotOCRShortcutModifiers"
+        case screenshotTranslateEnabled = "config.screenshotTranslateEnabled"
+        case screenshotTranslateShortcutKeyCode = "config.screenshotTranslateShortcutKeyCode"
+        case screenshotTranslateShortcutModifiers = "config.screenshotTranslateShortcutModifiers"
+        case screenshotScrollingEnabled = "config.screenshotScrollingEnabled"
+        case screenshotScrollingShortcutKeyCode = "config.screenshotScrollingShortcutKeyCode"
+        case screenshotScrollingShortcutModifiers = "config.screenshotScrollingShortcutModifiers"
+        case screenshotTranslationTarget = "config.screenshotTranslationTarget"
+        case screenshotAutoCopyResult = "config.screenshotAutoCopyResult"
         case aiModelIdentifier = "config.aiModelIdentifier"
         case hasAcknowledgedAIRemoteProcessing = "config.hasAcknowledgedAIRemoteProcessing"
         case aiTranslationTarget = "config.aiTranslationTarget"
@@ -381,9 +397,186 @@ struct UserDefaultsConfig: @unchecked Sendable {
         set { setString(newValue.rawValue, forKey: .inlineAITranslationTarget) }
     }
 
+    var inlineAIPolishRolePrompt: String {
+        get {
+            normalizedRolePrompt(
+                forKey: .inlineAIPolishRolePrompt,
+                defaultPrompt: DefaultSettings.inlineAIPolishRolePrompt
+            )
+        }
+        set {
+            persistRolePrompt(newValue, forKey: .inlineAIPolishRolePrompt)
+        }
+    }
+
+    var inlineAITranslateRolePrompt: String {
+        get {
+            normalizedRolePrompt(
+                forKey: .inlineAITranslateRolePrompt,
+                defaultPrompt: DefaultSettings.inlineAITranslateRolePrompt
+            )
+        }
+        set {
+            persistRolePrompt(newValue, forKey: .inlineAITranslateRolePrompt)
+        }
+    }
+
+    var screenshotWorkbenchEnabled: Bool {
+        get { bool(forKey: .screenshotWorkbenchEnabled, defaultValue: DefaultSettings.screenshotWorkbenchEnabled) }
+        set { setBool(newValue, forKey: .screenshotWorkbenchEnabled) }
+    }
+
+    var screenshotWorkbenchShortcutConfiguration: ShortcutConfiguration {
+        get {
+            shortcutConfiguration(
+                keyCodeKey: .screenshotWorkbenchShortcutKeyCode,
+                modifiersKey: .screenshotWorkbenchShortcutModifiers,
+                defaultConfiguration: .screenshotWorkbenchDefault
+            )
+        }
+        set {
+            setShortcutConfiguration(
+                newValue,
+                keyCodeKey: .screenshotWorkbenchShortcutKeyCode,
+                modifiersKey: .screenshotWorkbenchShortcutModifiers
+            )
+        }
+    }
+
+    var screenshotOCREnabled: Bool {
+        get { bool(forKey: .screenshotOCREnabled, defaultValue: DefaultSettings.screenshotOCREnabled) }
+        set { setBool(newValue, forKey: .screenshotOCREnabled) }
+    }
+
+    var screenshotOCRShortcutConfiguration: ShortcutConfiguration {
+        get {
+            shortcutConfiguration(
+                keyCodeKey: .screenshotOCRShortcutKeyCode,
+                modifiersKey: .screenshotOCRShortcutModifiers,
+                defaultConfiguration: .screenshotOCRDefault
+            )
+        }
+        set {
+            setShortcutConfiguration(
+                newValue,
+                keyCodeKey: .screenshotOCRShortcutKeyCode,
+                modifiersKey: .screenshotOCRShortcutModifiers
+            )
+        }
+    }
+
+    var screenshotTranslateEnabled: Bool {
+        get { bool(forKey: .screenshotTranslateEnabled, defaultValue: DefaultSettings.screenshotTranslateEnabled) }
+        set { setBool(newValue, forKey: .screenshotTranslateEnabled) }
+    }
+
+    var screenshotTranslateShortcutConfiguration: ShortcutConfiguration {
+        get {
+            shortcutConfiguration(
+                keyCodeKey: .screenshotTranslateShortcutKeyCode,
+                modifiersKey: .screenshotTranslateShortcutModifiers,
+                defaultConfiguration: .screenshotTranslateDefault
+            )
+        }
+        set {
+            setShortcutConfiguration(
+                newValue,
+                keyCodeKey: .screenshotTranslateShortcutKeyCode,
+                modifiersKey: .screenshotTranslateShortcutModifiers
+            )
+        }
+    }
+
+    var screenshotScrollingEnabled: Bool {
+        get { bool(forKey: .screenshotScrollingEnabled, defaultValue: DefaultSettings.screenshotScrollingEnabled) }
+        set { setBool(newValue, forKey: .screenshotScrollingEnabled) }
+    }
+
+    var screenshotScrollingShortcutConfiguration: ShortcutConfiguration {
+        get {
+            shortcutConfiguration(
+                keyCodeKey: .screenshotScrollingShortcutKeyCode,
+                modifiersKey: .screenshotScrollingShortcutModifiers,
+                defaultConfiguration: .screenshotScrollingDefault
+            )
+        }
+        set {
+            setShortcutConfiguration(
+                newValue,
+                keyCodeKey: .screenshotScrollingShortcutKeyCode,
+                modifiersKey: .screenshotScrollingShortcutModifiers
+            )
+        }
+    }
+
+    var screenshotTranslationTarget: AITranslationTarget {
+        get {
+            guard let value = string(forKey: .screenshotTranslationTarget),
+                  let target = AITranslationTarget(rawValue: value) else {
+                return DefaultSettings.screenshotTranslationTarget
+            }
+            return target
+        }
+        set { setString(newValue.rawValue, forKey: .screenshotTranslationTarget) }
+    }
+
+    var screenshotAutoCopyResult: Bool {
+        get { bool(forKey: .screenshotAutoCopyResult, defaultValue: DefaultSettings.screenshotAutoCopyResult) }
+        set { setBool(newValue, forKey: .screenshotAutoCopyResult) }
+    }
+
+    private func shortcutConfiguration(
+        keyCodeKey: Key,
+        modifiersKey: Key,
+        defaultConfiguration: ShortcutConfiguration
+    ) -> ShortcutConfiguration {
+        guard defaults.object(forKey: keyCodeKey.rawValue) != nil,
+              defaults.object(forKey: modifiersKey.rawValue) != nil else {
+            return defaultConfiguration
+        }
+        return ShortcutConfiguration(
+            keyCode: UInt32(
+                integer(forKey: keyCodeKey, defaultValue: Int(defaultConfiguration.keyCode))
+            ),
+            modifiers: UInt32(
+                integer(forKey: modifiersKey, defaultValue: Int(defaultConfiguration.modifiers))
+            )
+        )
+    }
+
+    private func setShortcutConfiguration(
+        _ configuration: ShortcutConfiguration,
+        keyCodeKey: Key,
+        modifiersKey: Key
+    ) {
+        setInteger(Int(configuration.keyCode), forKey: keyCodeKey)
+        setInteger(Int(configuration.modifiers), forKey: modifiersKey)
+    }
+
     private func positiveInteger(forKey key: Key, defaultValue: Int) -> Int {
         let value = integer(forKey: key, defaultValue: defaultValue)
         return value > 0 ? value : defaultValue
+    }
+
+    private func normalizedRolePrompt(forKey key: Key, defaultPrompt: String) -> String {
+        guard let stored = string(forKey: key) else {
+            return defaultPrompt
+        }
+        let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else {
+            return defaultPrompt
+        }
+        return String(trimmed.prefix(DefaultSettings.maxRolePromptCharacters))
+    }
+
+    private func persistRolePrompt(_ value: String, forKey key: Key) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else {
+            removeValue(forKey: key)
+            return
+        }
+        let bounded = String(trimmed.prefix(DefaultSettings.maxRolePromptCharacters))
+        setString(bounded, forKey: key)
     }
 
     private func legacyRules(includeDisabled: Bool) -> [ApplicationRule] {

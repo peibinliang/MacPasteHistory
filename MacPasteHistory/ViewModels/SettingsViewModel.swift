@@ -47,6 +47,23 @@ final class SettingsViewModel: ObservableObject {
     @Published var inlineAITranslateShortcutMessage: String?
     @Published var inlineAITranslationTarget = DefaultSettings.inlineAITranslationTarget
     @Published private(set) var isInlineAITranslatePermissionRequired = false
+    @Published var inlineAIPolishRolePrompt = DefaultSettings.inlineAIPolishRolePrompt
+    @Published var inlineAITranslateRolePrompt = DefaultSettings.inlineAITranslateRolePrompt
+    @Published var screenshotWorkbenchEnabled = DefaultSettings.screenshotWorkbenchEnabled
+    @Published var screenshotWorkbenchShortcutConfiguration: ShortcutConfiguration
+    @Published var screenshotWorkbenchShortcutMessage: String?
+    @Published var screenshotOCREnabled = DefaultSettings.screenshotOCREnabled
+    @Published var screenshotOCRShortcutConfiguration: ShortcutConfiguration
+    @Published var screenshotOCRShortcutMessage: String?
+    @Published var screenshotTranslateEnabled = DefaultSettings.screenshotTranslateEnabled
+    @Published var screenshotTranslateShortcutConfiguration: ShortcutConfiguration
+    @Published var screenshotTranslateShortcutMessage: String?
+    @Published var screenshotScrollingEnabled = DefaultSettings.screenshotScrollingEnabled
+    @Published var screenshotScrollingShortcutConfiguration: ShortcutConfiguration
+    @Published var screenshotScrollingShortcutMessage: String?
+    @Published var screenshotTranslationTarget = DefaultSettings.screenshotTranslationTarget
+    @Published var screenshotAutoCopyResult = DefaultSettings.screenshotAutoCopyResult
+    @Published private(set) var isScreenRecordingPermissionRequired = false
     @Published var aiModelIdentifier = DefaultSettings.aiModelIdentifier {
         didSet {
             let normalizedValue = aiModelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -72,8 +89,13 @@ final class SettingsViewModel: ObservableObject {
     private let pinnedSlotShortcutService: PinnedSlotShortcutService
     private let inlineAIPolishShortcutService: InlineAIPolishShortcutService
     private let inlineAITranslateShortcutService: InlineAIPolishShortcutService
+    private let screenshotWorkbenchShortcutService: InlineAIPolishShortcutService
+    private let screenshotOCRShortcutService: InlineAIPolishShortcutService
+    private let screenshotTranslateShortcutService: InlineAIPolishShortcutService
+    private let screenshotScrollingShortcutService: InlineAIPolishShortcutService
     private let sourceApplicationProvider: SourceApplicationProviding
     private let accessibilityPermissionService: any AccessibilityPermissionServing
+    private let screenRecordingPermissionService: any ScreenRecordingPermissionServing
     private let aiCredentialStore: any AICredentialStoring
     private let aiTokenUsageRepository: AITokenUsageRepository?
     private var aiTokenUsageDidChangeCancellable: AnyCancellable?
@@ -88,8 +110,13 @@ final class SettingsViewModel: ObservableObject {
         pinnedSlotShortcutService: PinnedSlotShortcutService? = nil,
         inlineAIPolishShortcutService: InlineAIPolishShortcutService? = nil,
         inlineAITranslateShortcutService: InlineAIPolishShortcutService? = nil,
+        screenshotWorkbenchShortcutService: InlineAIPolishShortcutService? = nil,
+        screenshotOCRShortcutService: InlineAIPolishShortcutService? = nil,
+        screenshotTranslateShortcutService: InlineAIPolishShortcutService? = nil,
+        screenshotScrollingShortcutService: InlineAIPolishShortcutService? = nil,
         sourceApplicationProvider: SourceApplicationProviding = SourceApplicationProvider(),
         accessibilityPermissionService: any AccessibilityPermissionServing = AccessibilityPermissionService(),
+        screenRecordingPermissionService: any ScreenRecordingPermissionServing = ScreenRecordingPermissionService(),
         aiCredentialStore: any AICredentialStoring = LocalFileAICredentialStore(),
         aiTokenUsageRepository: AITokenUsageRepository? = nil
     ) {
@@ -106,8 +133,17 @@ final class SettingsViewModel: ObservableObject {
             ?? InlineAIPolishShortcutService(config: config, descriptor: .polish)
         self.inlineAITranslateShortcutService = inlineAITranslateShortcutService
             ?? InlineAIPolishShortcutService(config: config, descriptor: .translate)
+        self.screenshotWorkbenchShortcutService = screenshotWorkbenchShortcutService
+            ?? InlineAIPolishShortcutService(config: config, descriptor: .screenshotWorkbench)
+        self.screenshotOCRShortcutService = screenshotOCRShortcutService
+            ?? InlineAIPolishShortcutService(config: config, descriptor: .screenshotOCR)
+        self.screenshotTranslateShortcutService = screenshotTranslateShortcutService
+            ?? InlineAIPolishShortcutService(config: config, descriptor: .screenshotTranslate)
+        self.screenshotScrollingShortcutService = screenshotScrollingShortcutService
+            ?? InlineAIPolishShortcutService(config: config, descriptor: .screenshotScrolling)
         self.sourceApplicationProvider = sourceApplicationProvider
         self.accessibilityPermissionService = accessibilityPermissionService
+        self.screenRecordingPermissionService = screenRecordingPermissionService
         self.aiCredentialStore = aiCredentialStore
         self.aiTokenUsageRepository = aiTokenUsageRepository
         self.selectedLanguage = languageManager.currentLanguage
@@ -118,6 +154,18 @@ final class SettingsViewModel: ObservableObject {
         self.inlineAITranslateEnabled = config.inlineAITranslateEnabled
         self.inlineAITranslateShortcutConfiguration = config.inlineAITranslateShortcutConfiguration
         self.inlineAITranslationTarget = config.inlineAITranslationTarget
+        self.inlineAIPolishRolePrompt = config.inlineAIPolishRolePrompt
+        self.inlineAITranslateRolePrompt = config.inlineAITranslateRolePrompt
+        self.screenshotWorkbenchEnabled = config.screenshotWorkbenchEnabled
+        self.screenshotWorkbenchShortcutConfiguration = config.screenshotWorkbenchShortcutConfiguration
+        self.screenshotOCREnabled = config.screenshotOCREnabled
+        self.screenshotOCRShortcutConfiguration = config.screenshotOCRShortcutConfiguration
+        self.screenshotTranslateEnabled = config.screenshotTranslateEnabled
+        self.screenshotTranslateShortcutConfiguration = config.screenshotTranslateShortcutConfiguration
+        self.screenshotScrollingEnabled = config.screenshotScrollingEnabled
+        self.screenshotScrollingShortcutConfiguration = config.screenshotScrollingShortcutConfiguration
+        self.screenshotTranslationTarget = config.screenshotTranslationTarget
+        self.screenshotAutoCopyResult = config.screenshotAutoCopyResult
         aiTokenUsageDidChangeCancellable = NotificationCenter.default.publisher(for: .aiTokenUsageDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -148,6 +196,18 @@ final class SettingsViewModel: ObservableObject {
         inlineAITranslateEnabled = config.inlineAITranslateEnabled
         inlineAITranslateShortcutConfiguration = config.inlineAITranslateShortcutConfiguration
         inlineAITranslationTarget = config.inlineAITranslationTarget
+        inlineAIPolishRolePrompt = config.inlineAIPolishRolePrompt
+        inlineAITranslateRolePrompt = config.inlineAITranslateRolePrompt
+        screenshotWorkbenchEnabled = config.screenshotWorkbenchEnabled
+        screenshotWorkbenchShortcutConfiguration = config.screenshotWorkbenchShortcutConfiguration
+        screenshotOCREnabled = config.screenshotOCREnabled
+        screenshotOCRShortcutConfiguration = config.screenshotOCRShortcutConfiguration
+        screenshotTranslateEnabled = config.screenshotTranslateEnabled
+        screenshotTranslateShortcutConfiguration = config.screenshotTranslateShortcutConfiguration
+        screenshotScrollingEnabled = config.screenshotScrollingEnabled
+        screenshotScrollingShortcutConfiguration = config.screenshotScrollingShortcutConfiguration
+        screenshotTranslationTarget = config.screenshotTranslationTarget
+        screenshotAutoCopyResult = config.screenshotAutoCopyResult
         aiModelIdentifier = config.aiModelIdentifier
         aiTranslationTarget = config.aiTranslationTarget
         refreshAutomaticPastePermissionState()
@@ -417,8 +477,7 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func updateShortcut(_ shortcut: ShortcutConfiguration) {
-        if (inlineAIPolishEnabled && shortcut == inlineAIPolishShortcutConfiguration)
-            || (inlineAITranslateEnabled && shortcut == inlineAITranslateShortcutConfiguration) {
+        if hasInAppConflict(for: shortcut, excluding: .showMainPanel) {
             shortcutConfiguration = config.shortcutConfiguration
             shortcutMessage = L10n.string("ai.inline-polish.shortcut.conflict")
             return
@@ -464,8 +523,7 @@ final class SettingsViewModel: ObservableObject {
             return
         }
 
-        if (inlineAIPolishEnabled && configuration == inlineAIPolishShortcutConfiguration)
-            || (inlineAITranslateEnabled && configuration == inlineAITranslateShortcutConfiguration) {
+        if hasInAppConflict(for: configuration, excluding: .pinnedSlot(number)) {
             pinnedSlotShortcutStates[number] = .conflict(configuration, OSStatus(eventHotKeyExistsErr))
             pinnedSlotShortcutMessages[number] = L10n.string("pinned.shortcut.conflict")
             return
@@ -543,18 +601,45 @@ final class SettingsViewModel: ObservableObject {
     }
 
     private func hasInAppConflict(forInlinePolishShortcut shortcut: ShortcutConfiguration) -> Bool {
-        if shortcut == shortcutConfiguration {
-            return true
-        }
-        if inlineAITranslateEnabled && shortcut == inlineAITranslateShortcutConfiguration {
-            return true
-        }
-        return config.enabledPinnedSlotShortcutConfigurations.values.contains(shortcut)
+        hasInAppConflict(for: shortcut, excluding: .inlineAIPolish)
     }
 
     func updateInlineAITranslationTarget(_ target: AITranslationTarget) {
         config.inlineAITranslationTarget = target
         inlineAITranslationTarget = target
+    }
+
+    func updateInlineAIPolishRolePrompt(_ prompt: String) {
+        let clamped = Self.clampRolePrompt(prompt)
+        if inlineAIPolishRolePrompt != clamped {
+            inlineAIPolishRolePrompt = clamped
+        }
+        config.inlineAIPolishRolePrompt = clamped
+    }
+
+    func resetInlineAIPolishRolePrompt() {
+        config.removeValue(forKey: .inlineAIPolishRolePrompt)
+        inlineAIPolishRolePrompt = DefaultSettings.inlineAIPolishRolePrompt
+    }
+
+    func updateInlineAITranslateRolePrompt(_ prompt: String) {
+        let clamped = Self.clampRolePrompt(prompt)
+        if inlineAITranslateRolePrompt != clamped {
+            inlineAITranslateRolePrompt = clamped
+        }
+        config.inlineAITranslateRolePrompt = clamped
+    }
+
+    func resetInlineAITranslateRolePrompt() {
+        config.removeValue(forKey: .inlineAITranslateRolePrompt)
+        inlineAITranslateRolePrompt = DefaultSettings.inlineAITranslateRolePrompt
+    }
+
+    private static func clampRolePrompt(_ prompt: String) -> String {
+        guard prompt.count > DefaultSettings.maxRolePromptCharacters else {
+            return prompt
+        }
+        return String(prompt.prefix(DefaultSettings.maxRolePromptCharacters))
     }
 
     func updateInlineAITranslateEnabled(_ isEnabled: Bool) {
@@ -608,13 +693,293 @@ final class SettingsViewModel: ObservableObject {
     }
 
     private func hasInAppConflict(forInlineTranslateShortcut shortcut: ShortcutConfiguration) -> Bool {
-        if shortcut == shortcutConfiguration {
+        hasInAppConflict(for: shortcut, excluding: .inlineAITranslate)
+    }
+
+    func updateScreenshotWorkbenchEnabled(_ isEnabled: Bool) {
+        updateFeatureShortcutEnabled(
+            isEnabled,
+            action: .screenshotWorkbench,
+            service: screenshotWorkbenchShortcutService,
+            configuration: screenshotWorkbenchShortcutConfiguration,
+            enabledKeyPath: \.screenshotWorkbenchEnabled,
+            configurationProperty: \.screenshotWorkbenchShortcutConfiguration,
+            enabledProperty: \.screenshotWorkbenchEnabled,
+            messageProperty: \.screenshotWorkbenchShortcutMessage
+        )
+    }
+
+    func updateScreenshotWorkbenchShortcut(_ shortcut: ShortcutConfiguration) {
+        updateFeatureShortcutConfiguration(
+            shortcut,
+            action: .screenshotWorkbench,
+            service: screenshotWorkbenchShortcutService,
+            persistedConfigurationKeyPath: \.screenshotWorkbenchShortcutConfiguration,
+            configurationProperty: \.screenshotWorkbenchShortcutConfiguration,
+            enabledProperty: \.screenshotWorkbenchEnabled,
+            messageProperty: \.screenshotWorkbenchShortcutMessage
+        )
+    }
+
+    func resetScreenshotWorkbenchShortcut() {
+        updateScreenshotWorkbenchShortcut(.screenshotWorkbenchDefault)
+    }
+
+    func updateScreenshotOCREnabled(_ isEnabled: Bool) {
+        updateFeatureShortcutEnabled(
+            isEnabled,
+            action: .screenshotOCR,
+            service: screenshotOCRShortcutService,
+            configuration: screenshotOCRShortcutConfiguration,
+            enabledKeyPath: \.screenshotOCREnabled,
+            configurationProperty: \.screenshotOCRShortcutConfiguration,
+            enabledProperty: \.screenshotOCREnabled,
+            messageProperty: \.screenshotOCRShortcutMessage
+        )
+    }
+
+    func updateScreenshotOCRShortcut(_ shortcut: ShortcutConfiguration) {
+        updateFeatureShortcutConfiguration(
+            shortcut,
+            action: .screenshotOCR,
+            service: screenshotOCRShortcutService,
+            persistedConfigurationKeyPath: \.screenshotOCRShortcutConfiguration,
+            configurationProperty: \.screenshotOCRShortcutConfiguration,
+            enabledProperty: \.screenshotOCREnabled,
+            messageProperty: \.screenshotOCRShortcutMessage
+        )
+    }
+
+    func resetScreenshotOCRShortcut() {
+        updateScreenshotOCRShortcut(.screenshotOCRDefault)
+    }
+
+    func updateScreenshotTranslateEnabled(_ isEnabled: Bool) {
+        updateFeatureShortcutEnabled(
+            isEnabled,
+            action: .screenshotTranslate,
+            service: screenshotTranslateShortcutService,
+            configuration: screenshotTranslateShortcutConfiguration,
+            enabledKeyPath: \.screenshotTranslateEnabled,
+            configurationProperty: \.screenshotTranslateShortcutConfiguration,
+            enabledProperty: \.screenshotTranslateEnabled,
+            messageProperty: \.screenshotTranslateShortcutMessage
+        )
+    }
+
+    func updateScreenshotTranslateShortcut(_ shortcut: ShortcutConfiguration) {
+        updateFeatureShortcutConfiguration(
+            shortcut,
+            action: .screenshotTranslate,
+            service: screenshotTranslateShortcutService,
+            persistedConfigurationKeyPath: \.screenshotTranslateShortcutConfiguration,
+            configurationProperty: \.screenshotTranslateShortcutConfiguration,
+            enabledProperty: \.screenshotTranslateEnabled,
+            messageProperty: \.screenshotTranslateShortcutMessage
+        )
+    }
+
+    func resetScreenshotTranslateShortcut() {
+        updateScreenshotTranslateShortcut(.screenshotTranslateDefault)
+    }
+
+    func updateScreenshotScrollingEnabled(_ isEnabled: Bool) {
+        updateFeatureShortcutEnabled(
+            isEnabled,
+            action: .screenshotScrolling,
+            service: screenshotScrollingShortcutService,
+            configuration: screenshotScrollingShortcutConfiguration,
+            enabledKeyPath: \.screenshotScrollingEnabled,
+            configurationProperty: \.screenshotScrollingShortcutConfiguration,
+            enabledProperty: \.screenshotScrollingEnabled,
+            messageProperty: \.screenshotScrollingShortcutMessage
+        )
+    }
+
+    func updateScreenshotScrollingShortcut(_ shortcut: ShortcutConfiguration) {
+        updateFeatureShortcutConfiguration(
+            shortcut,
+            action: .screenshotScrolling,
+            service: screenshotScrollingShortcutService,
+            persistedConfigurationKeyPath: \.screenshotScrollingShortcutConfiguration,
+            configurationProperty: \.screenshotScrollingShortcutConfiguration,
+            enabledProperty: \.screenshotScrollingEnabled,
+            messageProperty: \.screenshotScrollingShortcutMessage
+        )
+    }
+
+    func resetScreenshotScrollingShortcut() {
+        updateScreenshotScrollingShortcut(.screenshotScrollingDefault)
+    }
+
+    func updateScreenshotTranslationTarget(_ target: AITranslationTarget) {
+        config.screenshotTranslationTarget = target
+        screenshotTranslationTarget = target
+    }
+
+    func updateScreenshotAutoCopyResult(_ isEnabled: Bool) {
+        config.screenshotAutoCopyResult = isEnabled
+        screenshotAutoCopyResult = isEnabled
+    }
+
+    func openScreenRecordingSystemSettings() {
+        screenRecordingPermissionService.openSystemSettings()
+    }
+
+    private func updateFeatureShortcutEnabled(
+        _ isEnabled: Bool,
+        action: GlobalShortcutAction,
+        service: InlineAIPolishShortcutService,
+        configuration: ShortcutConfiguration,
+        enabledKeyPath: WritableKeyPath<UserDefaultsConfig, Bool>,
+        configurationProperty: ReferenceWritableKeyPath<SettingsViewModel, ShortcutConfiguration>,
+        enabledProperty: ReferenceWritableKeyPath<SettingsViewModel, Bool>,
+        messageProperty: ReferenceWritableKeyPath<SettingsViewModel, String?>
+    ) {
+        if isEnabled == false {
+            _ = service.setEnabled(false, configuration: configuration)
+            self[keyPath: enabledProperty] = false
+            self[keyPath: messageProperty] = nil
+            refreshAutomaticPastePermissionState()
+            return
+        }
+
+        if hasInAppConflict(for: configuration, excluding: action) {
+            self[keyPath: enabledProperty] = false
+            config[keyPath: enabledKeyPath] = false
+            self[keyPath: messageProperty] = L10n.string("ai.inline-polish.shortcut.conflict")
+            refreshAutomaticPastePermissionState()
+            return
+        }
+
+        let state = service.setEnabled(true, configuration: configuration)
+        applyFeatureShortcutState(
+            state,
+            attemptedEnable: true,
+            enabledKeyPath: enabledKeyPath,
+            configurationProperty: configurationProperty,
+            enabledProperty: enabledProperty,
+            messageProperty: messageProperty,
+            fallbackConfiguration: configuration
+        )
+    }
+
+    private func updateFeatureShortcutConfiguration(
+        _ shortcut: ShortcutConfiguration,
+        action: GlobalShortcutAction,
+        service: InlineAIPolishShortcutService,
+        persistedConfigurationKeyPath: WritableKeyPath<UserDefaultsConfig, ShortcutConfiguration>,
+        configurationProperty: ReferenceWritableKeyPath<SettingsViewModel, ShortcutConfiguration>,
+        enabledProperty: ReferenceWritableKeyPath<SettingsViewModel, Bool>,
+        messageProperty: ReferenceWritableKeyPath<SettingsViewModel, String?>
+    ) {
+        guard shortcut.isValid else {
+            self[keyPath: messageProperty] = L10n.string(
+                "Choose a shortcut with at least one modifier and a non-reserved key."
+            )
+            self[keyPath: configurationProperty] = config[keyPath: persistedConfigurationKeyPath]
+            return
+        }
+
+        if hasInAppConflict(for: shortcut, excluding: action) {
+            self[keyPath: messageProperty] = L10n.string("ai.inline-polish.shortcut.conflict")
+            self[keyPath: configurationProperty] = config[keyPath: persistedConfigurationKeyPath]
+            return
+        }
+
+        let state = service.updateConfiguration(shortcut)
+        applyFeatureShortcutState(
+            state,
+            attemptedEnable: false,
+            enabledKeyPath: nil,
+            configurationProperty: configurationProperty,
+            enabledProperty: enabledProperty,
+            messageProperty: messageProperty,
+            fallbackConfiguration: config[keyPath: persistedConfigurationKeyPath]
+        )
+    }
+
+    private func applyFeatureShortcutState(
+        _ state: ShortcutRegistrationState,
+        attemptedEnable: Bool,
+        enabledKeyPath: WritableKeyPath<UserDefaultsConfig, Bool>?,
+        configurationProperty: ReferenceWritableKeyPath<SettingsViewModel, ShortcutConfiguration>,
+        enabledProperty: ReferenceWritableKeyPath<SettingsViewModel, Bool>,
+        messageProperty: ReferenceWritableKeyPath<SettingsViewModel, String?>,
+        fallbackConfiguration: ShortcutConfiguration
+    ) {
+        self[keyPath: configurationProperty] = fallbackConfiguration
+        switch state {
+        case .registered(let registeredConfiguration):
+            if attemptedEnable {
+                self[keyPath: enabledProperty] = true
+            }
+            self[keyPath: configurationProperty] = registeredConfiguration
+            self[keyPath: messageProperty] = nil
+        case .unregistered:
+            if let enabledKeyPath {
+                self[keyPath: enabledProperty] = config[keyPath: enabledKeyPath]
+            }
+            self[keyPath: messageProperty] = nil
+        case .invalid:
+            if attemptedEnable {
+                self[keyPath: enabledProperty] = false
+            }
+            self[keyPath: messageProperty] = L10n.string(
+                "Choose a shortcut with at least one modifier and a non-reserved key."
+            )
+        case .conflict:
+            if attemptedEnable {
+                self[keyPath: enabledProperty] = false
+            }
+            self[keyPath: messageProperty] = L10n.string("ai.inline-polish.shortcut.conflict")
+        }
+        refreshAutomaticPastePermissionState()
+    }
+
+    private func hasInAppConflict(
+        for shortcut: ShortcutConfiguration,
+        excluding excludedAction: GlobalShortcutAction
+    ) -> Bool {
+        if excludedAction != .showMainPanel && shortcut == shortcutConfiguration {
             return true
         }
-        if inlineAIPolishEnabled && shortcut == inlineAIPolishShortcutConfiguration {
+        if excludedAction != .inlineAIPolish
+            && inlineAIPolishEnabled
+            && shortcut == inlineAIPolishShortcutConfiguration {
             return true
         }
-        return config.enabledPinnedSlotShortcutConfigurations.values.contains(shortcut)
+        if excludedAction != .inlineAITranslate
+            && inlineAITranslateEnabled
+            && shortcut == inlineAITranslateShortcutConfiguration {
+            return true
+        }
+        if excludedAction != .screenshotWorkbench
+            && screenshotWorkbenchEnabled
+            && shortcut == screenshotWorkbenchShortcutConfiguration {
+            return true
+        }
+        if excludedAction != .screenshotOCR
+            && screenshotOCREnabled
+            && shortcut == screenshotOCRShortcutConfiguration {
+            return true
+        }
+        if excludedAction != .screenshotTranslate
+            && screenshotTranslateEnabled
+            && shortcut == screenshotTranslateShortcutConfiguration {
+            return true
+        }
+        if excludedAction != .screenshotScrolling
+            && screenshotScrollingEnabled
+            && shortcut == screenshotScrollingShortcutConfiguration {
+            return true
+        }
+        for (slotNumber, slotShortcut) in config.enabledPinnedSlotShortcutConfigurations {
+            if excludedAction != .pinnedSlot(slotNumber) && shortcut == slotShortcut {
+                return true
+            }
+        }
+        return false
     }
 
     private func applyInlineAITranslateShortcutState(
@@ -728,6 +1093,12 @@ final class SettingsViewModel: ObservableObject {
         isAutomaticPastePermissionRequired = automaticPasteEnabled && missingAccessibility
         isInlineAIPolishPermissionRequired = inlineAIPolishEnabled && missingAccessibility
         isInlineAITranslatePermissionRequired = inlineAITranslateEnabled && missingAccessibility
+        let anyScreenshotShortcutEnabled = screenshotWorkbenchEnabled
+            || screenshotOCREnabled
+            || screenshotTranslateEnabled
+            || screenshotScrollingEnabled
+        isScreenRecordingPermissionRequired = anyScreenshotShortcutEnabled
+            && screenRecordingPermissionService.hasScreenRecordingPermission == false
     }
 
     private func refreshAISettingsState() {

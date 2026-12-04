@@ -75,7 +75,7 @@ app_sandbox="$(plist_value "com.apple.security.app-sandbox")"
 require_boolean "com.apple.security.app-sandbox" "true"
 require_boolean "com.apple.security.network.client" "true"
 require_boolean "com.apple.security.network.server" "false"
-require_boolean "com.apple.security.files.user-selected.read-write" "false"
+require_boolean "com.apple.security.files.user-selected.read-write" "true"
 require_boolean "com.apple.security.device.usb" "false"
 
 coreaudio_mach_count="$(mach_lookup_count "com.apple.coreaudio")"
