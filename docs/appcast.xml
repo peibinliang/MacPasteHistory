@@ -3,12 +3,12 @@
     <channel>
         <title>粘易</title>
         <item>
-            <title>1.1.3</title>
-            <pubDate>Thu, 03 Dec 2026 13:39:40 +0800</pubDate>
-            <sparkle:version>12</sparkle:version>
-            <sparkle:shortVersionString>1.1.3</sparkle:shortVersionString>
+            <title>1.1.4</title>
+            <pubDate>Fri, 04 Dec 2026 11:00:15 +0800</pubDate>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>1.1.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.3/MacPasteHistory-1.1.3-12.zip" length="5288594" type="application/octet-stream" sparkle:edSignature="4lTzavazP9LXZp6LArVv8Ap4P6c4MMIXT12/QHrSjejCWew3cR0bqWbpEv3ghExUynAX9NSGs2LIA+iDFOp8AQ=="/>
+            <enclosure url="https://github.com/peibinliang/MacPasteHistory/releases/download/v1.1.4/MacPasteHistory-1.1.4-13.zip" length="5706630" type="application/octet-stream" sparkle:edSignature="dL5AEA1ZNu3TNW1doltPxzZiB7HrHTHe9MxMBNod4AL5Pnx/Ko9Kdt8L/e4YrmyDkJGTXHJGRD/8LLkdtGgeBQ=="/>
         </item>
     </channel>
 </rss>

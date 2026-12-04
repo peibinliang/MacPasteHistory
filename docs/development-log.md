@@ -2,6 +2,11 @@
 
 ## 2026-12-04
 
+### V1.1.4（Build 13）正式构建、签名打包与发布
+
+- 基于提交 `26ce577` 构建 Universal Release `1.1.4 (13)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.4-13.dmg`（SHA-256 `a11a6b60a8df1d23372045ec0445c8a556c071795f9cd036874c9d5535e05b72`，应用树摘要 `57731e3aad277072ed5ad078b22f23881a3d3ea6a74721d31978ecd12b66eaf0`）与 `MacPasteHistory-1.1.4-13.zip`（SHA-256 `2edcac67253c27c17befd0e4d0286fbbfcf0440ca7a93efd0e990c7fde054657`）。
+- 创建并推送标签 `v1.1.4`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 新增截长图（滚动拼接）能力与直达热键
 
 - 新增 `ScrollingImageStitcher`（支持自动识别并剥离固定顶底栏 Sticky Header/Footer、忽略右侧滚动条滑块、回滚防重复、滑动过快断层检测与往回滑恢复，单张上限 24,000 px）、`ScrollingRegionLocator`（粗细两级灰度特征模板匹配，毫秒级在屏幕上原地锁定已截选区并完成 AppKit / ScreenCaptureKit 坐标转换）、`ScreenRegionCaptureService`（基于 `SCScreenshotManager` 排除自身穿透取景框与控制面板抓帧）以及 `ScrollingCaptureSessionController` / `ScrollingCaptureHUDView`（鼠标完全穿透的虚线取景框 + 侧边实时拼接缩略图与状态控制条）。
