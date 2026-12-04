@@ -11,51 +11,86 @@ enum ScrollingStitchStepOutcome: Equatable, Sendable {
 }
 
 /// Pure pixel-level vertical scrolling screenshot stitcher.
-/// Automatically strips static top/bottom toolbars (sticky headers/footers) and ignores right-edge scrollbars.
+/// Automatically strips static top/bottom toolbars (sticky headers/footers), ignores right-edge scrollbars,
+/// supports high-velocity 60 FPS scrolling up to 90% single-frame viewport shift, and stages micro-shifts cleanly.
 final class ScrollingImageStitcher {
     static let defaultMaxOutputPixelHeight = 24_000
-    private static let profileBuckets = 32
-    private static let staticRowDiffThreshold: Float = 4.0
-    private static let unchangedFrameDiffThreshold: Float = 1.8
-    private static let maxAcceptableMatchSAD: Float = 13.5
-
-    private struct RowSignature {
-        let buckets: [UInt8]
-        let horizontalSpread: Float
-    }
+    private static let profileBuckets = 48
+    private static let sampleColumns = 192
+    private static let staticRowDiffThreshold: Float = 4.2
+    private static let unchangedFrameDiffThreshold: Float = 1.6
+    private static let normalMaxAcceptableScore: Float = 14.5
+    private static let smallOverlapMaxAcceptableScore: Float = 10.0
 
     private struct AnalyzedFrame {
         let cgImage: CGImage
         let width: Int
         let height: Int
-        let signatures: [RowSignature]
+        let buckets: [UInt8]
+        let smoothedBuckets: [UInt8]
+        let rowSpread: [Float]
+        let verticalEdge: [Float]
     }
 
     private struct StripSegment {
         let image: CGImage
     }
 
+    private struct PendingStep {
+        let frame: AnalyzedFrame
+        let shift: Int
+        let scrollBottom: Int
+        let stickyBottom: Int
+    }
+
     let maxOutputPixelHeight: Int
+    let minimumImmediateCommitRatio: CGFloat
+
     private var frameWidth: Int = 0
     private var frameHeight: Int = 0
     private var firstFrame: AnalyzedFrame?
-    private var lastAcceptedFrame: AnalyzedFrame?
+    private var lastCommittedFrame: AnalyzedFrame?
     private var firstFrameInitialCropBottom: Int = 0
     private var lastStickyBottomRows: Int = 0
     private var middleStrips: [StripSegment] = []
+    private var pendingStep: PendingStep?
     private(set) var acceptedFrameCount: Int = 0
 
-    init(maxOutputPixelHeight: Int = ScrollingImageStitcher.defaultMaxOutputPixelHeight) {
+    init(
+        maxOutputPixelHeight: Int = ScrollingImageStitcher.defaultMaxOutputPixelHeight,
+        minimumImmediateCommitRatio: CGFloat = 0
+    ) {
         self.maxOutputPixelHeight = max(800, maxOutputPixelHeight)
+        self.minimumImmediateCommitRatio = min(max(0, minimumImmediateCommitRatio), 0.35)
     }
 
     var currentTotalPixelHeight: Int {
         guard firstFrame != nil else { return 0 }
-        let middleHeight = middleStrips.reduce(0) { $0 + $1.image.height }
+        let committedMiddleHeight = middleStrips.reduce(0) { $0 + $1.image.height }
+        if let pending = pendingStep {
+            let topBase = acceptedFrameCount <= 1 ? pending.scrollBottom : firstFrameInitialCropBottom
+            let rawTotal = topBase + committedMiddleHeight + pending.shift + pending.stickyBottom
+            return min(maxOutputPixelHeight, rawTotal)
+        }
         if acceptedFrameCount <= 1 {
             return frameHeight
         }
-        return firstFrameInitialCropBottom + middleHeight + lastStickyBottomRows
+        return firstFrameInitialCropBottom + committedMiddleHeight + lastStickyBottomRows
+    }
+
+    @discardableResult
+    func flushPending() -> ScrollingStitchStepOutcome {
+        guard let pending = pendingStep else {
+            return .unchanged
+        }
+        pendingStep = nil
+        return commitMatchedStep(
+            candidate: pending.frame,
+            shift: pending.shift,
+            scrollBottom: pending.scrollBottom,
+            stickyBottom: pending.stickyBottom,
+            previousVisibleTotal: nil
+        )
     }
 
     @discardableResult
@@ -68,13 +103,14 @@ final class ScrollingImageStitcher {
             return .unchanged
         }
 
-        guard let previous = lastAcceptedFrame else {
+        guard let committed = lastCommittedFrame else {
             frameWidth = analyzed.width
             frameHeight = analyzed.height
             firstFrame = analyzed
-            lastAcceptedFrame = analyzed
+            lastCommittedFrame = analyzed
             firstFrameInitialCropBottom = analyzed.height
             lastStickyBottomRows = 0
+            pendingStep = nil
             acceptedFrameCount = 1
             return .initialized(totalPixelHeight: analyzed.height)
         }
@@ -84,13 +120,15 @@ final class ScrollingImageStitcher {
         }
 
         if currentTotalPixelHeight >= maxOutputPixelHeight {
+            _ = flushPending()
             return .reachedMaxHeight(totalPixelHeight: currentTotalPixelHeight)
         }
 
+        let referenceForUnchanged = pendingStep?.frame ?? committed
         let overallDiff = Self.meanRowDifference(
-            lhs: previous.signatures,
+            lhs: referenceForUnchanged.buckets,
             lhsStart: 0,
-            rhs: analyzed.signatures,
+            rhs: analyzed.buckets,
             rhsStart: 0,
             rowCount: frameHeight
         )
@@ -98,126 +136,103 @@ final class ScrollingImageStitcher {
             return .unchanged
         }
 
-        let maxStickyRows = frameHeight * 32 / 100
-        let stickyTop = Self.detectStaticPrefixRows(
-            lhs: previous.signatures,
-            rhs: analyzed.signatures,
-            maxRows: maxStickyRows
-        )
-        let stickyBottom = Self.detectStaticSuffixRows(
-            lhs: previous.signatures,
-            rhs: analyzed.signatures,
-            maxRows: maxStickyRows
-        )
-
-        let scrollTop = stickyTop
-        let scrollBottom = frameHeight - stickyBottom
-        let bandHeight = scrollBottom - scrollTop
-        guard bandHeight >= 32 else {
-            return .unchanged
-        }
-
-        let bandDiff = Self.meanRowDifference(
-            lhs: previous.signatures,
-            lhsStart: scrollTop,
-            rhs: analyzed.signatures,
-            rhsStart: scrollTop,
-            rowCount: bandHeight
-        )
-        if bandDiff < Self.unchangedFrameDiffThreshold {
-            return .unchanged
-        }
-
-        // Check if user scrolled upward (reverse direction): candidate's lower part matches previous's upper part.
-        if let upwardMatch = Self.findBestDownwardShift(
-            older: analyzed.signatures,
-            newer: previous.signatures,
-            scrollTop: scrollTop,
-            scrollBottom: scrollBottom
-        ), upwardMatch.meanSAD <= Self.maxAcceptableMatchSAD {
-            return .unchanged
-        }
-
-        guard let match = Self.findBestDownwardShift(
-            older: previous.signatures,
-            newer: analyzed.signatures,
-            scrollTop: scrollTop,
-            scrollBottom: scrollBottom
-        ), match.meanSAD <= Self.maxAcceptableMatchSAD else {
-            return .overlapLost
-        }
-
-        let shift = match.shift
-        if acceptedFrameCount == 1 {
-            // Lock in the first frame's top + scrollable body (excluding the sticky footer, which goes at the end).
-            firstFrameInitialCropBottom = scrollBottom
-        } else if stickyBottom != lastStickyBottomRows {
-            // Adjust gracefully if sticky footer height stabilized slightly between frames.
-            let deltaFooter = lastStickyBottomRows - stickyBottom
-            if deltaFooter > 0 {
-                // Footer shrank: safe to keep existing strips; new strip covers bottom.
+        if let directOutcome = evaluateCandidate(analyzed, against: committed) {
+            switch directOutcome {
+            case .overlapLost where pendingStep != nil:
+                // Candidate jumped beyond lastCommittedFrame's window while we had an intermediate pending frame:
+                // promote pendingStep first so its forward progress bridges the fast scroll!
+                let priorTotal = currentTotalPixelHeight
+                let flushOutcome = flushPending()
+                if case .reachedMaxHeight = flushOutcome {
+                    return flushOutcome
+                }
+                if let newCommitted = lastCommittedFrame,
+                   let chainedOutcome = evaluateCandidate(
+                       analyzed,
+                       against: newCommitted,
+                       baselineTotalBeforePromotion: priorTotal
+                   ) {
+                    return chainedOutcome
+                }
+                return .overlapLost
+            default:
+                return directOutcome
             }
         }
 
-        let stripStartRow = scrollBottom - shift
-        let remainingBudget = maxOutputPixelHeight - (firstFrameInitialCropBottom + middleStrips.reduce(0) { $0 + $1.image.height } + stickyBottom)
-        guard remainingBudget > 0 else {
-            return .reachedMaxHeight(totalPixelHeight: currentTotalPixelHeight)
-        }
-
-        let clampedStripHeight = min(shift, remainingBudget)
-        let cropRect = CGRect(
-            x: 0,
-            y: stripStartRow,
-            width: frameWidth,
-            height: clampedStripHeight
-        )
-        guard let croppedStrip = cgImage.cropping(to: cropRect) else {
-            return .unchanged
-        }
-
-        middleStrips.append(StripSegment(image: croppedStrip))
-        lastAcceptedFrame = analyzed
-        lastStickyBottomRows = stickyBottom
-        acceptedFrameCount += 1
-
-        let newTotal = currentTotalPixelHeight
-        if clampedStripHeight < shift || newTotal >= maxOutputPixelHeight {
-            return .reachedMaxHeight(totalPixelHeight: newTotal)
-        }
-        return .appended(addedPixels: clampedStripHeight, totalPixelHeight: newTotal)
+        return .unchanged
     }
 
     func buildStitchedCGImage(maxPixelWidth: Int? = nil) -> CGImage? {
+        if maxPixelWidth == nil {
+            _ = flushPending()
+        }
+
         guard let first = firstFrame else {
             return nil
         }
-        if acceptedFrameCount <= 1 || middleStrips.isEmpty {
+
+        let activePending = pendingStep
+        if acceptedFrameCount <= 1 && middleStrips.isEmpty && activePending == nil {
             return first.cgImage
         }
 
-        let topSegmentHeight = min(max(1, firstFrameInitialCropBottom), frameHeight)
+        let effectiveTopBottom: Int
+        if acceptedFrameCount <= 1, let pending = activePending {
+            effectiveTopBottom = pending.scrollBottom
+        } else {
+            effectiveTopBottom = firstFrameInitialCropBottom
+        }
+
+        let topSegmentHeight = min(max(1, effectiveTopBottom), frameHeight)
         guard let topCGImage = first.cgImage.cropping(
             to: CGRect(x: 0, y: 0, width: frameWidth, height: topSegmentHeight)
         ) else {
             return first.cgImage
         }
 
+        var pendingStripImage: CGImage?
+        let effectiveStickyBottom: Int
+        let footerSourceFrame: AnalyzedFrame?
+
+        if let pending = activePending {
+            let committedHeight = topCGImage.height + middleStrips.reduce(0) { $0 + $1.image.height }
+            let remaining = max(0, maxOutputPixelHeight - committedHeight - pending.stickyBottom)
+            let clampedShift = min(pending.shift, remaining)
+            if clampedShift > 0 {
+                pendingStripImage = pending.frame.cgImage.cropping(
+                    to: CGRect(
+                        x: 0,
+                        y: pending.scrollBottom - pending.shift,
+                        width: frameWidth,
+                        height: clampedShift
+                    )
+                )
+            }
+            effectiveStickyBottom = pending.stickyBottom
+            footerSourceFrame = pending.frame
+        } else {
+            effectiveStickyBottom = lastStickyBottomRows
+            footerSourceFrame = lastCommittedFrame
+        }
+
         var footerCGImage: CGImage?
-        if lastStickyBottomRows > 0, let last = lastAcceptedFrame {
+        if effectiveStickyBottom > 0, let last = footerSourceFrame {
             footerCGImage = last.cgImage.cropping(
                 to: CGRect(
                     x: 0,
-                    y: frameHeight - lastStickyBottomRows,
+                    y: frameHeight - effectiveStickyBottom,
                     width: frameWidth,
-                    height: lastStickyBottomRows
+                    height: effectiveStickyBottom
                 )
             )
         }
 
+        let pendingHeight = pendingStripImage?.height ?? 0
         let footerHeight = footerCGImage?.height ?? 0
         let fullTotalHeight = topCGImage.height
             + middleStrips.reduce(0) { $0 + $1.image.height }
+            + pendingHeight
             + footerHeight
 
         let downscaleRatio: CGFloat
@@ -243,7 +258,6 @@ final class ScrollingImageStitcher {
             return first.cgImage
         }
 
-        // CoreGraphics context has bottom-left origin (y = 0 at bottom), so draw from top downward.
         var cursorFromTop: CGFloat = 0
         let totalHeightFloat = CGFloat(targetHeight)
         func drawSegment(_ segment: CGImage) {
@@ -260,6 +274,9 @@ final class ScrollingImageStitcher {
         for strip in middleStrips {
             drawSegment(strip.image)
         }
+        if let pendingStripImage {
+            drawSegment(pendingStripImage)
+        }
         if let footerCGImage {
             drawSegment(footerCGImage)
         }
@@ -267,7 +284,7 @@ final class ScrollingImageStitcher {
         return context.makeImage()
     }
 
-    func buildPreviewNSImage(pointScale: CGFloat, maxPreviewPixelWidth: Int = 380) -> NSImage? {
+    func buildPreviewNSImage(pointScale: CGFloat, maxPreviewPixelWidth: Int = 360) -> NSImage? {
         guard let cgImage = buildStitchedCGImage(maxPixelWidth: maxPreviewPixelWidth) else {
             return nil
         }
@@ -275,235 +292,497 @@ final class ScrollingImageStitcher {
         return NSImage(cgImage: cgImage, size: size)
     }
 
-    // MARK: - Row Feature & Overlap Matching
+    // MARK: - Candidate Evaluation & Commit
+
+    private func evaluateCandidate(
+        _ analyzed: AnalyzedFrame,
+        against reference: AnalyzedFrame,
+        baselineTotalBeforePromotion: Int? = nil
+    ) -> ScrollingStitchStepOutcome? {
+        let maxStickyRows = frameHeight * 32 / 100
+        let stickyTop = Self.detectStickyHeaderRows(lhs: reference, rhs: analyzed, maxRows: maxStickyRows)
+        let stickyBottom = Self.detectStickyFooterRows(lhs: reference, rhs: analyzed, maxRows: maxStickyRows)
+
+        let scrollTop = stickyTop
+        let scrollBottom = frameHeight - stickyBottom
+        let bandHeight = scrollBottom - scrollTop
+        guard bandHeight >= 28 else {
+            return .unchanged
+        }
+
+        let bandDiff = Self.meanRowDifference(
+            lhs: reference.buckets,
+            lhsStart: scrollTop,
+            rhs: analyzed.buckets,
+            rhsStart: scrollTop,
+            rowCount: bandHeight
+        )
+        if bandDiff < Self.unchangedFrameDiffThreshold {
+            return .unchanged
+        }
+
+        let downwardMatch = Self.findBestDownwardShift(
+            older: reference,
+            newer: analyzed,
+            scrollTop: scrollTop,
+            scrollBottom: scrollBottom
+        )
+        let upwardMatch = Self.findBestDownwardShift(
+            older: analyzed,
+            newer: reference,
+            scrollTop: scrollTop,
+            scrollBottom: scrollBottom
+        )
+
+        if let down = downwardMatch {
+            // Only treat as reverse/upward scroll if upward alignment is decisively better than downward alignment.
+            if let up = upwardMatch, up.score + 2.0 < down.score {
+                return .unchanged
+            }
+            let previousVisibleTotal = baselineTotalBeforePromotion ?? currentTotalPixelHeight
+            let minImmediateShift = Int((CGFloat(bandHeight) * minimumImmediateCommitRatio).rounded())
+
+            if down.shift < minImmediateShift {
+                if let existingPending = pendingStep, down.shift <= existingPending.shift {
+                    return .unchanged
+                }
+                pendingStep = PendingStep(
+                    frame: analyzed,
+                    shift: down.shift,
+                    scrollBottom: scrollBottom,
+                    stickyBottom: stickyBottom
+                )
+                let newVisibleTotal = currentTotalPixelHeight
+                if newVisibleTotal >= maxOutputPixelHeight {
+                    return flushPending()
+                }
+                let added = max(0, newVisibleTotal - previousVisibleTotal)
+                return added > 0
+                    ? .appended(addedPixels: added, totalPixelHeight: newVisibleTotal)
+                    : .unchanged
+            }
+
+            pendingStep = nil
+            return commitMatchedStep(
+                candidate: analyzed,
+                shift: down.shift,
+                scrollBottom: scrollBottom,
+                stickyBottom: stickyBottom,
+                previousVisibleTotal: previousVisibleTotal
+            )
+        }
+
+        if upwardMatch != nil {
+            return .unchanged
+        }
+
+        return .overlapLost
+    }
+
+    private func commitMatchedStep(
+        candidate: AnalyzedFrame,
+        shift: Int,
+        scrollBottom: Int,
+        stickyBottom: Int,
+        previousVisibleTotal: Int?
+    ) -> ScrollingStitchStepOutcome {
+        let priorTotal = previousVisibleTotal ?? currentTotalPixelHeight
+        if acceptedFrameCount == 1 {
+            firstFrameInitialCropBottom = scrollBottom
+        }
+
+        let stripStartRow = scrollBottom - shift
+        let committedMiddle = middleStrips.reduce(0) { $0 + $1.image.height }
+        let remainingBudget = maxOutputPixelHeight - (firstFrameInitialCropBottom + committedMiddle + stickyBottom)
+        guard remainingBudget > 0 else {
+            return .reachedMaxHeight(totalPixelHeight: currentTotalPixelHeight)
+        }
+
+        let clampedStripHeight = min(shift, remainingBudget)
+        let cropRect = CGRect(
+            x: 0,
+            y: stripStartRow,
+            width: frameWidth,
+            height: clampedStripHeight
+        )
+        guard let croppedStrip = candidate.cgImage.cropping(to: cropRect) else {
+            return .unchanged
+        }
+
+        middleStrips.append(StripSegment(image: croppedStrip))
+        lastCommittedFrame = candidate
+        lastStickyBottomRows = stickyBottom
+        acceptedFrameCount += 1
+
+        let newTotal = currentTotalPixelHeight
+        if clampedStripHeight < shift || newTotal >= maxOutputPixelHeight {
+            return .reachedMaxHeight(totalPixelHeight: newTotal)
+        }
+        let added = max(1, previousVisibleTotal != nil ? max(0, newTotal - priorTotal) : clampedStripHeight)
+        return .appended(addedPixels: added, totalPixelHeight: newTotal)
+    }
+
+    // MARK: - Fast Grayscale Bucket & Vertical Gradient Extraction
 
     private static func analyze(cgImage: CGImage) -> AnalyzedFrame? {
         let width = cgImage.width
         let height = cgImage.height
-        let bytesPerRow = width * 4
-        var rgba = [UInt8](repeating: 0, count: bytesPerRow * height)
-        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(
-            data: &rgba,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        // Ignore narrow side margins so window borders and right-side scrollbars don't skew matching.
-        let leftMargin = min(16, width / 12)
-        let rightMargin = min(32, width / 8)
+        let leftMargin = min(16, width / 14)
+        let rightMargin = min(36, width / 8)
         let usableStart = leftMargin
         let usableEnd = max(usableStart + 8, width - rightMargin)
         let usableWidth = usableEnd - usableStart
 
-        var signatures: [RowSignature] = []
-        signatures.reserveCapacity(height)
+        let sourceForSampling: CGImage
+        if usableStart > 0 || usableWidth < width,
+           let cropped = cgImage.cropping(
+               to: CGRect(x: usableStart, y: 0, width: usableWidth, height: height)
+           ) {
+            sourceForSampling = cropped
+        } else {
+            sourceForSampling = cgImage
+        }
+
+        let cols = sampleColumns
+        var rawGray = [UInt8](repeating: 255, count: cols * height)
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        guard let context = CGContext(
+            data: &rawGray,
+            width: cols,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: cols,
+            space: graySpace,
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else {
+            return nil
+        }
+        context.interpolationQuality = .medium
+        context.setFillColor(gray: 1.0, alpha: 1.0)
+        context.fill(CGRect(x: 0, y: 0, width: cols, height: height))
+        context.draw(sourceForSampling, in: CGRect(x: 0, y: 0, width: cols, height: height))
+
+        let bucketsCount = profileBuckets
+        let samplesPerBucket = cols / bucketsCount // 4
+        var buckets = [UInt8](repeating: 0, count: height * bucketsCount)
+        var rowSpread = [Float](repeating: 0, count: height)
 
         for row in 0..<height {
-            let rowBase = row * bytesPerRow
-            var buckets = [UInt8](repeating: 0, count: profileBuckets)
-            var minBucket: Float = 255
-            var maxBucket: Float = 0
+            let srcBase = row * cols
+            let dstBase = row * bucketsCount
+            var minVal = 255
+            var maxVal = 0
 
-            for b in 0..<profileBuckets {
-                let colStart = usableStart + (b * usableWidth) / profileBuckets
-                let colEnd = max(colStart + 1, usableStart + ((b + 1) * usableWidth) / profileBuckets)
-                var sum: Int = 0
-                var count: Int = 0
-                var x = colStart
-                while x < colEnd {
-                    let offset = rowBase + x * 4
-                    let r = Int(rgba[offset])
-                    let g = Int(rgba[offset + 1])
-                    let bl = Int(rgba[offset + 2])
-                    // Fast integer BT.601 luma approximation
-                    let luma = (r * 77 + g * 150 + bl * 29) >> 8
-                    sum += luma
-                    count += 1
-                    x += 2
-                }
-                let avg = UInt8(clamping: sum / max(1, count))
-                buckets[b] = avg
-                let avgFloat = Float(avg)
-                if avgFloat < minBucket { minBucket = avgFloat }
-                if avgFloat > maxBucket { maxBucket = avgFloat }
+            for b in 0..<bucketsCount {
+                let sOffset = srcBase + b * samplesPerBucket
+                let sum = Int(rawGray[sOffset])
+                    + Int(rawGray[sOffset + 1])
+                    + Int(rawGray[sOffset + 2])
+                    + Int(rawGray[sOffset + 3])
+                let avg = (sum + 2) >> 2
+                buckets[dstBase + b] = UInt8(avg)
+                if avg < minVal { minVal = avg }
+                if avg > maxVal { maxVal = avg }
             }
+            rowSpread[row] = Float(maxVal - minVal)
+        }
 
-            signatures.append(
-                RowSignature(
-                    buckets: buckets,
-                    horizontalSpread: maxBucket - minBucket
-                )
-            )
+        var smoothedBuckets = [UInt8](repeating: 0, count: height * bucketsCount)
+        var verticalEdge = [Float](repeating: 0, count: height)
+
+        for row in 0..<height {
+            let prevRow = max(0, row - 1)
+            let nextRow = min(height - 1, row + 1)
+            let prevBase = prevRow * bucketsCount
+            let curBase = row * bucketsCount
+            let nextBase = nextRow * bucketsCount
+
+            var edgeDiffSum = 0
+            for b in 0..<bucketsCount {
+                let prevV = Int(buckets[prevBase + b])
+                let curV = Int(buckets[curBase + b])
+                let nextV = Int(buckets[nextBase + b])
+                smoothedBuckets[curBase + b] = UInt8((prevV + (curV << 1) + nextV + 2) >> 2)
+                edgeDiffSum += abs(curV - prevV)
+            }
+            verticalEdge[row] = Float(edgeDiffSum) / Float(bucketsCount)
         }
 
         return AnalyzedFrame(
             cgImage: cgImage,
             width: width,
             height: height,
-            signatures: signatures
+            buckets: buckets,
+            smoothedBuckets: smoothedBuckets,
+            rowSpread: rowSpread,
+            verticalEdge: verticalEdge
         )
     }
 
-    private static func detectStaticPrefixRows(
-        lhs: [RowSignature],
-        rhs: [RowSignature],
+    // MARK: - Sticky Toolbar Detection
+
+    private static func detectStickyHeaderRows(
+        lhs: AnalyzedFrame,
+        rhs: AnalyzedFrame,
         maxRows: Int
     ) -> Int {
-        let limit = min(maxRows, min(lhs.count, rhs.count))
+        let limit = min(maxRows, min(lhs.height, rhs.height))
         var count = 0
         while count < limit {
-            if singleRowSAD(lhs[count], rhs[count]) > staticRowDiffThreshold {
+            if singleRowSAD(lhs.buckets, lhsRow: count, rhs: rhs.buckets, rhsRow: count) > staticRowDiffThreshold {
                 break
             }
             count += 1
         }
+        // Trim trailing featureless blank margin rows unless bounded by a real horizontal edge
+        while count > 0 {
+            let boundaryIdx = min(lhs.height - 1, count)
+            let hasBoundaryEdge = lhs.verticalEdge[boundaryIdx] >= 2.5 || rhs.verticalEdge[boundaryIdx] >= 2.5
+                || lhs.verticalEdge[count - 1] >= 2.5 || rhs.verticalEdge[count - 1] >= 2.5
+            let hasRowContent = lhs.rowSpread[count - 1] >= 5.0 || rhs.rowSpread[count - 1] >= 5.0
+            if hasBoundaryEdge || hasRowContent {
+                break
+            }
+            count -= 1
+        }
         return count
     }
 
-    private static func detectStaticSuffixRows(
-        lhs: [RowSignature],
-        rhs: [RowSignature],
+    private static func detectStickyFooterRows(
+        lhs: AnalyzedFrame,
+        rhs: AnalyzedFrame,
         maxRows: Int
     ) -> Int {
-        let total = min(lhs.count, rhs.count)
+        let total = min(lhs.height, rhs.height)
         let limit = min(maxRows, total)
         var count = 0
         while count < limit {
             let idx = total - 1 - count
-            if singleRowSAD(lhs[idx], rhs[idx]) > staticRowDiffThreshold {
+            if singleRowSAD(lhs.buckets, lhsRow: idx, rhs: rhs.buckets, rhsRow: idx) > staticRowDiffThreshold {
                 break
             }
             count += 1
         }
+        while count > 0 {
+            let topOfFooterIdx = total - count
+            let hasBoundaryEdge = lhs.verticalEdge[topOfFooterIdx] >= 2.5 || rhs.verticalEdge[topOfFooterIdx] >= 2.5
+            let hasRowContent = lhs.rowSpread[topOfFooterIdx] >= 5.0 || rhs.rowSpread[topOfFooterIdx] >= 5.0
+            if hasBoundaryEdge || hasRowContent {
+                break
+            }
+            count -= 1
+        }
         return count
     }
 
+    // MARK: - Multi-Peak Coarse-to-Fine Overlap Matcher
+
     private static func findBestDownwardShift(
-        older: [RowSignature],
-        newer: [RowSignature],
+        older: AnalyzedFrame,
+        newer: AnalyzedFrame,
         scrollTop: Int,
         scrollBottom: Int
-    ) -> (shift: Int, meanSAD: Float)? {
+    ) -> (shift: Int, score: Float)? {
         let bandHeight = scrollBottom - scrollTop
-        let minShift = max(6, bandHeight / 55)
-        let maxShift = bandHeight * 82 / 100
+        let minShift = max(4, bandHeight / 80)
+        let maxShift = min(bandHeight - 18, bandHeight * 90 / 100)
         guard minShift <= maxShift else {
             return nil
         }
 
-        var bestShift: Int?
-        var bestScore: Float = .greatestFiniteMagnitude
+        var coarseSamples: [(shift: Int, score: Float)] = []
+        coarseSamples.reserveCapacity((maxShift - minShift) / 2 + 2)
 
-        // Coarse pass (step 2) then +/-1 refinement around best candidate
-        var coarseShift = minShift
-        var coarseBestShift = minShift
-        var coarseBestScore: Float = .greatestFiniteMagnitude
-
-        while coarseShift <= maxShift {
-            if let score = overlapScore(
+        var s = minShift
+        while s <= maxShift {
+            if let score = coarseOverlapScore(
                 older: older,
                 newer: newer,
                 scrollTop: scrollTop,
                 scrollBottom: scrollBottom,
-                shift: coarseShift,
-                rowStep: 2
-            ), score < coarseBestScore {
-                coarseBestScore = score
-                coarseBestShift = coarseShift
+                shift: s
+            ) {
+                coarseSamples.append((s, score))
             }
-            coarseShift += 2
+            if s == maxShift { break }
+            s = min(maxShift, s + 2)
         }
 
-        let refineStart = max(minShift, coarseBestShift - 3)
-        let refineEnd = min(maxShift, coarseBestShift + 3)
-        for shift in refineStart...refineEnd {
-            if let score = overlapScore(
-                older: older,
-                newer: newer,
-                scrollTop: scrollTop,
-                scrollBottom: scrollBottom,
-                shift: shift,
-                rowStep: 1
-            ), score < bestScore {
-                bestScore = score
-                bestShift = shift
+        guard !coarseSamples.isEmpty else {
+            return nil
+        }
+
+        // Collect local minima + global top candidates so odd-pixel shifts or repetitive structures never miss true peak
+        var candidatePeaks: [(shift: Int, score: Float)] = []
+        for i in coarseSamples.indices {
+            let cur = coarseSamples[i]
+            let prevScore = i > 0 ? coarseSamples[i - 1].score : .greatestFiniteMagnitude
+            let nextScore = i + 1 < coarseSamples.count ? coarseSamples[i + 1].score : .greatestFiniteMagnitude
+            if cur.score <= prevScore && cur.score <= nextScore {
+                candidatePeaks.append(cur)
+            }
+        }
+        if candidatePeaks.isEmpty {
+            candidatePeaks = coarseSamples
+        }
+        candidatePeaks.sort { $0.score < $1.score }
+
+        var selectedPeaks: [Int] = []
+        for peak in candidatePeaks {
+            if selectedPeaks.allSatisfy({ abs($0 - peak.shift) >= 6 }) {
+                selectedPeaks.append(peak.shift)
+                if selectedPeaks.count >= 8 {
+                    break
+                }
+            }
+        }
+
+        var bestShift: Int?
+        var bestRawScore: Float = .greatestFiniteMagnitude
+        var bestEffectiveScore: Float = .greatestFiniteMagnitude
+
+        for center in selectedPeaks {
+            let start = max(minShift, center - 3)
+            let end = min(maxShift, center + 3)
+            for shift in start...end {
+                guard let rawScore = fineOverlapScore(
+                    older: older,
+                    newer: newer,
+                    scrollTop: scrollTop,
+                    scrollBottom: scrollBottom,
+                    shift: shift
+                ) else {
+                    continue
+                }
+                // Slight tie-breaker favoring larger overlap when periodic rows produce near-identical scores
+                let effectiveScore = rawScore + 0.30 * (Float(shift) / Float(max(1, bandHeight)))
+                if effectiveScore < bestEffectiveScore {
+                    bestEffectiveScore = effectiveScore
+                    bestRawScore = rawScore
+                    bestShift = shift
+                }
             }
         }
 
         guard let resolvedShift = bestShift else {
             return nil
         }
-        return (resolvedShift, bestScore)
+        let overlapRows = bandHeight - resolvedShift
+        let maxAllowedScore: Float = overlapRows < (bandHeight * 18 / 100)
+            ? smallOverlapMaxAcceptableScore
+            : normalMaxAcceptableScore
+        guard bestRawScore <= maxAllowedScore else {
+            return nil
+        }
+        return (resolvedShift, bestRawScore)
     }
 
-    private static func overlapScore(
-        older: [RowSignature],
-        newer: [RowSignature],
+    private static func coarseOverlapScore(
+        older: AnalyzedFrame,
+        newer: AnalyzedFrame,
         scrollTop: Int,
         scrollBottom: Int,
-        shift: Int,
-        rowStep: Int
+        shift: Int
     ) -> Float? {
         let overlapRows = (scrollBottom - scrollTop) - shift
-        guard overlapRows >= 20 else {
+        guard overlapRows >= 18 else {
             return nil
         }
 
         var weightedDiffSum: Float = 0
         var weightSum: Float = 0
-        var informativeRows = 0
+        var anchorCount = 0
+        var spreadCount = 0
 
         var offset = 0
         while offset < overlapRows {
-            let olderRow = older[scrollTop + shift + offset]
-            let newerRow = newer[scrollTop + offset]
-            let diff = singleRowSAD(olderRow, newerRow)
-            let isInformative = olderRow.horizontalSpread >= 8.0 || newerRow.horizontalSpread >= 8.0
-            let weight: Float = isInformative ? 3.0 : 0.5
-            if isInformative {
-                informativeRows += 1
-            }
+            let rOld = scrollTop + shift + offset
+            let rNew = scrollTop + offset
+            let diff = singleRowSAD(older.smoothedBuckets, lhsRow: rOld, rhs: newer.smoothedBuckets, rhsRow: rNew)
+            let isAnchor = older.verticalEdge[rOld] >= 1.8 || newer.verticalEdge[rNew] >= 1.8
+            let hasSpread = older.rowSpread[rOld] >= 7.0 || newer.rowSpread[rNew] >= 7.0
+            if isAnchor { anchorCount += 1 }
+            if hasSpread { spreadCount += 1 }
+
+            let weight: Float = isAnchor ? 3.5 : (hasSpread ? 1.4 : 0.3)
             weightedDiffSum += diff * weight
             weightSum += weight
-            offset += rowStep
+            offset += 2
         }
 
-        // Reject degenerate matches on completely blank uniform backgrounds.
-        let minRequiredInformative = max(2, 5 / max(1, rowStep))
-        guard informativeRows >= minRequiredInformative, weightSum > 0 else {
+        guard (anchorCount >= 1 || spreadCount >= 2), weightSum > 0 else {
             return nil
         }
-
         return weightedDiffSum / weightSum
     }
 
+    private static func fineOverlapScore(
+        older: AnalyzedFrame,
+        newer: AnalyzedFrame,
+        scrollTop: Int,
+        scrollBottom: Int,
+        shift: Int
+    ) -> Float? {
+        let overlapRows = (scrollBottom - scrollTop) - shift
+        guard overlapRows >= 18 else {
+            return nil
+        }
+
+        var weightedCostSum: Float = 0
+        var weightSum: Float = 0
+        var anchorRows = 0
+        var spreadRows = 0
+
+        for offset in 0..<overlapRows {
+            let rOld = scrollTop + shift + offset
+            let rNew = scrollTop + offset
+            let lumaSAD = singleRowSAD(older.buckets, lhsRow: rOld, rhs: newer.buckets, rhsRow: rNew)
+            let edgeDiff = abs(older.verticalEdge[rOld] - newer.verticalEdge[rNew])
+            let isAnchor = older.verticalEdge[rOld] >= 2.0 || newer.verticalEdge[rNew] >= 2.0
+            let hasSpread = older.rowSpread[rOld] >= 7.0 || newer.rowSpread[rNew] >= 7.0
+
+            if isAnchor { anchorRows += 1 }
+            if hasSpread { spreadRows += 1 }
+
+            let weight: Float = isAnchor ? 4.0 : (hasSpread ? 1.5 : 0.3)
+            weightedCostSum += (lumaSAD + 0.45 * edgeDiff) * weight
+            weightSum += weight
+        }
+
+        let minAnchors = overlapRows >= 48 ? 3 : 2
+        let hasSufficientFeatures = anchorRows >= minAnchors || (spreadRows >= 5 && anchorRows >= 1)
+        guard hasSufficientFeatures, weightSum > 0 else {
+            return nil
+        }
+        return weightedCostSum / weightSum
+    }
+
     private static func meanRowDifference(
-        lhs: [RowSignature],
+        lhs: [UInt8],
         lhsStart: Int,
-        rhs: [RowSignature],
+        rhs: [UInt8],
         rhsStart: Int,
         rowCount: Int
     ) -> Float {
         guard rowCount > 0 else { return 0 }
         var total: Float = 0
         for i in 0..<rowCount {
-            total += singleRowSAD(lhs[lhsStart + i], rhs[rhsStart + i])
+            total += singleRowSAD(lhs, lhsRow: lhsStart + i, rhs: rhs, rhsRow: rhsStart + i)
         }
         return total / Float(rowCount)
     }
 
-    private static func singleRowSAD(_ a: RowSignature, _ b: RowSignature) -> Float {
+    private static func singleRowSAD(
+        _ lhs: [UInt8],
+        lhsRow: Int,
+        rhs: [UInt8],
+        rhsRow: Int
+    ) -> Float {
+        let lhsBase = lhsRow * profileBuckets
+        let rhsBase = rhsRow * profileBuckets
         var diffSum = 0
         for i in 0..<profileBuckets {
-            diffSum += abs(Int(a.buckets[i]) - Int(b.buckets[i]))
+            diffSum += abs(Int(lhs[lhsBase + i]) - Int(rhs[rhsBase + i]))
         }
         return Float(diffSum) / Float(profileBuckets)
     }

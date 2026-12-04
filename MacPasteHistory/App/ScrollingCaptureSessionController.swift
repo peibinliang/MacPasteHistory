@@ -13,38 +13,144 @@ protocol ScrollingCaptureControlling: AnyObject {
     func cancelActiveSession()
 }
 
+private struct StitchWorkerUpdate: Sendable {
+    let outcome: ScrollingStitchStepOutcome
+    let acceptedFrameCount: Int
+    let totalPixelHeight: Int
+    let previewCGImage: CGImage?
+}
+
+private actor ScrollingStitchSessionWorker {
+    private static let previewThrottleInterval: Duration = .milliseconds(110)
+
+    private let stitcher: ScrollingImageStitcher
+    private var lastPreviewTimestamp: ContinuousClock.Instant?
+    private var isClosed = false
+
+    init(minimumImmediateCommitRatio: CGFloat = 0.12) {
+        self.stitcher = ScrollingImageStitcher(
+            minimumImmediateCommitRatio: minimumImmediateCommitRatio
+        )
+    }
+
+    func seedInitialFrame(_ cgImage: CGImage) -> StitchWorkerUpdate {
+        let outcome = stitcher.appendFrame(cgImage)
+        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+        lastPreviewTimestamp = ContinuousClock.now
+        return StitchWorkerUpdate(
+            outcome: outcome,
+            acceptedFrameCount: stitcher.acceptedFrameCount,
+            totalPixelHeight: stitcher.currentTotalPixelHeight,
+            previewCGImage: preview
+        )
+    }
+
+    func ingestStreamFrame(_ cgImage: CGImage) -> StitchWorkerUpdate? {
+        guard !isClosed else { return nil }
+        let outcome = stitcher.appendFrame(cgImage)
+        switch outcome {
+        case .unchanged:
+            return nil
+        case .initialized, .appended, .reachedMaxHeight:
+            let now = ContinuousClock.now
+            let shouldRefreshPreview: Bool
+            if case .reachedMaxHeight = outcome {
+                shouldRefreshPreview = true
+            } else if let last = lastPreviewTimestamp {
+                shouldRefreshPreview = (now - last) >= Self.previewThrottleInterval
+            } else {
+                shouldRefreshPreview = true
+            }
+
+            let preview: CGImage?
+            if shouldRefreshPreview {
+                preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+                lastPreviewTimestamp = now
+            } else {
+                preview = nil
+            }
+            return StitchWorkerUpdate(
+                outcome: outcome,
+                acceptedFrameCount: stitcher.acceptedFrameCount,
+                totalPixelHeight: stitcher.currentTotalPixelHeight,
+                previewCGImage: preview
+            )
+        case .overlapLost:
+            return StitchWorkerUpdate(
+                outcome: .overlapLost,
+                acceptedFrameCount: stitcher.acceptedFrameCount,
+                totalPixelHeight: stitcher.currentTotalPixelHeight,
+                previewCGImage: nil
+            )
+        }
+    }
+
+    func flushPendingAndRefreshPreview() -> StitchWorkerUpdate? {
+        guard !isClosed else { return nil }
+        let flushOutcome = stitcher.flushPending()
+        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+        lastPreviewTimestamp = ContinuousClock.now
+        return StitchWorkerUpdate(
+            outcome: flushOutcome,
+            acceptedFrameCount: stitcher.acceptedFrameCount,
+            totalPixelHeight: stitcher.currentTotalPixelHeight,
+            previewCGImage: preview
+        )
+    }
+
+    func finishAndBuildFinalImage(finalFrame: CGImage?) -> (image: CGImage?, frames: Int) {
+        isClosed = true
+        if let finalFrame {
+            _ = stitcher.appendFrame(finalFrame)
+        }
+        _ = stitcher.flushPending()
+        return (stitcher.buildStitchedCGImage(maxPixelWidth: nil), stitcher.acceptedFrameCount)
+    }
+}
+
 @MainActor
 final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
     private static let borderOutset: CGFloat = 4
-    private static let hudWidth: CGFloat = 200
-    private static let hudHeight: CGFloat = 336
-    private static let sampleThrottleInterval: Duration = .milliseconds(90)
-    private static let settleCaptureDelay: Duration = .milliseconds(185)
+    private static let hudWidth: CGFloat = 208
+    private static let hudHeight: CGFloat = 372
+    private static let fallbackSampleThrottle: Duration = .milliseconds(45)
+    private static let scrollSettleFlushDelay: Duration = .milliseconds(140)
+    private static let autoScrollTickInterval: Duration = .milliseconds(32)
+    private static let autoScrollDeltaPoints: Int32 = 14
+    private static let autoScrollBottomStallTicks = 32
 
     private let logger = Logger(category: "ScrollingCaptureSessionController")
     private let regionCaptureService: any ScreenRegionCapturing
     private let frontmostProvider: any FrontmostProcessProviding
+    private let autoScroller: any ScrollingAutoScrollDriving
 
     private var viewportPanel: ClickThroughOverlayPanel?
     private var hudPanel: NonActivatingControlPanel?
     private var globalScrollMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
-    private var trailingCaptureTask: Task<Void, Never>?
+    private var settleFlushTask: Task<Void, Never>?
+    private var autoScrollTask: Task<Void, Never>?
+    private var streamSession: (any ScrollingFrameStreamSession)?
     private var activeContinuation: CheckedContinuation<ScreenshotCapturePayload?, Never>?
-    private var stitcher: ScrollingImageStitcher?
+    private var stitchWorker: ScrollingStitchSessionWorker?
     private var sessionModel: ScrollingCaptureSessionModel?
     private var activeRegion: LocatedScreenRegion?
+    private var activeOriginPID: pid_t?
     private var backingScale: CGFloat = 2.0
-    private var isSamplingFrame = false
-    private var lastSampleTimestamp: ContinuousClock.Instant?
+    private var isLiveStreamActive = false
+    private var isFallbackSampling = false
+    private var lastFallbackSampleTimestamp: ContinuousClock.Instant?
+    private var lastScrollEventTimestamp: ContinuousClock.Instant?
 
     init(
         regionCaptureService: any ScreenRegionCapturing = SystemScreenRegionCaptureService(),
-        frontmostProvider: any FrontmostProcessProviding = SystemFrontmostProcessProvider()
+        frontmostProvider: any FrontmostProcessProviding = SystemFrontmostProcessProvider(),
+        autoScroller: (any ScrollingAutoScrollDriving)? = nil
     ) {
         self.regionCaptureService = regionCaptureService
         self.frontmostProvider = frontmostProvider
+        self.autoScroller = autoScroller ?? SystemScrollingAutoScroller()
     }
 
     func runSession(
@@ -69,32 +175,41 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         let locatedRegion = resolved.region
         let scale = resolved.scale
         backingScale = scale
+        activeRegion = locatedRegion
+        activeOriginPID = originProcessID
 
-        let newStitcher = ScrollingImageStitcher()
+        let worker = ScrollingStitchSessionWorker()
         let model = ScrollingCaptureSessionModel()
-
+        let firstImage: CGImage
         if locatedRegion.didMatchExactPixels {
-            _ = newStitcher.appendFrame(initialCGImage)
-            model.previewImage = newStitcher.buildPreviewNSImage(pointScale: scale)
+            firstImage = initialCGImage
         } else if let freshFirst = try? await regionCaptureService.captureRegion(
             locatedRegion,
             excludingWindowIDs: []
         ) {
-            _ = newStitcher.appendFrame(freshFirst)
-            model.previewImage = newStitcher.buildPreviewNSImage(pointScale: scale)
+            firstImage = freshFirst
         } else {
-            _ = newStitcher.appendFrame(initialCGImage)
-            model.previewImage = newStitcher.buildPreviewNSImage(pointScale: scale)
+            firstImage = initialCGImage
         }
 
-        self.stitcher = newStitcher
+        let seedUpdate = await worker.seedInitialFrame(firstImage)
+        model.lastKnownFrameCount = seedUpdate.acceptedFrameCount
+        model.lastKnownPixelHeight = seedUpdate.totalPixelHeight
+        if let previewCG = seedUpdate.previewCGImage {
+            model.previewImage = NSImage(
+                cgImage: previewCG,
+                size: NSSize(width: previewCG.width, height: previewCG.height)
+            )
+        }
+
+        self.stitchWorker = worker
         self.sessionModel = model
-        self.activeRegion = locatedRegion
 
         presentOverlayAndHUD(for: locatedRegion, screen: screen, model: model)
         if let originProcessID {
             frontmostProvider.reactivateProcess(originProcessID)
         }
+        await startLiveStreamIfAvailable(for: locatedRegion, worker: worker)
         installEventMonitors()
 
         return await withCheckedContinuation { continuation in
@@ -106,9 +221,232 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         resolveSession(with: nil)
     }
 
-    private func finishActiveSession() {
-        guard let currentStitcher = stitcher,
-              let stitchedCGImage = currentStitcher.buildStitchedCGImage() else {
+    func finishActiveSession() {
+        triggerFinishSession()
+    }
+
+    private func startLiveStreamIfAvailable(
+        for region: LocatedScreenRegion,
+        worker: ScrollingStitchSessionWorker
+    ) async {
+        let excludedIDs = currentOwnOverlayWindowIDs()
+        do {
+            let session = try await regionCaptureService.startRegionStream(
+                region,
+                excludingWindowIDs: excludedIDs
+            ) { [weak self] frame in
+                Task {
+                    guard let update = await worker.ingestStreamFrame(frame) else {
+                        return
+                    }
+                    await self?.applyWorkerUpdate(update)
+                }
+            }
+            streamSession = session
+            isLiveStreamActive = true
+        } catch {
+            isLiveStreamActive = false
+            logger.warning("Live SCStream unavailable for scrolling capture; using snapshot fallback")
+        }
+    }
+
+    private func applyWorkerUpdate(_ update: StitchWorkerUpdate) {
+        guard let model = sessionModel, !model.isFinishing else {
+            return
+        }
+        model.lastKnownFrameCount = update.acceptedFrameCount
+        model.lastKnownPixelHeight = update.totalPixelHeight
+
+        if let previewCG = update.previewCGImage {
+            model.previewImage = NSImage(
+                cgImage: previewCG,
+                size: NSSize(width: previewCG.width, height: previewCG.height)
+            )
+            model.previewScrollRevision &+= 1
+        }
+
+        switch update.outcome {
+        case .unchanged, .initialized:
+            break
+        case let .appended(_, totalPixelHeight):
+            if model.isAutoScrolling {
+                model.status = .autoScrolling(
+                    frames: update.acceptedFrameCount,
+                    pixelHeight: totalPixelHeight
+                )
+            } else {
+                model.status = .stitching(
+                    frames: update.acceptedFrameCount,
+                    pixelHeight: totalPixelHeight
+                )
+            }
+        case .overlapLost:
+            model.status = .overlapWarning
+        case let .reachedMaxHeight(totalPixelHeight):
+            stopAutoScroll()
+            model.status = .reachedMaxLimit(pixelHeight: totalPixelHeight)
+        }
+    }
+
+    // MARK: - Auto-Scroll Control (PixPin-Style Smooth Closed-Loop Scroll)
+
+    private func toggleAutoScroll() {
+        guard let model = sessionModel, !model.isFinishing else { return }
+        if model.isAutoScrolling {
+            stopAutoScroll()
+            if model.lastKnownFrameCount > 1 {
+                model.status = .stitching(
+                    frames: model.lastKnownFrameCount,
+                    pixelHeight: model.lastKnownPixelHeight
+                )
+            } else {
+                model.status = .waitingForScroll
+            }
+        } else {
+            startAutoScroll()
+        }
+    }
+
+    private func startAutoScroll() {
+        guard let model = sessionModel,
+              let region = activeRegion,
+              !model.isFinishing else {
+            return
+        }
+        if case .reachedMaxLimit = model.status {
+            return
+        }
+        guard autoScroller.hasAccessibilityPermission else {
+            _ = autoScroller.requestAccessibilityPermission()
+            model.isAutoScrolling = false
+            model.status = .autoScrollPermissionNeeded
+            return
+        }
+
+        let primaryHeight = Self.primaryScreenHeight()
+        if let originPID = activeOriginPID {
+            frontmostProvider.reactivateProcess(originPID)
+        }
+        autoScroller.prepareCursorInViewport(
+            appKitViewportRect: region.appKitScreenRect,
+            primaryScreenHeight: primaryHeight
+        )
+
+        model.isAutoScrolling = true
+        model.status = .autoScrolling(
+            frames: model.lastKnownFrameCount,
+            pixelHeight: model.lastKnownPixelHeight
+        )
+
+        autoScrollTask?.cancel()
+        autoScrollTask = Task { [weak self] in
+            var stalledTicks = 0
+            var previousHeight = self?.sessionModel?.lastKnownPixelHeight ?? 0
+
+            // Brief initial delay so reactivated window & warped cursor settle before first wheel tick
+            try? await Task.sleep(for: .milliseconds(65))
+
+            while !Task.isCancelled {
+                guard let self,
+                      let currentModel = self.sessionModel,
+                      currentModel.isAutoScrolling,
+                      !currentModel.isFinishing,
+                      let currentRegion = self.activeRegion else {
+                    break
+                }
+
+                let posted = self.autoScroller.postDownwardPixelScroll(
+                    deltaPoints: Self.autoScrollDeltaPoints,
+                    appKitViewportRect: currentRegion.appKitScreenRect,
+                    primaryScreenHeight: Self.primaryScreenHeight()
+                )
+                if !posted {
+                    self.stopAutoScroll()
+                    currentModel.status = .autoScrollPermissionNeeded
+                    break
+                }
+
+                if !self.isLiveStreamActive {
+                    self.triggerFallbackSample()
+                }
+
+                do {
+                    try await Task.sleep(for: Self.autoScrollTickInterval)
+                } catch {
+                    break
+                }
+
+                let latestHeight = currentModel.lastKnownPixelHeight
+                if latestHeight > previousHeight {
+                    previousHeight = latestHeight
+                    stalledTicks = 0
+                } else {
+                    stalledTicks += 1
+                    if stalledTicks >= Self.autoScrollBottomStallTicks {
+                        self.stopAutoScroll()
+                        if let worker = self.stitchWorker,
+                           let flushed = await worker.flushPendingAndRefreshPreview() {
+                            self.applyWorkerUpdate(flushed)
+                        }
+                        currentModel.status = .reachedBottom(
+                            pixelHeight: currentModel.lastKnownPixelHeight
+                        )
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopAutoScroll() {
+        autoScrollTask?.cancel()
+        autoScrollTask = nil
+        sessionModel?.isAutoScrolling = false
+    }
+
+    // MARK: - Finish & Session Teardown
+
+    private func triggerFinishSession() {
+        guard let model = sessionModel, !model.isFinishing else {
+            return
+        }
+        model.isFinishing = true
+        stopAutoScroll()
+        settleFlushTask?.cancel()
+        settleFlushTask = nil
+
+        Task { [weak self] in
+            await self?.finishActiveSessionAsync()
+        }
+    }
+
+    private func finishActiveSessionAsync() async {
+        guard let worker = stitchWorker else {
+            resolveSession(with: nil)
+            return
+        }
+
+        // If user just flicked manually within the last 100ms, let the final compositor frame settle briefly
+        if let lastScroll = lastScrollEventTimestamp,
+           ContinuousClock.now - lastScroll < .milliseconds(100) {
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+
+        var finalSnapshot: CGImage?
+        if let region = activeRegion {
+            finalSnapshot = try? await regionCaptureService.captureRegion(
+                region,
+                excludingWindowIDs: currentOwnOverlayWindowIDs()
+            )
+        }
+
+        if let activeStream = streamSession {
+            streamSession = nil
+            await activeStream.stop()
+        }
+
+        let built = await worker.finishAndBuildFinalImage(finalFrame: finalSnapshot)
+        guard let stitchedCGImage = built.image else {
             resolveSession(with: nil)
             return
         }
@@ -132,15 +470,23 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             pointSize: pointSize
         )
         logger.info(
-            "Scrolling screenshot finished, frames: \(currentStitcher.acceptedFrameCount), height: \(stitchedCGImage.height)"
+            "Scrolling screenshot finished, frames: \(built.frames), height: \(stitchedCGImage.height)"
         )
         resolveSession(with: finalPayload)
     }
 
     private func resolveSession(with payload: ScreenshotCapturePayload?) {
-        trailingCaptureTask?.cancel()
-        trailingCaptureTask = nil
+        stopAutoScroll()
+        settleFlushTask?.cancel()
+        settleFlushTask = nil
         removeEventMonitors()
+
+        if let activeStream = streamSession {
+            streamSession = nil
+            Task {
+                await activeStream.stop()
+            }
+        }
 
         if let vp = viewportPanel {
             vp.orderOut(nil)
@@ -153,17 +499,22 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             hudPanel = nil
         }
 
-        stitcher = nil
+        stitchWorker = nil
         sessionModel = nil
         activeRegion = nil
-        isSamplingFrame = false
-        lastSampleTimestamp = nil
+        activeOriginPID = nil
+        isLiveStreamActive = false
+        isFallbackSampling = false
+        lastFallbackSampleTimestamp = nil
+        lastScrollEventTimestamp = nil
 
         if let continuation = activeContinuation {
             activeContinuation = nil
             continuation.resume(returning: payload)
         }
     }
+
+    // MARK: - Overlay, HUD & Event Monitors
 
     private func presentOverlayAndHUD(
         for region: LocatedScreenRegion,
@@ -190,7 +541,8 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         controlPanel.contentView = NSHostingView(
             rootView: ScrollingCaptureControlHUDView(
                 model: model,
-                onFinish: { [weak self] in self?.finishActiveSession() },
+                onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
+                onFinish: { [weak self] in self?.triggerFinishSession() },
                 onCancel: { [weak self] in self?.cancelActiveSession() }
             )
         )
@@ -200,9 +552,10 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
     }
 
     private func installEventMonitors() {
-        globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
+        globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let isSynthetic = SystemScrollingAutoScroller.isSyntheticAutoScrollEvent(event)
             Task { @MainActor [weak self] in
-                self?.handleScrollActivity()
+                self?.handleScrollActivity(isSynthetic: isSynthetic)
             }
         }
 
@@ -237,62 +590,67 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         }
     }
 
-    private func handleScrollActivity() {
-        let now = ContinuousClock.now
-        if let last = lastSampleTimestamp, now - last >= Self.sampleThrottleInterval {
-            triggerSingleSample()
-        } else if lastSampleTimestamp == nil {
-            triggerSingleSample()
+    private func handleScrollActivity(isSynthetic: Bool) {
+        lastScrollEventTimestamp = ContinuousClock.now
+
+        // Physical user scrolling immediately takes over from auto-scroll
+        if !isSynthetic, let model = sessionModel, model.isAutoScrolling {
+            stopAutoScroll()
+            if model.lastKnownFrameCount > 1 {
+                model.status = .stitching(
+                    frames: model.lastKnownFrameCount,
+                    pixelHeight: model.lastKnownPixelHeight
+                )
+            }
         }
 
-        trailingCaptureTask?.cancel()
-        trailingCaptureTask = Task { [weak self] in
+        if !isLiveStreamActive {
+            let now = ContinuousClock.now
+            if let last = lastFallbackSampleTimestamp, now - last >= Self.fallbackSampleThrottle {
+                triggerFallbackSample()
+            } else if lastFallbackSampleTimestamp == nil {
+                triggerFallbackSample()
+            }
+        }
+
+        settleFlushTask?.cancel()
+        settleFlushTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: Self.settleCaptureDelay)
+                try await Task.sleep(for: Self.scrollSettleFlushDelay)
             } catch {
                 return
             }
-            self?.triggerSingleSample()
+            guard let self else { return }
+            if !self.isLiveStreamActive {
+                self.triggerFallbackSample()
+            } else if let worker = self.stitchWorker,
+                      let flushed = await worker.flushPendingAndRefreshPreview() {
+                self.applyWorkerUpdate(flushed)
+            }
         }
     }
 
-    private func triggerSingleSample() {
-        guard isSamplingFrame == false,
-              let region = activeRegion else {
+    private func triggerFallbackSample() {
+        guard !isFallbackSampling,
+              let region = activeRegion,
+              let worker = stitchWorker else {
             return
         }
-        isSamplingFrame = true
-        lastSampleTimestamp = ContinuousClock.now
+        isFallbackSampling = true
+        lastFallbackSampleTimestamp = ContinuousClock.now
         let excludedIDs = currentOwnOverlayWindowIDs()
 
         Task { [weak self] in
             guard let self else { return }
-            defer { self.isSamplingFrame = false }
+            defer { self.isFallbackSampling = false }
             guard let frame = try? await self.regionCaptureService.captureRegion(
                 region,
                 excludingWindowIDs: excludedIDs
             ),
-                  let activeStitcher = self.stitcher,
-                  let model = self.sessionModel else {
+                  let update = await worker.ingestStreamFrame(frame) else {
                 return
             }
-
-            let stepOutcome = activeStitcher.appendFrame(frame)
-            switch stepOutcome {
-            case .unchanged, .initialized:
-                break
-            case let .appended(_, totalPixelHeight):
-                model.status = .stitching(
-                    frames: activeStitcher.acceptedFrameCount,
-                    pixelHeight: totalPixelHeight
-                )
-                model.previewImage = activeStitcher.buildPreviewNSImage(pointScale: self.backingScale)
-            case .overlapLost:
-                model.status = .overlapWarning
-            case let .reachedMaxHeight(totalPixelHeight):
-                model.status = .reachedMaxLimit(pixelHeight: totalPixelHeight)
-                model.previewImage = activeStitcher.buildPreviewNSImage(pointScale: self.backingScale)
-            }
+            self.applyWorkerUpdate(update)
         }
     }
 
@@ -393,6 +751,10 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             appendIfNeeded(screen)
         }
         return ordered
+    }
+
+    private static func primaryScreenHeight() -> CGFloat {
+        NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1_080
     }
 
     private static func activeScreen() -> NSScreen? {

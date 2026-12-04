@@ -2,6 +2,19 @@
 
 ## 2026-12-04
 
+### 升级截长图高速滑动 60 FPS 连续流拼接引擎与类 PixPin 自动滚动体验
+
+- **问题现象**：快速滚动鼠标滚轮或触控板惯性快滑时，截长图容易出现断层告警（“滑动过快”）或点击完成时底部内容截不全。
+- **根因分析**：
+  - 原采集链路仅在收到 `.scrollWheel` 事件后按 `90ms` 节流调用单帧 `SCScreenshotManager.captureImage`（每次重复查询全系统 `SCShareableContent` 并在主线程重绘整张预览长图），实际帧率仅 `4–7 FPS（150–250ms/帧）`，快速滑动时两帧位移轻易超过视口高度导致丢失重叠区，且拖拽滚动条或按键翻页无法触发抓帧；
+  - 原 `ScrollingImageStitcher` 粗搜以步长 `2` 仅保留单一峰值（偶遇奇数像素位移与锐利文字边线会漏掉最优解），且反向滚动判定先于正向得分比较（在表格/代码/卡片等半周期结构下可能把正常下滑帧误判为 `.unchanged` 丢弃）；
+  - 点击“完成”时直接取消了延迟采样任务，未冲刷暂存微移帧或补抓静止尾帧，导致快速滑到底部立即完成时缺失末尾画面。
+- **优化方案与涉及文件**：
+  - 60 FPS 连续流采集（`ScreenRegionCaptureService.swift`）：新增 `startRegionStream` 基于 `SCStream`（`60 FPS`、`queueDepth = 8`、`VTCreateCGImageFromCVPixelBuffer` 零拷贝转换）仅在会话启动时查询一次窗口过滤并在独立高优队列持续推送变化帧，天然覆盖触控板高速惯性滑动、滚轮快滑、拖动滚动条与键盘翻页。
+  - 高速抗混叠拼接算法（`ScrollingImageStitcher.swift`）：采用 `192 → 48` 灰度桶 + `[1, 2, 1]/4` 纵向平滑粗搜 + 多局部极值峰值 `1px` 精搜（引入纵向边缘梯度权重消除竖线/空白区歧义），单帧最大可衔接跨度提升至视口滚动区的 `90%`；修复正反向得分对比优先级；引入 `pendingStep` 二级滚动锚点聚合微移并在突发快滑时自动晋升桥接，彻底消除碎片切片与末尾丢像素。
+  - 类 PixPin 自动滚动与尾帧兜底（`ScrollingAutoScroller.swift`、`ScrollingCaptureSessionController.swift`、`ScrollingCaptureHUDView.swift`、`Localizable.strings`）：新增后台 `ScrollingStitchSessionWorker` Actor 异步拼接与 `110ms` 预览节流；侧边控制面板新增**“自动滚动 / 暂停滚动”**一键切换（基于 `CGEvent` 像素级平滑滚动、跨屏坐标换算、触底自动检测停止，用户手滑滚轮时自动无缝接管）与实时跟随底部的长图预览；点击“完成”时主动补抓最终静止快照并执行 `flushPending()` 确保首尾完整。
+- **回归验证**：在 `ScrollingScreenshotTests` 新增 `87%` 单帧奇数像素极限快滑、半周期表格防丢帧、微移聚合桥接快滑与尾帧冲刷、多屏自动滚动坐标换算及 60 FPS 流式会话尾帧补齐共 5 项测试，全部通过。
+
 ### V1.1.4-fix（Build 14）修复版构建、签名打包与发布
 
 - 基于提交 `a7c86cf` 构建 Universal Release `1.1.4 (14)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.4-14.dmg`（SHA-256 `36d504632e7efd141190308f8b59fb5465ab2529ff47ecb15fc3cf43294e8ea0`，应用树摘要 `c1b382493359f775bcf0d930e71ffecc16335ccc9a56502e2bbbbca5bea1998c`）与 `MacPasteHistory-1.1.4-14.zip`（SHA-256 `0d3a40c22eb1f845311b103417a85b56ec1b639855676d905884093df5a83f0d`）。

@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
 
+## 1.1.5 - 2026-12-04
+
+### Changed & Fixed
+
+- **60 FPS Live-Stream Scrolling Capture & PixPin-Style Auto-Scroll**: Replaced low-rate one-shot snapshot polling with a 60 FPS `ScreenCaptureKit` `SCStream` + background `ScrollingStitchSessionWorker` actor pipeline, upgraded `ScrollingImageStitcher` with multi-peak coarse-to-fine vertical-gradient matching (up to 90% single-frame shift tolerance), semi-repetitive table/code downward disambiguation, two-stage pending checkpoint chaining, and guaranteed final-frame tail flushing on Finish so fast trackpad/mouse flicks, scrollbar drags, and keyboard paging capture without gaps; added one-click **Auto Scroll / Pause** with automatic bottom detection, seamless manual-scroll takeover, and an auto-bottom-following live preview in the HUD.
+
 ## 1.1.4 (Build 14) - 2026-12-04
 
 ### Fixed

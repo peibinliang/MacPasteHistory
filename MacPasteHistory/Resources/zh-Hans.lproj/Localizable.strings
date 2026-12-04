@@ -530,10 +530,15 @@
 "screenshot.settings.direct-scroll.enable" = "启用截图直达截长图（滚动拼接）";
 "screenshot.settings.direct-scroll.shortcut" = "截图直达截长图快捷键";
 "screenshot.scroll.hud.title" = "正在截长图";
-"screenshot.scroll.status.waiting" = "请在框选区域内向下滑动屏幕进行拼接";
+"screenshot.scroll.status.waiting" = "在选区内向下滑动，或点击“自动滚动”开始拼接";
 "screenshot.scroll.status.stitching" = "已拼接 %lld 帧 · 高度 %lld px";
-"screenshot.scroll.status.too-fast" = "滑动过快，请稍微往回滑一点重新衔接";
+"screenshot.scroll.status.auto-scrolling" = "自动滚动中 · %lld 帧 · %lld px";
+"screenshot.scroll.status.reached-bottom" = "已滚动到底部（%lld px），请点击完成";
+"screenshot.scroll.status.auto-accessibility-needed" = "自动滚动需授予辅助功能权限，您也可直接手动滑动";
+"screenshot.scroll.status.too-fast" = "滑动跨度过大，请稍微往回滑一点重新衔接";
 "screenshot.scroll.status.max-height" = "已达单张长图最大高度（%lld px），请点击完成";
+"screenshot.scroll.action.auto-scroll" = "自动滚动";
+"screenshot.scroll.action.pause-auto" = "暂停滚动";
 "screenshot.scroll.action.finish" = "完成";
 "Copy" = "复制";
 "Open Settings" = "打开设置";

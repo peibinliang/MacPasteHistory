@@ -530,10 +530,15 @@
 "screenshot.settings.direct-scroll.enable" = "Enable Direct Long Screenshot (Scrolling Capture)";
 "screenshot.settings.direct-scroll.shortcut" = "Direct Long Screenshot";
 "screenshot.scroll.hud.title" = "Scrolling Capture";
-"screenshot.scroll.status.waiting" = "Scroll down inside the framed area to stitch";
+"screenshot.scroll.status.waiting" = "Scroll down inside the frame or click Auto Scroll";
 "screenshot.scroll.status.stitching" = "Stitched %lld frames · %lld px tall";
-"screenshot.scroll.status.too-fast" = "Scrolled too fast; scroll slightly back up to reconnect";
+"screenshot.scroll.status.auto-scrolling" = "Auto-scrolling · %lld frames · %lld px";
+"screenshot.scroll.status.reached-bottom" = "Reached bottom (%lld px); click Finish";
+"screenshot.scroll.status.auto-accessibility-needed" = "Auto Scroll needs Accessibility access; manual scroll remains ready";
+"screenshot.scroll.status.too-fast" = "Scrolled past overlap; scroll slightly back up to reconnect";
 "screenshot.scroll.status.max-height" = "Reached maximum height (%lld px); click Finish";
+"screenshot.scroll.action.auto-scroll" = "Auto Scroll";
+"screenshot.scroll.action.pause-auto" = "Pause Scroll";
 "screenshot.scroll.action.finish" = "Finish";
 "Copy" = "Copy";
 "Open Settings" = "Open Settings";

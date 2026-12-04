@@ -530,10 +530,15 @@
 "screenshot.settings.direct-scroll.enable" = "啟用截圖直達擷取長圖（捲動拼接）";
 "screenshot.settings.direct-scroll.shortcut" = "截圖直達擷取長圖快捷鍵";
 "screenshot.scroll.hud.title" = "正在擷取長圖";
-"screenshot.scroll.status.waiting" = "請在框選區域內向下滑動螢幕以進行拼接";
+"screenshot.scroll.status.waiting" = "在選區內向下滑動，或點擊「自動捲動」開始拼接";
 "screenshot.scroll.status.stitching" = "已拼接 %lld 幀 · 高度 %lld px";
-"screenshot.scroll.status.too-fast" = "滑動過快，請稍微往回滑一點以重新銜接";
+"screenshot.scroll.status.auto-scrolling" = "自動捲動中 · %lld 幀 · %lld px";
+"screenshot.scroll.status.reached-bottom" = "已捲動到底部（%lld px），請點擊完成";
+"screenshot.scroll.status.auto-accessibility-needed" = "自動捲動需授予輔助使用權限，您也可直接手動滑動";
+"screenshot.scroll.status.too-fast" = "滑動跨度過大，請稍微往回滑一點以重新銜接";
 "screenshot.scroll.status.max-height" = "已達單張長圖最大高度（%lld px），請點擊完成";
+"screenshot.scroll.action.auto-scroll" = "自動捲動";
+"screenshot.scroll.action.pause-auto" = "暫停捲動";
 "screenshot.scroll.action.finish" = "完成";
 "Copy" = "複製";
 "Open Settings" = "開啟設定";

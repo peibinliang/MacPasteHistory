@@ -70,6 +70,7 @@
 		34684869B237CEDFF42ABFE1 /* ContentActionSuitabilityPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92FC7CB9004CF55F13F8E558 /* ContentActionSuitabilityPolicy.swift */; };
 		34C91938287E66159B8797D9 /* DeepSeekClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39ED8A513A066352B71D46C1 /* DeepSeekClient.swift */; };
 		34D408D2DC194C4A90245CA9 /* LocalizationCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F0A770536CC25809F4EEB1 /* LocalizationCoverageTests.swift */; };
+		34E39C35E5120414A7DDB527 /* ScrollingAutoScroller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75E8CE48BC78EE9F0C4AF94 /* ScrollingAutoScroller.swift */; };
 		36241DD8C20386D5331E7328 /* SQLiteConcurrencyGovernanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37EB4BF7E9F3BDF7F919497B /* SQLiteConcurrencyGovernanceTests.swift */; };
 		37EEADA344F5FF321F87B93F /* HistoryTimelinePaginationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0128A2ADDBE6F097BF55A8 /* HistoryTimelinePaginationTests.swift */; };
 		37FF1E6FD06935B4DA0259F0 /* ContentDetectionResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F48EB1E4D92BF880CD6974F /* ContentDetectionResult.swift */; };
@@ -660,6 +661,7 @@
 		F50E44E76610919D82719D5E /* AppVersionInfoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionInfoTests.swift; sourceTree = "<group>"; };
 		F51D268A1A0B6929929C1BE5 /* PasteboardProviding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardProviding.swift; sourceTree = "<group>"; };
 		F5494612831C707DAC4547F3 /* BlockedAppEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockedAppEntry.swift; sourceTree = "<group>"; };
+		F75E8CE48BC78EE9F0C4AF94 /* ScrollingAutoScroller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollingAutoScroller.swift; sourceTree = "<group>"; };
 		F7E6205E6E9C67B90AAA6E2D /* DataCleanupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataCleanupService.swift; sourceTree = "<group>"; };
 		F882CBD9E0D8D8C2B3218E34 /* PinnedSlotShortcutRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedSlotShortcutRuntimeTests.swift; sourceTree = "<group>"; };
 		FA3C97A9266895F2F11AEF57 /* OCRStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRStatus.swift; sourceTree = "<group>"; };
@@ -963,6 +965,7 @@
 				4E29BBCBA0A5A0FD050291C1 /* ScreenRegionCaptureService.swift */,
 				D5CD19D04148D3AE2DE7DC7C /* ScreenshotImageRenderer.swift */,
 				3F02885AAF586EAA7919F23A /* ScreenshotWorkbenchCoordinator.swift */,
+				F75E8CE48BC78EE9F0C4AF94 /* ScrollingAutoScroller.swift */,
 				D9EDCE61D520F11DC4527350 /* ScrollingImageStitcher.swift */,
 				112FD23A2C31856FAA339B5D /* ScrollingRegionLocator.swift */,
 				16192F867BB00BB41AA0B11D /* SelectedTextReader.swift */,
@@ -1638,6 +1641,7 @@
 				C5115DD3047528365CB0048F /* ScreenshotWorkbenchView.swift in Sources */,
 				FB6F51AB8DF217A52A334BB5 /* ScreenshotWorkbenchViewModel.swift in Sources */,
 				F95FCE6713601DABCDBF9582 /* ScreenshotWorkbenchWindowController.swift in Sources */,
+				34E39C35E5120414A7DDB527 /* ScrollingAutoScroller.swift in Sources */,
 				CC2655C8F6480CCAC4713D7D /* ScrollingCaptureHUDView.swift in Sources */,
 				1A60446AEFA3E9E140892656 /* ScrollingCaptureSessionController.swift in Sources */,
 				57953EAA7F74D8F950799CD7 /* ScrollingImageStitcher.swift in Sources */,

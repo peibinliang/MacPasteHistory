@@ -259,6 +259,278 @@ final class ScrollingScreenshotTests: XCTestCase {
         )
     }
 
+    func testStitcherHandlesHighVelocity87PercentFlicksAndOddPixelShiftsWithoutDroppingContent() throws {
+        let width = 400
+        let height = 520
+        let stickyHeader = 48
+        let stickyFooter = 42
+        let scrollBandHeight = height - stickyHeader - stickyFooter // 430 px
+        let stitcher = ScrollingImageStitcher()
+
+        let frame0 = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 0,
+            scrollbarProgress: 0.0
+        )
+        XCTAssertEqual(stitcher.appendFrame(frame0), .initialized(totalPixelHeight: height))
+
+        // Odd-pixel extreme jumps (~86–87% of the 430px scrollable band per frame!)
+        let cumulativeOffsets = [373, 744, 1_117]
+        var previousOffset = 0
+        for (idx, offset) in cumulativeOffsets.enumerated() {
+            let nextFrame = try Self.makeSyntheticViewportFrame(
+                width: width,
+                height: height,
+                stickyHeader: stickyHeader,
+                stickyFooter: stickyFooter,
+                scrollOffset: offset,
+                scrollbarProgress: CGFloat(idx + 1) * 0.3
+            )
+            let outcome = stitcher.appendFrame(nextFrame)
+            guard case let .appended(addedPixels, _) = outcome else {
+                return XCTFail("Expected high-velocity odd shift at step \(idx) to append, got \(outcome)")
+            }
+            XCTAssertEqual(addedPixels, offset - previousOffset, accuracy: 2)
+            previousOffset = offset
+        }
+
+        let stitched = try XCTUnwrap(stitcher.buildStitchedCGImage())
+        let expectedHeight = stickyHeader + scrollBandHeight + 1_117 + stickyFooter
+        XCTAssertEqual(stitched.height, expectedHeight, accuracy: 6)
+    }
+
+    func testStitcherStreamModeCoalescesMicroScrollsChainsFastJumpsAndFlushesTail() throws {
+        let width = 360
+        let height = 440
+        let stickyHeader = 40
+        let stickyFooter = 40
+        let scrollBandHeight = height - stickyHeader - stickyFooter // 360 px (12% threshold = 43 px)
+        let stitcher = ScrollingImageStitcher(minimumImmediateCommitRatio: 0.12)
+
+        let f0 = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 0,
+            scrollbarProgress: 0.0
+        )
+        _ = stitcher.appendFrame(f0)
+
+        // Micro-scrolls (< 43px) are staged in pendingStep without creating dozens of tiny strip crops
+        for microOffset in [14, 27, 36] {
+            let microFrame = try Self.makeSyntheticViewportFrame(
+                width: width,
+                height: height,
+                stickyHeader: stickyHeader,
+                stickyFooter: stickyFooter,
+                scrollOffset: microOffset,
+                scrollbarProgress: 0.08
+            )
+            _ = stitcher.appendFrame(microFrame)
+        }
+        XCTAssertEqual(stitcher.acceptedFrameCount, 1)
+
+        // Sudden huge flick to offset 345: 345px from f0 (95.8% > 90% direct limit),
+        // but 309px (85.8%) from pending offset 36 -> must auto-promote pendingStep and chain seamlessly!
+        let fastFlickFrame = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 345,
+            scrollbarProgress: 0.65
+        )
+        let chainedOutcome = stitcher.appendFrame(fastFlickFrame)
+        guard case .appended = chainedOutcome else {
+            return XCTFail("Expected pending checkpoint promotion to bridge fast flick, got \(chainedOutcome)")
+        }
+
+        // Small trailing settle of +19px at bottom of page must be preserved in final stitched output
+        let tailFrame = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 364,
+            scrollbarProgress: 1.0
+        )
+        _ = stitcher.appendFrame(tailFrame)
+
+        let finalImage = try XCTUnwrap(stitcher.buildStitchedCGImage())
+        let expectedTotal = stickyHeader + scrollBandHeight + 364 + stickyFooter
+        XCTAssertEqual(finalImage.height, expectedTotal, accuracy: 6)
+    }
+
+    func testStitcherDoesNotDropDownwardScrollOnSemiRepetitiveTableRows() throws {
+        let width = 380
+        let height = 400
+        let stitcher = ScrollingImageStitcher()
+
+        func makeTableFrame(scrollOffset: Int) throws -> CGImage {
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+                throw InteractiveScreenshotError.invalidImageData
+            }
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            // Vertical sidebar / column dividers (constant across all rows)
+            ctx.setFillColor(NSColor(srgbRed: 0.85, green: 0.86, blue: 0.88, alpha: 1.0).cgColor)
+            ctx.fill(CGRect(x: 90, y: 0, width: 2, height: height))
+            ctx.fill(CGRect(x: 260, y: 0, width: 2, height: height))
+
+            for localY in 0..<height {
+                let docY = scrollOffset + localY
+                let cgY = height - 1 - localY
+                let rowIdx = docY / 32
+                let inRowY = docY % 32
+                if inRowY == 31 {
+                    ctx.setFillColor(NSColor(srgbRed: 0.90, green: 0.90, blue: 0.92, alpha: 1.0).cgColor)
+                    ctx.fill(CGRect(x: 0, y: cgY, width: width, height: 1))
+                } else if inRowY >= 10 && inRowY <= 18 {
+                    let col1Len = 22 + ((rowIdx * 37) % 52)
+                    let col2Len = 40 + ((rowIdx * 83) % 115)
+                    ctx.setFillColor(NSColor(srgbRed: 0.18, green: 0.20, blue: 0.24, alpha: 1.0).cgColor)
+                    ctx.fill(CGRect(x: 18, y: cgY, width: col1Len, height: 1))
+                    ctx.fill(CGRect(x: 104, y: cgY, width: col2Len, height: 1))
+                }
+            }
+            return try XCTUnwrap(ctx.makeImage())
+        }
+
+        _ = stitcher.appendFrame(try makeTableFrame(scrollOffset: 0))
+        let step1 = stitcher.appendFrame(try makeTableFrame(scrollOffset: 215))
+        guard case let .appended(added1, _) = step1 else {
+            return XCTFail("Expected downward table scroll +215px to append, got \(step1)")
+        }
+        XCTAssertEqual(added1, 215, accuracy: 2)
+
+        let step2 = stitcher.appendFrame(try makeTableFrame(scrollOffset: 510))
+        guard case let .appended(added2, _) = step2 else {
+            return XCTFail("Expected fast downward table scroll +295px to append, got \(step2)")
+        }
+        XCTAssertEqual(added2, 295, accuracy: 2)
+    }
+
+    func testAutoScrollerConvertsMultiMonitorAppKitPointToQuartzGlobalCoordinates() {
+        // Primary display height = 1964; secondary left 4K monitor (-3840, 198, 3840, 2160) center = (-1920, 1278)
+        let primaryPoint = SystemScrollingAutoScroller.quartzGlobalPoint(
+            fromAppKitPoint: CGPoint(x: 1_000, y: 500),
+            primaryScreenHeight: 1_964
+        )
+        XCTAssertEqual(primaryPoint, CGPoint(x: 1_000, y: 1_464))
+
+        let secondaryPoint = SystemScrollingAutoScroller.quartzGlobalPoint(
+            fromAppKitPoint: CGPoint(x: -1_920, y: 1_278),
+            primaryScreenHeight: 1_964
+        )
+        XCTAssertEqual(secondaryPoint, CGPoint(x: -1_920, y: 686))
+    }
+
+    func testSessionControllerStreams60FPSFramesAndCapturesFinalRestingTailOnFinish() async throws {
+        guard let targetScreen = NSScreen.screens.first,
+              let displayID = targetScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
+            return
+        }
+        let width = 360
+        let height = 400
+        let stickyHeader = 40
+        let stickyFooter = 40
+        let scrollBandHeight = height - stickyHeader - stickyFooter // 320
+
+        let frame0 = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 0,
+            scrollbarProgress: 0.0
+        )
+        let streamFrames = try [240, 495, 755].map { offset in
+            try Self.makeSyntheticViewportFrame(
+                width: width,
+                height: height,
+                stickyHeader: stickyHeader,
+                stickyFooter: stickyFooter,
+                scrollOffset: offset,
+                scrollbarProgress: 0.5
+            )
+        }
+        let finalRestingFrame = try Self.makeSyntheticViewportFrame(
+            width: width,
+            height: height,
+            stickyHeader: stickyHeader,
+            stickyFooter: stickyFooter,
+            scrollOffset: 820,
+            scrollbarProgress: 1.0
+        )
+
+        let bitmap0 = NSBitmapImageRep(cgImage: frame0)
+        let png0 = try XCTUnwrap(bitmap0.representation(using: .png, properties: [:]))
+        let hint = ScreenshotSelectionHint(
+            displayID: displayID,
+            dragAppKitRect: CGRect(
+                x: targetScreen.frame.minX + 40,
+                y: targetScreen.frame.minY + 40,
+                width: CGFloat(width),
+                height: CGFloat(height)
+            ),
+            releaseAppKitPoint: CGPoint(x: targetScreen.frame.minX + 100, y: targetScreen.frame.minY + 100),
+            backingScaleFactor: 1.0
+        )
+        let initialPayload = ScreenshotCapturePayload(
+            pngData: png0,
+            pixelWidth: width,
+            pixelHeight: height,
+            pointSize: CGSize(width: width, height: height),
+            selectionHint: hint
+        )
+
+        let mockCapture = MockStreamingRegionCaptureService(
+            fullDisplayImage: frame0,
+            finalRegionFrame: finalRestingFrame
+        )
+        let controller = ScrollingCaptureSessionController(
+            regionCaptureService: mockCapture,
+            frontmostProvider: NoopFrontmostProvider(),
+            autoScroller: MockAutoScroller()
+        )
+
+        let sessionTask = Task { @MainActor in
+            await controller.runSession(initialPayload: initialPayload, originProcessID: nil)
+        }
+
+        // Wait until live stream handler is registered, then burst fast-scroll frames
+        for _ in 0..<30 where mockCapture.currentFrameHandler == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let handler = try XCTUnwrap(mockCapture.currentFrameHandler)
+        for frame in streamFrames {
+            handler(frame)
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+
+        // Finish immediately: controller must drain worker AND append finalRestingFrame (offset 820)!
+        controller.finishActiveSession()
+        let sessionResult = await sessionTask.value
+        let outputPayload = try XCTUnwrap(sessionResult)
+        let expectedHeight = stickyHeader + scrollBandHeight + 820 + stickyFooter
+        XCTAssertEqual(outputPayload.pixelHeight, expectedHeight, accuracy: 6)
+        XCTAssertTrue(mockCapture.didStopStream)
+    }
+
     // MARK: - Synthetic Document Frame Generator
 
     private static func makeSyntheticViewportFrame(
@@ -399,4 +671,75 @@ private final class NoopHUDPresenter: InlinePolishHUDPresenting {
     func showWarning(message: String, actionTitle: String?, onAction: (() -> Void)?) {}
     func showFailed(message: String) {}
     func dismiss() {}
+}
+
+@MainActor
+private final class NoopFrontmostProvider: FrontmostProcessProviding {
+    func frontmostProcessIdentifier() -> pid_t? { nil }
+    func reactivateProcess(_ pid: pid_t) {}
+}
+
+private final class MockStreamingRegionCaptureService: ScreenRegionCapturing, @unchecked Sendable {
+    private let lock = NSLock()
+    private let fullDisplayImage: CGImage
+    private let finalRegionFrame: CGImage
+    private var storedHandler: (@Sendable (CGImage) -> Void)?
+    private var stopped = false
+
+    init(fullDisplayImage: CGImage, finalRegionFrame: CGImage) {
+        self.fullDisplayImage = fullDisplayImage
+        self.finalRegionFrame = finalRegionFrame
+    }
+
+    var currentFrameHandler: (@Sendable (CGImage) -> Void)? {
+        lock.withLock { storedHandler }
+    }
+
+    var didStopStream: Bool {
+        lock.withLock { stopped }
+    }
+
+    func captureFullDisplay(
+        displayID: CGDirectDisplayID,
+        backingScaleFactor: CGFloat,
+        excludingWindowIDs: Set<CGWindowID>
+    ) async throws -> CGImage {
+        fullDisplayImage
+    }
+
+    func captureRegion(
+        _ region: LocatedScreenRegion,
+        excludingWindowIDs: Set<CGWindowID>
+    ) async throws -> CGImage {
+        finalRegionFrame
+    }
+
+    func startRegionStream(
+        _ region: LocatedScreenRegion,
+        excludingWindowIDs: Set<CGWindowID>,
+        onFrame: @escaping @Sendable (CGImage) -> Void
+    ) async throws -> any ScrollingFrameStreamSession {
+        lock.withLock { storedHandler = onFrame }
+        return ClosureStreamSession { [weak self] in
+            self?.lock.withLock { self?.stopped = true }
+        }
+    }
+}
+
+private final class ClosureStreamSession: ScrollingFrameStreamSession, @unchecked Sendable {
+    private let onStop: () -> Void
+    init(onStop: @escaping () -> Void) { self.onStop = onStop }
+    func stop() async { onStop() }
+}
+
+@MainActor
+private final class MockAutoScroller: ScrollingAutoScrollDriving {
+    var hasAccessibilityPermission: Bool = true
+    func requestAccessibilityPermission() -> Bool { true }
+    func prepareCursorInViewport(appKitViewportRect: CGRect, primaryScreenHeight: CGFloat) {}
+    func postDownwardPixelScroll(
+        deltaPoints: Int32,
+        appKitViewportRect: CGRect,
+        primaryScreenHeight: CGFloat
+    ) -> Bool { true }
 }
