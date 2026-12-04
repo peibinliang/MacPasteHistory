@@ -2,6 +2,11 @@
 
 ## 2026-12-04
 
+### V1.1.5（Build 15）正式构建、签名打包与发布
+
+- 基于提交 `da58183` 构建 Universal Release `1.1.5 (15)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.5-15.dmg`（SHA-256 `792520b2767da45a5b1b60546e8add37bb7f08c73156bb5505668139050976dd`，应用树摘要 `d11188f4c33f0d67023606f1178a90fe5dcc88962b53073a2bc136c743caaa6f`）与 `MacPasteHistory-1.1.5-15.zip`（SHA-256 `e1e08de57617f505de6861c99e802d1ce3318f598ab954ac57792734c169e28b`）。
+- 创建并推送标签 `v1.1.5`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 升级截长图高速滑动 60 FPS 连续流拼接引擎与类 PixPin 自动滚动体验
 
 - **问题现象**：快速滚动鼠标滚轮或触控板惯性快滑时，截长图容易出现断层告警（“滑动过快”）或点击完成时底部内容截不全。
