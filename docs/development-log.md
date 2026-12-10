@@ -2,6 +2,11 @@
 
 ## 2026-12-10
 
+### V1.1.6（Build 16）正式构建、签名打包与发布
+
+- 基于提交 `fd2cfc8` 构建 Universal Release `1.1.6 (16)`（`Developer ID Application: Guangzhou Yunhu Technology Co., Ltd (RB6HGK3K8S)` 签名，完整保留 Hardened Runtime、App Sandbox 与 Sparkle 嵌套辅助组件签名），产出并校验 `MacPasteHistory-1.1.6-16.dmg`（SHA-256 `73f2516cdcd1fb2d4bf180bd197160fccbc22764810ffb8345ffa060b233825e`，应用树摘要 `cb575fa33b071f008f1900130969f9a71af1d06b5e2570ca8a3b4ebb6013d29a`）与 `MacPasteHistory-1.1.6-16.zip`（SHA-256 `736f5723facbdd28bebd61d7dacb22229653901960ea0cb57d973887f69fe772`）。
+- 创建并推送标签 `v1.1.6`，发布 GitHub Release 五项资产，并通过钥匙串 Ed25519 私钥签署与密码学验签更新公开 `docs/appcast.xml`。
+
 ### 修复截长图拼接满 8 帧后 `SCStream` 缓冲池耗尽卡死问题并提升最大长图高度至 64,000 px
 
 - **问题现象**：`1.1.5` 截长图拼接到第 `8` 帧（`已拼接 8 帧`）后不再继续拼接后续滚动内容。
