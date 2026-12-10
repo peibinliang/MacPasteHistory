@@ -14,7 +14,7 @@ enum ScrollingStitchStepOutcome: Equatable, Sendable {
 /// Automatically strips static top/bottom toolbars (sticky headers/footers), ignores right-edge scrollbars,
 /// supports high-velocity 60 FPS scrolling up to 90% single-frame viewport shift, and stages micro-shifts cleanly.
 final class ScrollingImageStitcher {
-    static let defaultMaxOutputPixelHeight = 24_000
+    static let defaultMaxOutputPixelHeight = 64_000
     private static let profileBuckets = 48
     private static let sampleColumns = 192
     private static let staticRowDiffThreshold: Float = 4.2
@@ -163,8 +163,8 @@ final class ScrollingImageStitcher {
         return .unchanged
     }
 
-    func buildStitchedCGImage(maxPixelWidth: Int? = nil) -> CGImage? {
-        if maxPixelWidth == nil {
+    func buildStitchedCGImage(maxPixelWidth: Int? = nil, maxPixelHeight: Int? = nil) -> CGImage? {
+        if maxPixelWidth == nil && maxPixelHeight == nil {
             _ = flushPending()
         }
 
@@ -235,11 +235,12 @@ final class ScrollingImageStitcher {
             + pendingHeight
             + footerHeight
 
-        let downscaleRatio: CGFloat
+        var downscaleRatio: CGFloat = 1.0
         if let maxPixelWidth, maxPixelWidth > 0, frameWidth > maxPixelWidth {
-            downscaleRatio = CGFloat(maxPixelWidth) / CGFloat(frameWidth)
-        } else {
-            downscaleRatio = 1.0
+            downscaleRatio = min(downscaleRatio, CGFloat(maxPixelWidth) / CGFloat(frameWidth))
+        }
+        if let maxPixelHeight, maxPixelHeight > 0, fullTotalHeight > maxPixelHeight {
+            downscaleRatio = min(downscaleRatio, CGFloat(maxPixelHeight) / CGFloat(fullTotalHeight))
         }
 
         let targetWidth = max(1, Int((CGFloat(frameWidth) * downscaleRatio).rounded()))
@@ -258,34 +259,66 @@ final class ScrollingImageStitcher {
             return first.cgImage
         }
 
-        var cursorFromTop: CGFloat = 0
-        let totalHeightFloat = CGFloat(targetHeight)
-        func drawSegment(_ segment: CGImage) {
-            let scaledH = CGFloat(segment.height) * downscaleRatio
-            let cgY = totalHeightFloat - cursorFromTop - scaledH
-            context.draw(
-                segment,
-                in: CGRect(x: 0, y: cgY, width: CGFloat(targetWidth), height: scaledH)
-            )
-            cursorFromTop += scaledH
-        }
+        let isFullResolutionOutput = (maxPixelWidth == nil && maxPixelHeight == nil)
+        context.interpolationQuality = isFullResolutionOutput ? .none : .high
 
-        drawSegment(topCGImage)
-        for strip in middleStrips {
-            drawSegment(strip.image)
-        }
-        if let pendingStripImage {
-            drawSegment(pendingStripImage)
-        }
-        if let footerCGImage {
-            drawSegment(footerCGImage)
+        if isFullResolutionOutput {
+            var pixelCursorFromTop = 0
+            func drawExactSegment(_ segment: CGImage) {
+                let segH = segment.height
+                let cgY = targetHeight - pixelCursorFromTop - segH
+                context.draw(
+                    segment,
+                    in: CGRect(x: 0, y: cgY, width: targetWidth, height: segH)
+                )
+                pixelCursorFromTop += segH
+            }
+            drawExactSegment(topCGImage)
+            for strip in middleStrips {
+                drawExactSegment(strip.image)
+            }
+            if let pendingStripImage {
+                drawExactSegment(pendingStripImage)
+            }
+            if let footerCGImage {
+                drawExactSegment(footerCGImage)
+            }
+        } else {
+            var cursorFromTop: CGFloat = 0
+            let totalHeightFloat = CGFloat(targetHeight)
+            func drawScaledSegment(_ segment: CGImage) {
+                let scaledH = CGFloat(segment.height) * downscaleRatio
+                let cgY = totalHeightFloat - cursorFromTop - scaledH
+                context.draw(
+                    segment,
+                    in: CGRect(x: 0, y: cgY, width: CGFloat(targetWidth), height: scaledH)
+                )
+                cursorFromTop += scaledH
+            }
+            drawScaledSegment(topCGImage)
+            for strip in middleStrips {
+                drawScaledSegment(strip.image)
+            }
+            if let pendingStripImage {
+                drawScaledSegment(pendingStripImage)
+            }
+            if let footerCGImage {
+                drawScaledSegment(footerCGImage)
+            }
         }
 
         return context.makeImage()
     }
 
-    func buildPreviewNSImage(pointScale: CGFloat, maxPreviewPixelWidth: Int = 360) -> NSImage? {
-        guard let cgImage = buildStitchedCGImage(maxPixelWidth: maxPreviewPixelWidth) else {
+    func buildPreviewNSImage(
+        pointScale: CGFloat,
+        maxPreviewPixelWidth: Int = 360,
+        maxPreviewPixelHeight: Int = 8_192
+    ) -> NSImage? {
+        guard let cgImage = buildStitchedCGImage(
+            maxPixelWidth: maxPreviewPixelWidth,
+            maxPixelHeight: maxPreviewPixelHeight
+        ) else {
             return nil
         }
         let size = NSSize(width: cgImage.width, height: cgImage.height)
@@ -405,11 +438,12 @@ final class ScrollingImageStitcher {
             width: frameWidth,
             height: clampedStripHeight
         )
-        guard let croppedStrip = candidate.cgImage.cropping(to: cropRect) else {
+        guard let croppedView = candidate.cgImage.cropping(to: cropRect) else {
             return .unchanged
         }
+        let standaloneStrip = Self.makeCompactCopy(of: croppedView) ?? croppedView
 
-        middleStrips.append(StripSegment(image: croppedStrip))
+        middleStrips.append(StripSegment(image: standaloneStrip))
         lastCommittedFrame = candidate
         lastStickyBottomRows = stickyBottom
         acceptedFrameCount += 1
@@ -785,5 +819,26 @@ final class ScrollingImageStitcher {
             diffSum += abs(Int(lhs[lhsBase + i]) - Int(rhs[rhsBase + i]))
         }
         return Float(diffSum) / Float(profileBuckets)
+    }
+
+    private static func makeCompactCopy(of image: CGImage) -> CGImage? {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return nil }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }

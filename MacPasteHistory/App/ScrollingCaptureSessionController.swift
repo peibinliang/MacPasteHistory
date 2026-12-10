@@ -35,7 +35,7 @@ private actor ScrollingStitchSessionWorker {
 
     func seedInitialFrame(_ cgImage: CGImage) -> StitchWorkerUpdate {
         let outcome = stitcher.appendFrame(cgImage)
-        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360, maxPixelHeight: 8_192)
         lastPreviewTimestamp = ContinuousClock.now
         return StitchWorkerUpdate(
             outcome: outcome,
@@ -64,7 +64,7 @@ private actor ScrollingStitchSessionWorker {
 
             let preview: CGImage?
             if shouldRefreshPreview {
-                preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+                preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360, maxPixelHeight: 8_192)
                 lastPreviewTimestamp = now
             } else {
                 preview = nil
@@ -88,7 +88,7 @@ private actor ScrollingStitchSessionWorker {
     func flushPendingAndRefreshPreview() -> StitchWorkerUpdate? {
         guard !isClosed else { return nil }
         let flushOutcome = stitcher.flushPending()
-        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360)
+        let preview = stitcher.buildStitchedCGImage(maxPixelWidth: 360, maxPixelHeight: 8_192)
         lastPreviewTimestamp = ContinuousClock.now
         return StitchWorkerUpdate(
             outcome: flushOutcome,
@@ -116,8 +116,9 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
     private static let fallbackSampleThrottle: Duration = .milliseconds(45)
     private static let scrollSettleFlushDelay: Duration = .milliseconds(140)
     private static let autoScrollTickInterval: Duration = .milliseconds(32)
-    private static let autoScrollDeltaPoints: Int32 = 14
-    private static let autoScrollBottomStallTicks = 32
+    private static let autoScrollDeltaPoints: Int32 = 15
+    private static let autoScrollBottomStallTicks = 24
+    private static let autoScrollOutsidePauseTicks = 4
 
     private let logger = Logger(category: "ScrollingCaptureSessionController")
     private let regionCaptureService: any ScreenRegionCapturing
@@ -127,6 +128,7 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
     private var viewportPanel: ClickThroughOverlayPanel?
     private var hudPanel: NonActivatingControlPanel?
     private var globalScrollMonitor: Any?
+    private var globalMouseDownMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
     private var settleFlushTask: Task<Void, Never>?
@@ -142,6 +144,7 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
     private var isFallbackSampling = false
     private var lastFallbackSampleTimestamp: ContinuousClock.Instant?
     private var lastScrollEventTimestamp: ContinuousClock.Instant?
+    private var lastStreamFrameTimestamp: ContinuousClock.Instant?
 
     init(
         regionCaptureService: any ScreenRegionCapturing = SystemScreenRegionCaptureService(),
@@ -235,6 +238,9 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                 region,
                 excludingWindowIDs: excludedIDs
             ) { [weak self] frame in
+                Task { @MainActor [weak self] in
+                    self?.lastStreamFrameTimestamp = ContinuousClock.now
+                }
                 Task {
                     guard let update = await worker.ingestStreamFrame(frame) else {
                         return
@@ -329,6 +335,7 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         }
         autoScroller.prepareCursorInViewport(
             appKitViewportRect: region.appKitScreenRect,
+            avoidingHUDRect: hudPanel?.frame,
             primaryScreenHeight: primaryHeight
         )
 
@@ -341,10 +348,14 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         autoScrollTask?.cancel()
         autoScrollTask = Task { [weak self] in
             var stalledTicks = 0
+            var outsideViewportTicks = 0
+            var tickIndex = 0
+            var hasOpenScrollGesture = false
+            let startedAt = ContinuousClock.now
             var previousHeight = self?.sessionModel?.lastKnownPixelHeight ?? 0
 
-            // Brief initial delay so reactivated window & warped cursor settle before first wheel tick
-            try? await Task.sleep(for: .milliseconds(65))
+            // Brief initial delay so reactivated window & initial cursor placement settle before first wheel tick
+            try? await Task.sleep(for: .milliseconds(70))
 
             while !Task.isCancelled {
                 guard let self,
@@ -355,11 +366,44 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                     break
                 }
 
+                let cursorLocation = NSEvent.mouseLocation
+                let shouldEmit = SystemScrollingAutoScroller.shouldEmitAutoScrollTick(
+                    cursorAppKitPoint: cursorLocation,
+                    viewportRect: currentRegion.appKitScreenRect,
+                    hudRect: self.hudPanel?.frame
+                )
+
+                if !shouldEmit {
+                    if hasOpenScrollGesture {
+                        _ = self.autoScroller.postDownwardPixelScroll(deltaPoints: 0, phase: .ended)
+                        hasOpenScrollGesture = false
+                    }
+                    // Ignore brief cursor jitter during initial 380ms warp settle; afterward, moving the mouse
+                    // onto the HUD or outside the selection cleanly pauses auto-scroll AND updates status text
+                    // so the UI never stays stuck saying "自动滚动中" while stationary!
+                    if ContinuousClock.now - startedAt >= .milliseconds(380) {
+                        outsideViewportTicks += 1
+                        if outsideViewportTicks >= Self.autoScrollOutsidePauseTicks {
+                            self.pauseAutoScrollAndSyncStatus()
+                            break
+                        }
+                    }
+                    do {
+                        try await Task.sleep(for: Self.autoScrollTickInterval)
+                    } catch {
+                        break
+                    }
+                    continue
+                }
+                outsideViewportTicks = 0
+
+                let phase = SystemScrollingAutoScroller.phaseForTick(tickIndex)
+                tickIndex += 1
                 let posted = self.autoScroller.postDownwardPixelScroll(
                     deltaPoints: Self.autoScrollDeltaPoints,
-                    appKitViewportRect: currentRegion.appKitScreenRect,
-                    primaryScreenHeight: Self.primaryScreenHeight()
+                    phase: phase
                 )
+                hasOpenScrollGesture = (phase != .ended)
                 if !posted {
                     self.stopAutoScroll()
                     currentModel.status = .autoScrollPermissionNeeded
@@ -367,6 +411,11 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                 }
 
                 if !self.isLiveStreamActive {
+                    self.triggerFallbackSample()
+                } else if let lastStream = self.lastStreamFrameTimestamp,
+                          ContinuousClock.now - lastStream >= .milliseconds(220) {
+                    self.triggerFallbackSample()
+                } else if self.lastStreamFrameTimestamp == nil {
                     self.triggerFallbackSample()
                 }
 
@@ -380,9 +429,13 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                 if latestHeight > previousHeight {
                     previousHeight = latestHeight
                     stalledTicks = 0
-                } else {
+                } else if phase != .ended {
                     stalledTicks += 1
                     if stalledTicks >= Self.autoScrollBottomStallTicks {
+                        if hasOpenScrollGesture {
+                            _ = self.autoScroller.postDownwardPixelScroll(deltaPoints: 0, phase: .ended)
+                            hasOpenScrollGesture = false
+                        }
                         self.stopAutoScroll()
                         if let worker = self.stitchWorker,
                            let flushed = await worker.flushPendingAndRefreshPreview() {
@@ -395,6 +448,19 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                     }
                 }
             }
+        }
+    }
+
+    private func pauseAutoScrollAndSyncStatus() {
+        stopAutoScroll()
+        guard let model = sessionModel, !model.isFinishing else { return }
+        if model.lastKnownFrameCount > 1 {
+            model.status = .stitching(
+                frames: model.lastKnownFrameCount,
+                pixelHeight: model.lastKnownPixelHeight
+            )
+        } else {
+            model.status = .waitingForScroll
         }
     }
 
@@ -507,6 +573,7 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         isFallbackSampling = false
         lastFallbackSampleTimestamp = nil
         lastScrollEventTimestamp = nil
+        lastStreamFrameTimestamp = nil
 
         if let continuation = activeContinuation {
             activeContinuation = nil
@@ -538,7 +605,7 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             visibleScreenFrame: screen.visibleFrame
         )
         let controlPanel = NonActivatingControlPanel(contentRect: hudFrame)
-        controlPanel.contentView = NSHostingView(
+        controlPanel.contentView = FirstMouseHostingView(
             rootView: ScrollingCaptureControlHUDView(
                 model: model,
                 onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
@@ -556,6 +623,14 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             let isSynthetic = SystemScrollingAutoScroller.isSyntheticAutoScrollEvent(event)
             Task { @MainActor [weak self] in
                 self?.handleScrollActivity(isSynthetic: isSynthetic)
+            }
+        }
+
+        globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleExternalMouseClick()
             }
         }
 
@@ -580,6 +655,10 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
             NSEvent.removeMonitor(globalScrollMonitor)
             self.globalScrollMonitor = nil
         }
+        if let globalMouseDownMonitor {
+            NSEvent.removeMonitor(globalMouseDownMonitor)
+            self.globalMouseDownMonitor = nil
+        }
         if let globalKeyMonitor {
             NSEvent.removeMonitor(globalKeyMonitor)
             self.globalKeyMonitor = nil
@@ -587,6 +666,25 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
+        }
+    }
+
+    private func handleExternalMouseClick() {
+        guard let model = sessionModel, model.isAutoScrolling else {
+            return
+        }
+        let clickPoint = NSEvent.mouseLocation
+        if let hudRect = hudPanel?.frame, hudRect.insetBy(dx: -8, dy: -8).contains(clickPoint) {
+            return
+        }
+        stopAutoScroll()
+        if model.lastKnownFrameCount > 1 {
+            model.status = .stitching(
+                frames: model.lastKnownFrameCount,
+                pixelHeight: model.lastKnownPixelHeight
+            )
+        } else {
+            model.status = .waitingForScroll
         }
     }
 
@@ -610,6 +708,15 @@ final class ScrollingCaptureSessionController: ScrollingCaptureControlling {
                 triggerFallbackSample()
             } else if lastFallbackSampleTimestamp == nil {
                 triggerFallbackSample()
+            }
+        } else {
+            let now = ContinuousClock.now
+            let streamStalled = lastStreamFrameTimestamp.map { now - $0 >= .milliseconds(220) } ?? true
+            if streamStalled {
+                let canSample = lastFallbackSampleTimestamp.map { now - $0 >= Self.fallbackSampleThrottle } ?? true
+                if canSample {
+                    triggerFallbackSample()
+                }
             }
         }
 
@@ -790,6 +897,12 @@ private final class ClickThroughOverlayPanel: NSPanel {
     }
 }
 
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
 private final class NonActivatingControlPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -808,7 +921,7 @@ private final class NonActivatingControlPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        isMovableByWindowBackground = true
+        isMovableByWindowBackground = false
         isReleasedWhenClosed = false
     }
 }

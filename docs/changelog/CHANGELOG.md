@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG_ZH.md) | [English](CHANGELOG.md)
 
+## 1.1.6 - 2026-12-10
+
+### Fixed & Changed
+
+- **Fixed 8-Frame Scrolling Stall, Auto-Scroll UX & Output Image Sharpness (64,000 px Max)**: Replaced `VTCreateCGImageFromCVPixelBuffer` zero-copy references with detached heap-backed `CGImage` copies and compact strip buffers so `SCStream`'s `queueDepth = 8` pool never exhausts after 8 frames; removed per-tick `CGEvent.location` writes, added periodic `Began → Changed → Ended` scroll gesture cycles for virtualized lists, and automatically paused + synced HUD status when moving the cursor out of the viewport or onto the HUD; enforced lossless `32BGRA` capture (avoiding default `4:2:0` YUV subsampling), integer-point `sourceRect` alignment (`scalesToFit = false`), `.none` 1:1 stitch blitting, full-width scrollable Workbench browsing for tall screenshots, and aspect-aware `PreviewImageCache` downsampling up to `64,000 px`.
+
 ## 1.1.5 - 2026-12-04
 
 ### Changed & Fixed

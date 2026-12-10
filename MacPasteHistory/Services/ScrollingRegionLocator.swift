@@ -440,10 +440,15 @@ enum ScrollingRegionLocator {
         scaleY: CGFloat,
         didMatchExactPixels: Bool
     ) -> LocatedScreenRegion {
-        let localLeftX = CGFloat(pixelOrigin.x) / scaleX
-        let localTopY = CGFloat(pixelOrigin.y) / scaleY
-        let pointWidth = CGFloat(pixelWidth) / scaleX
-        let pointHeight = CGFloat(pixelHeight) / scaleY
+        // Snap sourceRect to integer point coordinates so ScreenCaptureKit blits 1:1 native backing pixels
+        // without triggering 0.5pt sub-pixel GPU bilinear interpolation blur.
+        let localLeftX = (CGFloat(pixelOrigin.x) / scaleX).rounded()
+        let localTopY = (CGFloat(pixelOrigin.y) / scaleY).rounded()
+        let pointWidth = max(16, (CGFloat(pixelWidth) / scaleX).rounded())
+        let pointHeight = max(16, (CGFloat(pixelHeight) / scaleY).rounded())
+        let alignedPixelWidth = max(32, Int((pointWidth * scaleX).rounded()))
+        let alignedPixelHeight = max(32, Int((pointHeight * scaleY).rounded()))
+        let sizeMatchesTemplate = (alignedPixelWidth == pixelWidth && alignedPixelHeight == pixelHeight)
 
         let displayLocalRect = CGRect(
             x: localLeftX,
@@ -461,9 +466,9 @@ enum ScrollingRegionLocator {
             displayID: displayID,
             appKitScreenRect: appKitRect,
             displayLocalTopLeftRect: displayLocalRect,
-            pixelWidth: pixelWidth,
-            pixelHeight: pixelHeight,
-            didMatchExactPixels: didMatchExactPixels
+            pixelWidth: alignedPixelWidth,
+            pixelHeight: alignedPixelHeight,
+            didMatchExactPixels: didMatchExactPixels && sizeMatchesTemplate
         )
     }
 

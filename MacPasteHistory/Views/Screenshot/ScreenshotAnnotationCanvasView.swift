@@ -18,41 +18,73 @@ struct ScreenshotAnnotationCanvasView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let fittedRect = Self.aspectFitRect(
-                aspectRatio: imageAspectRatio,
-                in: CGRect(origin: .zero, size: proxy.size).insetBy(dx: 8, dy: 8)
-            )
-            ZStack(alignment: .topLeading) {
-                CanvasWindowDragBlocker()
+            let containerRect = CGRect(origin: .zero, size: proxy.size).insetBy(dx: 8, dy: 8)
+            let isTallBrowsingMode = activeTool == nil
+                && pendingTextAnchor == nil
+                && imageAspectRatio > 0
+                && imageAspectRatio < 0.65
+                && containerRect.width > 40
 
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(nsColor: .underPageBackgroundColor).opacity(0.65))
-
-                if let displayImage {
-                    Image(nsImage: displayImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: fittedRect.width, height: fittedRect.height)
-                        .position(x: fittedRect.midX, y: fittedRect.midY)
+            if isTallBrowsingMode, let displayImage {
+                let readableWidth = min(
+                    containerRect.width,
+                    max(min(containerRect.width, 320), displayImage.size.width)
+                )
+                let naturalHeight = max(containerRect.height, readableWidth / max(0.01, imageAspectRatio))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(nsColor: .underPageBackgroundColor).opacity(0.65))
+                    ScrollView(.vertical, showsIndicators: true) {
+                        Image(nsImage: displayImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: readableWidth, height: naturalHeight)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+            } else {
+                let fittedRect = Self.aspectFitRect(
+                    aspectRatio: imageAspectRatio,
+                    in: containerRect
+                )
+                ZStack(alignment: .topLeading) {
+                    CanvasWindowDragBlocker()
 
-                inProgressOverlay(in: fittedRect)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(nsColor: .underPageBackgroundColor).opacity(0.65))
 
-                if activeTool != nil {
-                    interactionLayer(in: fittedRect)
+                    if let displayImage {
+                        Image(nsImage: displayImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: fittedRect.width, height: fittedRect.height)
+                            .position(x: fittedRect.midX, y: fittedRect.midY)
+                    }
+
+                    inProgressOverlay(in: fittedRect)
+
+                    if activeTool != nil {
+                        interactionLayer(in: fittedRect)
+                    }
+
+                    if let anchor = pendingTextAnchor {
+                        inlineTextComposer(anchor: anchor, fittedRect: fittedRect)
+                    }
                 }
-
-                if let anchor = pendingTextAnchor {
-                    inlineTextComposer(anchor: anchor, fittedRect: fittedRect)
-                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(
+                            activeTool == nil ? Color.primary.opacity(0.08) : Color.accentColor.opacity(0.45),
+                            lineWidth: activeTool == nil ? 1 : 1.5
+                        )
+                )
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(
-                        activeTool == nil ? Color.primary.opacity(0.08) : Color.accentColor.opacity(0.45),
-                        lineWidth: activeTool == nil ? 1 : 1.5
-                    )
-            )
         }
         .onChange(of: activeTool) { _, newTool in
             if newTool != .text {

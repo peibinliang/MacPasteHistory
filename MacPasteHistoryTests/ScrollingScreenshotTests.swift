@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import CoreGraphics
+import CoreVideo
 import XCTest
 @testable import MacPasteHistory
 
@@ -437,6 +438,53 @@ final class ScrollingScreenshotTests: XCTestCase {
             primaryScreenHeight: 1_964
         )
         XCTAssertEqual(secondaryPoint, CGPoint(x: -1_920, y: 686))
+
+        // Full-screen viewport where HUD floats inside right edge: hovering HUD or leaving viewport must suspend wheel ticks
+        let viewport = CGRect(x: 0, y: 0, width: 1_440, height: 900)
+        let overlappingHUD = CGRect(x: 1_210, y: 500, width: 208, height: 372)
+        XCTAssertTrue(
+            SystemScrollingAutoScroller.shouldEmitAutoScrollTick(
+                cursorAppKitPoint: CGPoint(x: 720, y: 450),
+                viewportRect: viewport,
+                hudRect: overlappingHUD
+            )
+        )
+        XCTAssertFalse(
+            SystemScrollingAutoScroller.shouldEmitAutoScrollTick(
+                cursorAppKitPoint: CGPoint(x: 1_280, y: 600),
+                viewportRect: viewport,
+                hudRect: overlappingHUD
+            )
+        )
+        XCTAssertFalse(
+            SystemScrollingAutoScroller.shouldEmitAutoScrollTick(
+                cursorAppKitPoint: CGPoint(x: -40, y: 450),
+                viewportRect: viewport,
+                hudRect: overlappingHUD
+            )
+        )
+
+        // Initial cursor placement avoids overlapping HUD when viewport is narrow
+        let narrowViewport = CGRect(x: 500, y: 300, width: 380, height: 400)
+        let centerOverlappingHUD = CGRect(x: 620, y: 310, width: 208, height: 372)
+        let safeStart = SystemScrollingAutoScroller.safeInitialCursorPoint(
+            in: narrowViewport,
+            avoidingHUDRect: centerOverlappingHUD
+        )
+        XCTAssertTrue(narrowViewport.contains(safeStart))
+        XCTAssertFalse(centerOverlappingHUD.contains(safeStart))
+
+        // Gesture phase cycling starts with .began, emits .changed, and closes with .ended every cycle
+        XCTAssertEqual(SystemScrollingAutoScroller.phaseForTick(0), .began)
+        XCTAssertEqual(SystemScrollingAutoScroller.phaseForTick(1), .changed)
+        XCTAssertEqual(
+            SystemScrollingAutoScroller.phaseForTick(SystemScrollingAutoScroller.ticksPerGestureCycle - 1),
+            .ended
+        )
+        XCTAssertEqual(
+            SystemScrollingAutoScroller.phaseForTick(SystemScrollingAutoScroller.ticksPerGestureCycle),
+            .began
+        )
     }
 
     func testSessionControllerStreams60FPSFramesAndCapturesFinalRestingTailOnFinish() async throws {
@@ -529,6 +577,137 @@ final class ScrollingScreenshotTests: XCTestCase {
         let expectedHeight = stickyHeader + scrollBandHeight + 820 + stickyFooter
         XCTAssertEqual(outputPayload.pixelHeight, expectedHeight, accuracy: 6)
         XCTAssertTrue(mockCapture.didStopStream)
+    }
+
+    func testDetachedPixelBufferConversionNeverExhausts8BufferPoolAcross24FramesAndPreservesBGRAColors() throws {
+        let width = 320
+        let height = 360
+        let stickyHeader = 36
+        let stickyFooter = 36
+        let scrollBandHeight = height - stickyHeader - stickyFooter // 288
+
+        let poolAttributes: [CFString: Any] = [
+            kCVPixelBufferPoolMinimumBufferCountKey: 8
+        ]
+        let pixelBufferAttributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey: width,
+            kCVPixelBufferHeightKey: height,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [CFString: Any]
+        ]
+        var maybePool: CVPixelBufferPool?
+        let poolStatus = CVPixelBufferPoolCreate(
+            kCFAllocatorDefault,
+            poolAttributes as CFDictionary,
+            pixelBufferAttributes as CFDictionary,
+            &maybePool
+        )
+        XCTAssertEqual(poolStatus, kCVReturnSuccess)
+        let pool = try XCTUnwrap(maybePool)
+
+        // Strict threshold = 8 matching SCStreamConfiguration.queueDepth = 8!
+        // Before the fix, VTCreateCGImageFromCVPixelBuffer retained CVPixelBuffers inside middleStrips,
+        // causing frame 9 to fail with kCVReturnWouldExceedAllocationThreshold (-6689) and freeze at 8 frames!
+        let auxAttributes: [CFString: Any] = [
+            kCVPixelBufferPoolAllocationThresholdKey: 8
+        ]
+
+        let stitcher = ScrollingImageStitcher(minimumImmediateCommitRatio: 0.12)
+        let totalFrames = 24
+        let stepPixels = 96
+
+        for frameIndex in 0..<totalFrames {
+            let sourceCGImage = try Self.makeSyntheticViewportFrame(
+                width: width,
+                height: height,
+                stickyHeader: stickyHeader,
+                stickyFooter: stickyFooter,
+                scrollOffset: frameIndex * stepPixels,
+                scrollbarProgress: CGFloat(frameIndex) / CGFloat(totalFrames)
+            )
+
+            var detachedFrame: CGImage?
+            try autoreleasepool {
+                var pixelBufferOut: CVPixelBuffer?
+                let allocStatus = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
+                    kCFAllocatorDefault,
+                    pool,
+                    auxAttributes as CFDictionary,
+                    &pixelBufferOut
+                )
+                XCTAssertEqual(
+                    allocStatus,
+                    kCVReturnSuccess,
+                    "8-buffer CVPixelBufferPool exhausted at frame \(frameIndex + 1)!"
+                )
+                let pixelBuffer = try XCTUnwrap(pixelBufferOut)
+
+                CVPixelBufferLockBaseAddress(pixelBuffer, [])
+                defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+                let baseAddress = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixelBuffer))
+                let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+                let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+                let bgraBitmapInfo = CGBitmapInfo.byteOrder32Little.union(
+                    CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+                )
+                let ctx = try XCTUnwrap(
+                    CGContext(
+                        data: baseAddress,
+                        width: width,
+                        height: height,
+                        bitsPerComponent: 8,
+                        bytesPerRow: bytesPerRow,
+                        space: colorSpace,
+                        bitmapInfo: bgraBitmapInfo.rawValue
+                    )
+                )
+                ctx.draw(sourceCGImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+                if frameIndex == 0 {
+                    // Paint a known pure crimson marker in sticky header (top-left pixel) to verify BGRA -> RGB channel order
+                    let ptr = baseAddress.assumingMemoryBound(to: UInt8.self)
+                    ptr[0] = 30  // B
+                    ptr[1] = 20  // G
+                    ptr[2] = 235 // R
+                    ptr[3] = 255 // A
+                }
+
+                detachedFrame = SystemScreenRegionCaptureService.makeDetachedCGImage(from: pixelBuffer)
+            }
+
+            let unwrappedDetached = try XCTUnwrap(detachedFrame)
+            let outcome = stitcher.appendFrame(unwrappedDetached)
+            if frameIndex == 0 {
+                XCTAssertEqual(outcome, .initialized(totalPixelHeight: height))
+            } else {
+                guard case .appended = outcome else {
+                    return XCTFail("Expected frame \(frameIndex + 1) to append past 8-frame barrier, got \(outcome)")
+                }
+            }
+        }
+
+        XCTAssertEqual(stitcher.acceptedFrameCount, totalFrames)
+        let stitched = try XCTUnwrap(stitcher.buildStitchedCGImage())
+        let expectedHeight = stickyHeader + scrollBandHeight + (totalFrames - 1) * stepPixels + stickyFooter
+        XCTAssertEqual(stitched.height, expectedHeight, accuracy: 8)
+
+        // Verify top-left crimson pixel did not swap Red and Blue channels
+        var topLeftRGBA = [UInt8](repeating: 0, count: 4)
+        let checkCtx = try XCTUnwrap(
+            CGContext(
+                data: &topLeftRGBA,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        )
+        if let topLeftPixel = stitched.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) {
+            checkCtx.draw(topLeftPixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            XCTAssertGreaterThan(topLeftRGBA[0], 210, "Red channel must stay high (no R/B channel swap)")
+            XCTAssertLessThan(topLeftRGBA[2], 60, "Blue channel must stay low (no R/B channel swap)")
+        }
     }
 
     // MARK: - Synthetic Document Frame Generator
@@ -736,10 +915,10 @@ private final class ClosureStreamSession: ScrollingFrameStreamSession, @unchecke
 private final class MockAutoScroller: ScrollingAutoScrollDriving {
     var hasAccessibilityPermission: Bool = true
     func requestAccessibilityPermission() -> Bool { true }
-    func prepareCursorInViewport(appKitViewportRect: CGRect, primaryScreenHeight: CGFloat) {}
-    func postDownwardPixelScroll(
-        deltaPoints: Int32,
+    func prepareCursorInViewport(
         appKitViewportRect: CGRect,
+        avoidingHUDRect: CGRect?,
         primaryScreenHeight: CGFloat
-    ) -> Bool { true }
+    ) {}
+    func postDownwardPixelScroll(deltaPoints: Int32, phase: AutoScrollGesturePhase) -> Bool { true }
 }

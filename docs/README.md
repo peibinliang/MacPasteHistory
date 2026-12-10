@@ -6,8 +6,9 @@ Core development must keep these documents synchronized with code changes. See `
 
 ## Changelogs & Release Notes
 
-- `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.5` and SQLite Schema V1–V7 evolution.
-- `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.5`).
+- `changelog/CHANGELOG_ZH.md`: code-verified Chinese changelog covering `v1.0.0` through `v1.1.6` and SQLite Schema V1–V7 evolution.
+- `changelog/CHANGELOG.md`: Keep-a-Changelog formatted English release history (`v1.0.0` – `v1.1.6`).
+- `release/V1.1.6-release-notes.md`: release notes for `v1.1.6 (Build 16)` scrolling capture 8-frame pool exhaustion fix, non-hijacking Auto Scroll, lossless `32BGRA` 1:1 pixel sharpness, and `64,000 px` max height update.
 - `release/V1.1.5-release-notes.md`: release notes for `v1.1.5 (Build 15)` 60 FPS live-stream scrolling capture, multi-peak high-speed stitching, and PixPin-style Auto Scroll update.
 - `release/V1.1.4-fix-release-notes.md`: release notes for `v1.1.4-fix (Build 14)` exclusive hotkey conflict detection, low-conflict screenshot defaults, and multi-display/4K scrolling capture coordinate precision hotfix.
 - `release/V1.1.4-release-notes.md`: release notes for `v1.1.4 (Build 13)` Screenshot Workbench, Scrolling Long Capture, Retina Annotations/Mosaic, Pin-to-Screen, and custom AI Role Prompts update.

@@ -19,8 +19,10 @@ struct ScreenshotWorkbenchView: View {
             )
             .frame(
                 maxWidth: .infinity,
-                minHeight: 150,
-                maxHeight: viewModel.isTextSectionExpanded ? 220 : 340
+                minHeight: 160,
+                maxHeight: viewModel.isTextSectionExpanded
+                    ? 240
+                    : (viewModel.imageAspectRatio < 0.65 ? 460 : 340)
             )
             ScreenshotAnnotationToolbarView(
                 activeTool: viewModel.activeAnnotationTool,

@@ -1,5 +1,20 @@
 # Development Log
 
+## 2026-12-10
+
+### 修复截长图拼接满 8 帧后 `SCStream` 缓冲池耗尽卡死问题并提升最大长图高度至 64,000 px
+
+- **问题现象**：`1.1.5` 截长图拼接到第 `8` 帧（`已拼接 8 帧`）后不再继续拼接后续滚动内容。
+- **根因分析**：
+  - `SCStreamConfiguration.queueDepth` 上限为 `8`（底层维护固定 8 个 `IOSurface` / `CVPixelBuffer` 缓冲池）；`RegionStreamOutputBridge` 原调用 `VTCreateCGImageFromCVPixelBuffer` 创建零拷贝 `CGImage`，其 `CGDataProvider` 会强持有底层 `CVPixelBuffer`，而 `ScrollingImageStitcher` 通过 `cgImage.cropping(to:)` 保存 `middleStrips` 切片时继续强持有父级 `CGImage`。当累计拼接至第 `8` 帧（首帧 PNG + 7 段 `middleStrips` + 1 帧 `pendingStep`）时，`SCStream` 的 8 个缓冲池槽位被全部永久占满，`replayd` 因无空闲缓冲停止推送任何新帧；
+  - 此外，Retina / 4K 高分屏下原 `defaultMaxOutputPixelHeight = 24_000` 仅约 8–9 屏，且超长图若超过 Metal 2D 纹理上限（`16,384 px`）在 SwiftUI 预览中存在空白风险。
+- **修复方案与涉及文件**：
+  - 缓冲池即时解耦释放（`ScreenRegionCaptureService.swift`）：移除 `VTCreateCGImageFromCVPixelBuffer`，新增 `makeDetachedCGImage(from:)` 在 `didOutputSampleBuffer` 回调内只读锁定 `CVPixelBuffer` 将扫描线拷贝为独立堆内存 `CGImage` 后立即解锁归还缓冲池，确保 `SCStream` 缓冲池恒定零滞留；
+  - 独立切片压缩、64,000 px 高度上限与 Metal 安全预览（`ScrollingImageStitcher.swift`、`ScrollingCaptureSessionController.swift`、`ScreenshotWorkbenchViewModel.swift`）：提交切片时转为紧凑独立位图立即释放整帧原图内存，将单张长图最大高度由 `24,000 px` 提升至 `64,000 px`，为悬浮预览与工作台展示增加 Metal 纹理安全尺寸保护（导出/复制仍保留 100% 原始全分辨率），并在滚动期间加入 `220ms` 流停滞自动快照兜底看门狗；
+  - 修复自动滚动抢占鼠标指针、移出选区状态滞留与非激活悬浮窗点击问题（`ScrollingAutoScroller.swift`、`ScrollingCaptureSessionController.swift`）：移除逐帧对 `CGEvent.location` 的强制赋值，仅在启动瞬间避开 HUD 安全落位一次；按 `Began → Changed → Ended` 周期循环发送连续滚动相位，避免飞书/Notion/聊天等虚拟列表卸载旧 DOM 节点后滚动锁死；鼠标移入 HUD 或移出选区后自动平滑暂停并即时将状态从“自动滚动中”同步回“已拼接 X 帧”，同时为 `NonActivatingControlPanel` 启用 `acceptsFirstMouse` 首次点击直达响应；
+  - 提升长截图原生清晰度与长图预览可读性（`ScreenRegionCaptureService.swift`、`ScrollingRegionLocator.swift`、`ScrollingImageStitcher.swift`、`PreviewImageCache.swift`、`ScreenshotWorkbenchView.swift`、`ScreenshotAnnotationCanvasView.swift`）：全路径统一显式指定无损 `kCVPixelFormatType_32BGRA`（替代 `ScreenCaptureKit` 默认有损 `4:2:0` YUV 视频采样）并关闭 `scalesToFit` 双线性重采样，将 `sourceRect` 对齐整数逻辑点消除 `0.5pt` 亚像素模糊，全尺寸合成采用整数坐标与 `.none` 零插值拷贝；同时为工作台长图开启原宽纵向滚动高清浏览，并为历史面板 `PreviewImageCache` 补齐极端长宽比短边清晰度保留；
+  - 回归验证（`ScrollingScreenshotTests.swift`）：新增 `kCVPixelBufferPoolAllocationThresholdKey = 8` 真实受限缓冲池连续拼接 `24` 帧回归测试（含 BGRA 色彩通道一致性校验）及自动滚动 HUD 避让挂起断言，12/12 项截长图单测全部通过。
+
 ## 2026-12-04
 
 ### V1.1.5（Build 15）正式构建、签名打包与发布

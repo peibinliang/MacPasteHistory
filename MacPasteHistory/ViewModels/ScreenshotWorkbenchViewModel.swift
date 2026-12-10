@@ -76,7 +76,11 @@ final class ScreenshotWorkbenchViewModel: ObservableObject {
         pasteActivationDelay: Duration = .milliseconds(120)
     ) {
         self.payload = payload
-        let initialImage = payload.makeNSImage()
+        let initialImage = Self.makeMetalSafeDisplayImage(
+            payload.makeNSImage(),
+            pixelWidth: payload.pixelWidth,
+            pixelHeight: payload.pixelHeight
+        )
         self.previewImage = initialImage
         self.renderedPreviewImage = initialImage
         self.originProcessID = originProcessID
@@ -484,10 +488,50 @@ final class ScreenshotWorkbenchViewModel: ObservableObject {
             renderedPreviewImage = previewImage
             return
         }
-        renderedPreviewImage = ScreenshotImageRenderer.renderNSImage(
+        let fullAnnotated = ScreenshotImageRenderer.renderNSImage(
             basePayload: payload,
             annotations: annotationDocument.items
+        )
+        renderedPreviewImage = Self.makeMetalSafeDisplayImage(
+            fullAnnotated,
+            pixelWidth: payload.pixelWidth,
+            pixelHeight: payload.pixelHeight
         ) ?? previewImage
+    }
+
+    private static func makeMetalSafeDisplayImage(
+        _ source: NSImage?,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        maxTextureDimension: Int = 12_000
+    ) -> NSImage? {
+        guard let source else { return nil }
+        let largest = max(pixelWidth, pixelHeight)
+        guard largest > maxTextureDimension,
+              let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return source
+        }
+        let scale = CGFloat(maxTextureDimension) / CGFloat(largest)
+        let targetW = max(1, Int((CGFloat(cgImage.width) * scale).rounded()))
+        let targetH = max(1, Int((CGFloat(cgImage.height) * scale).rounded()))
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: targetW * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return source
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        guard let downsampled = ctx.makeImage() else {
+            return source
+        }
+        return NSImage(cgImage: downsampled, size: source.size)
     }
 
     private func invalidateRecognizedTextAfterMosaicChange() {

@@ -71,11 +71,28 @@ final class PreviewImageCache: @unchecked Sendable {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
             return nil
         }
+
+        // Preserve short-edge clarity for tall/wide long screenshots instead of crushing width to <100px
+        var effectiveMaxPixelSize = maxPixelDimension
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let rawW = properties[kCGImagePropertyPixelWidth] as? Int,
+           let rawH = properties[kCGImagePropertyPixelHeight] as? Int,
+           rawW > 0,
+           rawH > 0 {
+            let longest = max(rawW, rawH)
+            let shortest = max(1, min(rawW, rawH))
+            let aspect = Double(longest) / Double(shortest)
+            if aspect > 1.8 {
+                let desiredLongEdge = Int((Double(maxPixelDimension) * aspect).rounded())
+                effectiveMaxPixelSize = min(12_000, max(maxPixelDimension, desiredLongEdge))
+            }
+        }
+
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension
+            kCGImageSourceThumbnailMaxPixelSize: effectiveMaxPixelSize
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
             return nil

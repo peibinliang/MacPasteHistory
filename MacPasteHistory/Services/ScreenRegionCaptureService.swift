@@ -5,7 +5,6 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import ScreenCaptureKit
-import VideoToolbox
 
 enum ScreenRegionCaptureError: Error, Equatable, Sendable {
     case displayNotFound
@@ -64,9 +63,11 @@ struct SystemScreenRegionCaptureService: ScreenRegionCapturing {
         let streamConfig = SCStreamConfiguration()
         streamConfig.width = max(64, Int((logicalWidth * pixelScale).rounded()))
         streamConfig.height = max(64, Int((logicalHeight * pixelScale).rounded()))
+        streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
+        streamConfig.colorSpaceName = CGColorSpace.sRGB
         streamConfig.captureResolution = .best
         streamConfig.showsCursor = false
-        streamConfig.scalesToFit = true
+        streamConfig.scalesToFit = false
 
         do {
             return try await SCScreenshotManager.captureImage(
@@ -128,6 +129,73 @@ struct SystemScreenRegionCaptureService: ScreenRegionCapturing {
         }
     }
 
+    /// Copies `CVPixelBuffer` scanlines into a standalone heap-backed `CGImage` so `SCStream`'s finite
+    /// `CVPixelBufferPool` (`queueDepth <= 8`) is immediately released before `didOutputSampleBuffer` returns.
+    static func makeDetachedCGImage(from pixelBuffer: CVPixelBuffer) -> CGImage? {
+        guard !CVPixelBufferIsPlanar(pixelBuffer),
+              CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
+            return nil
+        }
+        defer {
+            CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
+        }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let srcBytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let dstBytesPerRow = width * 4
+        guard width >= 16,
+              height >= 16,
+              srcBytesPerRow >= dstBytesPerRow,
+              let srcBase = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            return nil
+        }
+
+        let copiedData: Data
+        if srcBytesPerRow == dstBytesPerRow {
+            copiedData = Data(bytes: srcBase, count: dstBytesPerRow * height)
+        } else {
+            var tightData = Data(count: dstBytesPerRow * height)
+            tightData.withUnsafeMutableBytes { dstRaw in
+                guard let dstBase = dstRaw.baseAddress else { return }
+                for row in 0..<height {
+                    let srcRow = srcBase.advanced(by: row * srcBytesPerRow)
+                    let dstRow = dstBase.advanced(by: row * dstBytesPerRow)
+                    memcpy(dstRow, srcRow, dstBytesPerRow)
+                }
+            }
+            copiedData = tightData
+        }
+
+        guard let provider = CGDataProvider(data: copiedData as CFData) else {
+            return nil
+        }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let bitmapInfo: CGBitmapInfo
+        if pixelFormat == kCVPixelFormatType_32RGBA {
+            bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+        } else {
+            bitmapInfo = CGBitmapInfo.byteOrder32Little.union(
+                CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+            )
+        }
+
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: dstBytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
+    }
+
     private func makeDisplayFilter(
         displayID: CGDirectDisplayID,
         excludingWindowIDs: Set<CGWindowID>
@@ -153,9 +221,11 @@ struct SystemScreenRegionCaptureService: ScreenRegionCapturing {
         streamConfig.sourceRect = region.displayLocalTopLeftRect
         streamConfig.width = max(32, region.pixelWidth)
         streamConfig.height = max(32, region.pixelHeight)
+        streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
+        streamConfig.colorSpaceName = CGColorSpace.sRGB
         streamConfig.captureResolution = .best
         streamConfig.showsCursor = false
-        streamConfig.scalesToFit = true
+        streamConfig.scalesToFit = false
         return streamConfig
     }
 }
@@ -209,10 +279,8 @@ private final class RegionStreamOutputBridge: NSObject, SCStreamOutput, SCStream
             return
         }
 
-        var fastImage: CGImage?
-        let vtStatus = VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &fastImage)
-        if vtStatus == noErr, let fastImage {
-            onFrame(fastImage)
+        if let detachedImage = SystemScreenRegionCaptureService.makeDetachedCGImage(from: pixelBuffer) {
+            onFrame(detachedImage)
             return
         }
 
